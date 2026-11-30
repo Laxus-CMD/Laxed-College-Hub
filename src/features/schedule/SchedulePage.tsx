@@ -5,6 +5,7 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Popover, type PopoverAnchor } from '@/components/ui/Popover'
 import { cn } from '@/lib/cn'
+import { useMediaQuery } from '@/lib/useMediaQuery'
 import { dateKey, formatClock, fromMinutes, parseDateKey, plural, startOfWeek, toMinutes } from '@/lib/time'
 import { useNow } from '@/lib/useNow'
 import { currentSessions, weeklyMinutes } from '@/features/schedule/scheduleUtils'
@@ -26,6 +27,7 @@ import {
 } from '@/features/calendar/calendarModel'
 import { ClassDetails, EndTerm, NewTask, TaskDetails } from '@/features/calendar/CalendarPopovers'
 import { DayPanel } from '@/features/calendar/DayPanel'
+import { DayPicker } from '@/features/calendar/DayPicker'
 import { DisplayMenu } from '@/features/calendar/DisplayMenu'
 import { HoverCard, TaskMarker } from '@/features/calendar/events'
 import { HoverContext } from '@/features/calendar/eventStyle'
@@ -66,6 +68,9 @@ export default function SchedulePage() {
   const [anchor, setAnchor] = useState(() => new Date())
   const [pop, setPop] = useState<Pop | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
+  // On a phone the week grid is replaced by a day picker and the day below it, opening on today.
+  const compact = useMediaQuery('(max-width: 767px)')
+  const [phoneDay, setPhoneDay] = useState(() => new Date())
   const [dragging, setDragging] = useState<string | null>(null)
   const [hover, setHover] = useState<{ anchor: HTMLElement; content: ReactNode } | null>(null)
   const hoverTimer = useRef<number | undefined>(undefined)
@@ -169,6 +174,25 @@ export default function SchedulePage() {
         }
       />
 
+      {compact ? (
+        <>
+          <DayPicker day={phoneDay} now={now} sessions={shownSessions} byDate={byDate} onPick={setPhoneDay} />
+          <div key={dateKey(phoneDay)} className="view-in">
+            <DayPanel
+              embedded
+              day={phoneDay}
+              now={now}
+              items={dayItems(phoneDay, shownSessions, byDate)}
+              courses={courses}
+              onClose={() => {}}
+              onTask={(id, el) => setPop({ kind: 'task', id, anchor: el })}
+              onClass={(id, el) => setPop({ kind: 'class', id, date: dateKey(phoneDay), anchor: el })}
+              onAdd={(el) => setPop({ kind: 'new', date: dateKey(phoneDay), time: null, anchor: el })}
+            />
+          </div>
+        </>
+      ) : (
+        <>
       {/* One toolbar: where you are, and how you look at it. */}
       <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2.5">
         <div className="flex items-center rounded-lg border border-line bg-surface p-0.5">
@@ -277,6 +301,8 @@ export default function SchedulePage() {
           ) : null}
         </DragOverlay>
       </DndContext>
+        </>
+      )}
 
       {hover && !pop && !dragging ? <HoverCard anchor={hover.anchor}>{hover.content}</HoverCard> : null}
 

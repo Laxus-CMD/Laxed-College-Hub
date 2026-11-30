@@ -1,24 +1,20 @@
-import { CalendarDays, ChartColumn, GraduationCap, NotebookPen, PencilLine } from 'lucide-react'
+import { CalendarDays, GraduationCap, PencilLine } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ThemesButton, ThemeToggleButton } from '@/app/ThemeToggle'
+import { COURSE_COLORS } from '@/data/demo'
 import { AccountForm } from '@/features/auth/AccountForm'
 import { accountsApi, ApiError, type SignInOptions } from '@/features/auth/api'
 import { GOOGLE_CLIENT_ID, loadGoogleIdentity } from '@/features/auth/google'
 import { PRIVACY_URL, TERMS_URL } from '@/features/auth/legal'
+import { cn } from '@/lib/cn'
 import { useAuthStore } from '@/store/useAuthStore'
 import { useResolvedMode } from '@/store/useThemeStore'
 import { useUiStore } from '@/store/useUiStore'
 import { Button } from '@/components/ui/Button'
+import { Dot, Pill } from '@/components/ui/Chip'
 import { sync } from '@/sync/engine'
 import { listPending } from '@/sync/pending'
 import { useSyncStore } from '@/sync/useSyncStore'
-
-const HIGHLIGHTS = [
-  { icon: CalendarDays, text: 'Your weekly schedule and what is on right now' },
-  { icon: PencilLine, text: 'Deadlines sorted by urgency, with Canvas import' },
-  { icon: ChartColumn, text: 'What-if grades and GPA planning' },
-  { icon: NotebookPen, text: 'Markdown notes linked to each class' },
-]
 
 type Status = 'loading' | 'ready' | 'error' | 'unconfigured'
 
@@ -58,7 +54,7 @@ function GoogleButton({ onError }: { onError: (message: string | null) => void }
           text: 'continue_with',
           shape: 'pill',
           logo_alignment: 'center',
-          width: Math.min(320, slot.current.clientWidth || 320),
+          width: Math.min(400, Math.max(200, slot.current.clientWidth || 320)),
         })
         setStatus('ready')
       })
@@ -81,7 +77,8 @@ function GoogleButton({ onError }: { onError: (message: string | null) => void }
 
   return (
     <div className="flex min-h-11 flex-col items-center justify-center">
-      <div ref={slot} className="flex w-full justify-center" />
+      {/* Google draws its button in a light frame. Telling the page that too keeps that frame see-through instead of a bright box. */}
+      <div ref={slot} style={{ colorScheme: 'light' }} className="flex w-full justify-center" />
       {status === 'loading' ? <p className="text-[13px] text-faint">Loading Google sign-in…</p> : null}
       {status === 'error' ? (
         <p role="alert" className="text-[13px] text-bad">
@@ -92,12 +89,50 @@ function GoogleButton({ onError }: { onError: (message: string | null) => void }
   )
 }
 
-function Or() {
+function Or({ children }: { children: string }) {
   return (
     <div className="flex items-center gap-3 text-xs text-faint">
       <span className="h-px flex-1 bg-line" />
-      or
+      {children}
       <span className="h-px flex-1 bg-line" />
+    </div>
+  )
+}
+
+/**
+ * A sample of the dashboard's Today card, to show what is inside. Read only: it is not a control, so it
+ * keeps a normal cursor and stays out of the accessibility tree.
+ */
+function PreviewCard() {
+  const rows = [
+    { icon: CalendarDays, time: '9:15 AM', code: 'FNDSTAT', color: COURSE_COLORS[0], tone: 'now' },
+    { icon: PencilLine, time: 'Due today', code: 'CS 101 assignment', color: COURSE_COLORS[1], tone: 'due' },
+  ]
+  return (
+    <div aria-hidden="true" className="hidden w-full max-w-[30rem] cursor-default lg:block">
+      <div className="auth-card rounded-3xl border border-line bg-surface p-6">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h3 className="text-[18px] font-semibold tracking-[-0.015em]">Today</h3>
+          <Pill>Sample preview</Pill>
+        </div>
+        <ul className="flex flex-col gap-2.5">
+          {rows.map(({ icon: Icon, time, code, color, tone }) => (
+            <li
+              key={code}
+              className={`flex items-center gap-3 rounded-xl border-l-[3px] px-4 py-3.5 text-[15px] ${tone === 'now' ? 'bg-accent/10' : 'bg-fill'}`}
+              style={{ borderLeftColor: color }}
+            >
+              <Icon className="size-[18px] shrink-0 text-accent" />
+              <span className="font-medium tabular-nums">{time}</span>
+              <span className="text-faint">·</span>
+              <span className="flex min-w-0 items-center gap-1.5 truncate text-muted">
+                <Dot color={color} />
+                {code}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
   )
 }
@@ -129,56 +164,64 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null)
   // undefined while asking the server, null when it cannot be reached.
   const [options, setOptions] = useState<SignInOptions | null | undefined>(undefined)
+  // Counts asks of the server, so "Retry sign-in" can ask again.
+  const [attempt, setAttempt] = useState(0)
+  const [checking, setChecking] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     accountsApi.options().then((o) => {
-      if (!cancelled) setOptions(o)
+      if (cancelled) return
+      setOptions(o)
+      setChecking(false)
     })
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [attempt])
+
+  const offline = options === null
 
   return (
-    <div className="relative grid min-h-svh place-items-center px-4 py-10">
-      <div className="absolute top-[max(16px,env(safe-area-inset-top))] right-4 flex gap-1">
+    <div className="relative min-h-svh p-3 sm:p-4 lg:grid lg:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)] lg:gap-4">
+      <div className="absolute top-[max(20px,env(safe-area-inset-top))] right-5 z-10 flex gap-1">
         <ThemesButton />
         <ThemeToggleButton />
       </div>
-      <main className="w-full max-w-[400px] animate-[fade-in_200ms_ease-out]">
-        <section
-          aria-labelledby="login-title"
-          className="rounded-3xl border border-line bg-surface px-6 py-8 shadow-card sm:px-8"
-        >
-          <div className="flex flex-col items-center text-center">
-            <span className="grid size-14 place-items-center rounded-2xl bg-accent-fill text-on-accent shadow-thumb">
-              <GraduationCap className="size-8" aria-hidden="true" />
-            </span>
-            <h1 id="login-title" className="mt-5 text-[26px] font-semibold tracking-[-0.02em]">
-              College Hub
-            </h1>
-            <p className="mt-1.5 text-[15px] text-muted">Sign in to your schedule, deadlines, notes and grades.</p>
-          </div>
 
-          <ul className="mt-7 flex flex-col gap-3">
-            {HIGHLIGHTS.map(({ icon: Icon, text }) => (
-              <li key={text} className="flex items-center gap-3 text-[13.5px] text-ink/85">
-                <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-fill text-accent">
-                  <Icon className="size-4" aria-hidden="true" />
-                </span>
-                {text}
-              </li>
-            ))}
-          </ul>
+      {/* The brand panel. A tall panel beside the form on a desktop, a short header above it on a phone. */}
+      <aside
+        aria-label="About College Hub"
+        className="auth-panel relative isolate flex min-h-44 flex-col justify-between overflow-hidden rounded-[28px] border border-line p-6 sm:min-h-52 sm:p-8 lg:sticky lg:top-4 lg:h-[calc(100svh-2rem)] lg:rounded-[32px] lg:p-12"
+      >
+        <div className="auth-aurora" aria-hidden="true" />
+        <div className="flex items-center gap-3">
+          <span className="grid size-11 place-items-center rounded-[14px] bg-accent-fill text-on-accent shadow-[0_0_0_1px_rgb(255_255_255/0.18)_inset,0_6px_18px_rgb(0_0_0/0.18)]">
+            <GraduationCap className="size-6" aria-hidden="true" />
+          </span>
+          <span className="text-[17px] font-semibold tracking-[-0.01em]">College Hub</span>
+        </div>
+        <div className="flex justify-start py-6 max-lg:hidden">
+          <PreviewCard />
+        </div>
+        <div className="mt-10 max-w-[30rem] lg:mt-0">
+          <p className="text-[clamp(28px,3.4vw,46px)] leading-[1.06] font-semibold tracking-[-0.035em] text-balance">Your college day, in one place.</p>
+          <p className="mt-4 hidden text-[16px] leading-relaxed text-ink/70 text-pretty sm:block">
+            Classes, Canvas deadlines, notes and GPA planning, together and always in step.
+          </p>
+        </div>
+      </aside>
 
-          <div className="mt-8 flex flex-col gap-3">
+      <main className="view-in flex min-w-0 justify-center px-2 py-9 sm:px-6 lg:items-center lg:py-10">
+        <section aria-labelledby="login-title" className="auth-form w-full max-w-[360px]">
+          <h1 id="login-title" className="text-[28px] leading-tight font-semibold tracking-[-0.03em] text-balance">
+            {offline ? 'Sign-in is temporarily unavailable' : 'Sign in to College Hub'}
+          </h1>
+          {offline ? <p className="mt-2 text-[15px] text-muted">You can still use College Hub without an account.</p> : null}
+
+          <div className="mt-7 flex flex-col gap-4">
             {heldFor ? <HeldChanges email={heldFor} /> : null}
-            {options === null ? (
-              <p role="note" className="rounded-xl bg-fill px-3.5 py-2.5 text-[13px] text-muted">
-                Sign-in is offline right now. You can still continue without an account.
-              </p>
-            ) : (
+            {offline ? null : (
               <>
                 <GoogleButton onError={setError} />
                 {error ? (
@@ -186,34 +229,51 @@ export default function LoginPage() {
                     {error}
                   </p>
                 ) : null}
-                <Or />
+                <Or>or sign in with email</Or>
                 <AccountForm ready={options !== undefined} allowSignup={options?.emailSignup ?? false} />
               </>
             )}
-            <Or />
+          </div>
+
+          <div className={cn('flex flex-col items-center gap-1.5 text-center', offline ? 'mt-8' : 'mt-6 border-t border-line pt-5')}>
             <button
               type="button"
               onClick={continueAsGuest}
-              className="h-10 cursor-pointer rounded-full text-sm font-medium text-accent transition-colors hover:bg-fill"
+              className={cn(
+                'motion-press h-11 w-full cursor-pointer rounded-full text-sm font-medium transition-[background-color,transform] duration-200 active:scale-[0.98] active:duration-75',
+                offline ? 'bg-accent-fill text-on-accent hover:bg-accent-hover' : 'bg-fill text-ink hover:bg-fill-strong',
+              )}
             >
-              Continue without an account
+              Continue as guest
             </button>
+            <p className="text-xs text-faint">Your data stays in this browser.</p>
+            {offline ? (
+              <button
+                type="button"
+                disabled={checking}
+                onClick={() => {
+                  setChecking(true)
+                  setAttempt((n) => n + 1)
+                }}
+                className="motion-press mt-3 h-10 cursor-pointer rounded-full px-4 text-sm font-medium text-accent transition-[background-color,transform] hover:bg-fill active:scale-[0.98] disabled:cursor-default disabled:opacity-60"
+              >
+                {checking ? 'Checking…' : 'Retry sign-in'}
+              </button>
+            ) : null}
           </div>
+
+          <p className="mt-6 text-center text-xs text-faint">
+            By continuing, you agree to the{' '}
+            <a href={TERMS_URL} className="text-accent underline-offset-2 hover:underline">
+              Terms of Service
+            </a>{' '}
+            and{' '}
+            <a href={PRIVACY_URL} className="text-accent underline-offset-2 hover:underline">
+              Privacy Policy
+            </a>
+            .
+          </p>
         </section>
-        <p className="mt-5 px-4 text-center text-xs text-faint">
-          An account is recommended. Without one, everything stays in this browser only and is lost if you clear it.
-        </p>
-        <p className="mt-2 px-4 text-center text-xs text-faint">
-          By continuing, you agree to the{' '}
-          <a href={TERMS_URL} className="text-accent underline-offset-2 hover:underline">
-            Terms of Service
-          </a>{' '}
-          and{' '}
-          <a href={PRIVACY_URL} className="text-accent underline-offset-2 hover:underline">
-            Privacy Policy
-          </a>
-          .
-        </p>
       </main>
     </div>
   )

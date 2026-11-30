@@ -1,0 +1,11 @@
+import type { Route } from '@/lib/route'
+
+/** What assistive technology hears while a page waits for its data. */
+export const LOADING_LABEL: Record<Route, string> = {
+  overview: 'Loading your overview',
+  schedule: 'Loading your schedule',
+  assignments: 'Loading your tasks',
+  notes: 'Loading your notes',
+  grades: 'Loading your grades',
+  admin: 'Loading',
+}

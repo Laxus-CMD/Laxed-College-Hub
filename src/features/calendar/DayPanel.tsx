@@ -34,6 +34,7 @@ export function DayPanel({
   onClass,
   onAdd,
   onWeek,
+  embedded = false,
 }: {
   day: Date
   now: Date
@@ -45,12 +46,16 @@ export function DayPanel({
   onAdd: (el: HTMLElement) => void
   /** In the month view: show this day's week. */
   onWeek?: () => void
+  /** On a phone the panel is the page itself: no close button, no sticky box, and picking a day does not move focus. */
+  embedded?: boolean
 }) {
   const toggleTask = useTaskStore((s) => s.toggleTask)
   const heading = useRef<HTMLHeadingElement>(null)
   const key = dateKey(day)
   // Focus follows the day that was picked, so keyboard and screen reader users land on it.
-  useEffect(() => heading.current?.focus(), [key])
+  useEffect(() => {
+    if (!embedded) heading.current?.focus()
+  }, [key, embedded])
 
   const tasks = [...items.deadlines.map((task) => ({ task, time: null as number | null })), ...items.timed.map(({ task, minutes }) => ({ task, time: minutes as number | null }))]
   const free = freePeriods(items)
@@ -72,7 +77,7 @@ export function DayPanel({
           onClose()
         }
       }}
-      className="flex flex-col gap-5 rounded-xl border border-line bg-surface p-5 motion-safe:animate-[fade-in_.2s_var(--ease-apple)] xl:sticky xl:top-4 xl:max-h-[calc(100svh-2rem)] xl:overflow-y-auto"
+      className={cn('flex flex-col gap-5 rounded-xl border border-line bg-surface p-5', !embedded && 'motion-safe:animate-[fade-in_.2s_var(--ease-apple)] xl:sticky xl:top-4 xl:max-h-[calc(100svh-2rem)] xl:overflow-y-auto')}
     >
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
@@ -81,9 +86,11 @@ export function DayPanel({
             {longDay(day)}
           </h2>
         </div>
-        <IconButton label="Close day details" onClick={onClose} className="-mt-1 -mr-1.5">
-          <X className="size-4" aria-hidden="true" />
-        </IconButton>
+        {embedded ? null : (
+          <IconButton label="Close day details" onClick={onClose} className="-mt-1 -mr-1.5">
+            <X className="size-4" aria-hidden="true" />
+          </IconButton>
+        )}
       </div>
 
       {clashes.length > 0 ? (
@@ -156,7 +163,7 @@ export function DayPanel({
       </Section>
 
       <div className="mt-auto flex flex-wrap gap-2">
-        <Button size="sm" onClick={(e) => onAdd(e.currentTarget)}>
+        <Button size="sm" variant={embedded ? 'primary' : 'ghost'} className="pointer-coarse:min-h-11" onClick={(e) => onAdd(e.currentTarget)}>
           Add task
         </Button>
         {onWeek ? (

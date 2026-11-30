@@ -19,6 +19,9 @@ interface Props {
 
 export function FocusSpace({ tone, onToggleTimer, children, control }: Props) {
   const [open, setOpen] = useState(false)
+  /** Between asking to leave and being gone: the exit animation is playing. */
+  const [leaving, setLeaving] = useState(false)
+  const leaveTimer = useRef<number | undefined>(undefined)
   const panel = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   /** The button that opened it, when that was not this card's own. */
@@ -27,12 +30,28 @@ export function FocusSpace({ tone, onToggleTimer, children, control }: Props) {
   function close() {
     const el = panel.current
     if (el && document.fullscreenElement === el) void document.exitFullscreen().catch(() => {})
-    setOpen(false)
+    leave()
     ;(returnTo.current ?? trigger.current)?.focus()
+  }
+
+  /** Plays the exit, then unmounts. Instant when motion is reduced. */
+  function leave() {
+    if (leaveTimer.current !== undefined) return
+    const reduced = typeof window.matchMedia !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (reduced) return setOpen(false)
+    setLeaving(true)
+    leaveTimer.current = window.setTimeout(() => {
+      leaveTimer.current = undefined
+      setLeaving(false)
+      setOpen(false)
+    }, 360)
   }
 
   function enter(from: HTMLElement | null = null) {
     returnTo.current = from
+    window.clearTimeout(leaveTimer.current)
+    leaveTimer.current = undefined
+    setLeaving(false)
     // Mount inside the click/keydown so the native request retains user activation.
     flushSync(() => setOpen(true))
     const el = panel.current
@@ -78,7 +97,7 @@ export function FocusSpace({ tone, onToggleTimer, children, control }: Props) {
     const wasInert = root?.inert
     if (root) root.inert = true
     const changed = () => {
-      if (document.fullscreenElement !== el) setOpen(false)
+      if (document.fullscreenElement !== el) leave()
     }
     document.addEventListener('fullscreenchange', changed)
     return () => {
@@ -93,18 +112,19 @@ export function FocusSpace({ tone, onToggleTimer, children, control }: Props) {
       className="grid size-11 place-items-center rounded-full text-muted hover:bg-fill hover:text-ink">
       <Maximize2 size={16} aria-hidden="true" />
     </button>
-    {open && createPortal(<FocusPanel tone={tone} panel={panel} onClose={close}>{children}</FocusPanel>, document.body)}
+    {open && createPortal(<FocusPanel tone={tone} panel={panel} leaving={leaving} onClose={close}>{children}</FocusPanel>, document.body)}
   </>
 }
 
-function FocusPanel({ tone, panel, onClose, children }: {
+function FocusPanel({ tone, panel, leaving, onClose, children }: {
   tone: Tone
+  leaving: boolean
   panel: React.RefObject<HTMLDivElement | null>
   onClose: () => void
   children: ReactNode
 }) {
   const modalKeys = useModalFocus(panel, onClose)
-  return <div ref={panel} role="dialog" aria-modal="true" aria-label="Focus Space" tabIndex={-1}
+  return <div ref={panel} role="dialog" aria-modal="true" aria-label="Focus Space" tabIndex={-1} data-state={leaving ? 'closing' : 'open'}
     onKeyDown={(e) => {
       if (e.key === 'Escape' && (e.target as HTMLElement).closest('input, textarea, [contenteditable="true"]')) return
       modalKeys(e)

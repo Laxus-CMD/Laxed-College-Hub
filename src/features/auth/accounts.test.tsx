@@ -141,8 +141,10 @@ describe('email accounts', () => {
   it('says so when the accounts API is offline', async () => {
     mockApi({})
     render(<App />)
-    expect(await screen.findByText(/Sign-in is offline/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Continue without an account' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign-in is temporarily unavailable' })).toBeInTheDocument()
+    expect(screen.queryByText('or sign in with email')).not.toBeInTheDocument()
+    expect(screen.getByText('Your data stays in this browser.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Continue as guest' })).toBeInTheDocument()
   })
 
   it('hides account creation when the server has email sign-up off', async () => {
@@ -180,7 +182,7 @@ describe('email accounts', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Delete account' })
     await u.type(within(dialog).getByLabelText(/Type student@collegehub.test/), google.email)
     await u.click(within(dialog).getByRole('button', { name: 'Delete account' }))
-    expect(await screen.findByRole('button', { name: 'Continue without an account' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Continue as guest' })).toBeInTheDocument()
     expect(sent).toEqual({ email: google.email })
     expect(calls).not.toContain('POST /api/auth/logout')
   })
@@ -200,7 +202,7 @@ describe('data in the account', () => {
 
   it('waits for the account\'s data before showing anything', async () => {
     signedIn()
-    expect(screen.getByRole('status')).toHaveTextContent('Loading your data')
+    expect(screen.getByRole('status')).toHaveTextContent('Loading your overview')
     expect(screen.queryByText(/Binary Search Tree/)).not.toBeInTheDocument()
     expect(await screen.findByRole('heading', { level: 1, name: /good .*, Test/i })).toBeInTheDocument()
     expect(screen.queryByText(/Binary Search Tree/)).not.toBeInTheDocument()
@@ -239,7 +241,7 @@ describe('data in the account', () => {
     const dialog = await openSettings(u)
     expect(within(dialog).getByText(STUDENT.email)).toBeInTheDocument()
     await u.click(within(dialog).getByRole('button', { name: 'Sign out' }))
-    expect(await screen.findByRole('button', { name: 'Continue without an account' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Continue as guest' })).toBeInTheDocument()
     expect(calls.indexOf('POST /api/data/sync')).toBeGreaterThan(-1)
     expect(calls.indexOf('POST /api/data/sync')).toBeLessThan(calls.indexOf('POST /api/auth/logout'))
     expect(useTaskStore.getState().tasks.some((t) => t.title === 'Last task')).toBe(false)
@@ -255,7 +257,7 @@ describe('data in the account', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('deleted from this device')
     expect(calls).not.toContain('POST /api/auth/logout')
     await u.click(within(dialog).getByRole('button', { name: 'Sign out anyway' }))
-    expect(await screen.findByRole('button', { name: 'Continue without an account' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Continue as guest' })).toBeInTheDocument()
     // Signing out anyway is a choice to drop them, so nothing is left on this computer.
     expect(screen.queryByText(/are kept on this device/)).not.toBeInTheDocument()
     expect(listPending()).toEqual([])
@@ -472,7 +474,7 @@ describe('Sign out on all devices', () => {
   it('ends every session and shows the sign-in page', async () => {
     const { u, calls } = await open({ 'POST /api/auth/logout-all': () => [204, null] })
     await u.click(screen.getByRole('button', { name: 'Sign out on all devices' }))
-    expect(await screen.findByRole('heading', { level: 1, name: 'College Hub' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in to College Hub' })).toBeInTheDocument()
     expect(calls).toContain('POST /api/auth/logout-all')
     expect(calls).not.toContain('POST /api/auth/logout')
     expect(useAuthStore.getState().account).toBeNull()
