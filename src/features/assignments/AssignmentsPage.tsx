@@ -2,6 +2,8 @@ import { Suspense } from 'react'
 import { Plus, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { PageHeader } from '@/components/ui/PageHeader'
+import { LoadingRegion } from '@/components/ui/Skeleton'
+import { TaskListSkeleton } from '@/app/PageSkeletons'
 import { cn } from '@/lib/cn'
 import { modeOf } from '@/features/assignments/workspace/modes'
 import { ModeSwitcher } from '@/features/assignments/workspace/ModeSwitcher'
@@ -74,7 +76,7 @@ export default function AssignmentsPage() {
       </div>
 
       {/* Modes after Classic load on demand; only the mode area waits, never the page. */}
-      <Suspense fallback={<p className="py-6 text-[14px] text-muted">Loading…</p>}>
+      <Suspense fallback={<LoadingRegion loading label="Loading your tasks" skeleton={<TaskListSkeleton />}>{null}</LoadingRegion>}>
         <View />
       </Suspense>
     </>

@@ -97,7 +97,7 @@ export function SearchBox() {
         }}
         onFocus={() => setOpen(true)}
         onKeyDown={onKeyDown}
-        className="h-9 w-full rounded-[10px] border border-transparent bg-fill-strong pr-10 pl-9 text-sm transition-[border-color,box-shadow,background-color] duration-150 placeholder:text-faint focus:border-accent focus:bg-surface focus:ring-4 focus:ring-accent/15 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+        className="h-9 w-full rounded-xl border border-transparent bg-fill-strong pr-10 pl-9 text-sm transition-[border-color,box-shadow,background-color] duration-150 placeholder:text-faint focus:border-accent focus:bg-surface focus:ring-4 focus:ring-accent/15 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
       />
       <kbd className="pointer-events-none absolute top-1/2 right-2.5 hidden -translate-y-1/2 rounded-[5px] border border-line-strong px-1.5 font-sans text-[11px] leading-[18px] text-faint lg:block">
         /

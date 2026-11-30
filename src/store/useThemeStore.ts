@@ -64,6 +64,11 @@ function subscribeSystem(onChange: () => void): () => void {
 
 const systemIsDark = () => systemQuery()?.matches ?? false
 
+/** What a preference means right now: light or dark, following the device for "system". */
+export function resolveMode(pref: ModePreference): Mode {
+  return pref === 'system' ? (systemIsDark() ? 'dark' : 'light') : pref
+}
+
 /** Light or dark, whichever is actually showing. */
 export function useResolvedMode(): Mode {
   const pref = useThemeStore((s) => s.theme)
@@ -73,22 +78,33 @@ export function useResolvedMode(): Mode {
 
 let switchTimer: ReturnType<typeof setTimeout> | undefined
 
+/**
+ * Writes the saved theme onto <html> now, and returns whether anything changed. The theme
+ * toggle calls this inside its transition so the new theme is in the page before the browser
+ * takes its "after" picture; useApplyTheme calls it for everything else.
+ */
+export function applyThemeToDom({ crossfade = true }: { crossfade?: boolean } = {}): boolean {
+  const root = document.documentElement
+  const { family, theme } = useThemeStore.getState()
+  const id = themeId(family, resolveMode(theme))
+  if (root.dataset.theme === id) return false
+  // Only crossfade on a real switch, not on the first paint, and not when a transition is already blending.
+  if (root.dataset.theme && crossfade) {
+    root.classList.add('theme-switching')
+    clearTimeout(switchTimer)
+    switchTimer = setTimeout(() => root.classList.remove('theme-switching'), 260)
+  }
+  root.dataset.theme = id
+  const page = getComputedStyle(root).getPropertyValue('--bg-page').trim()
+  if (page) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', page)
+  return true
+}
+
 /** Writes the theme onto <html>. Mount once, near the root. */
 export function useApplyTheme(): void {
   const family = useThemeStore((s) => s.family)
   const mode = useResolvedMode()
   useEffect(() => {
-    const root = document.documentElement
-    const id = themeId(family, mode)
-    if (root.dataset.theme === id) return
-    // Only crossfade on a real switch, not on the first paint.
-    if (root.dataset.theme) {
-      root.classList.add('theme-switching')
-      clearTimeout(switchTimer)
-      switchTimer = setTimeout(() => root.classList.remove('theme-switching'), 260)
-    }
-    root.dataset.theme = id
-    const page = getComputedStyle(root).getPropertyValue('--bg-page').trim()
-    if (page) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', page)
+    applyThemeToDom()
   }, [family, mode])
 }
