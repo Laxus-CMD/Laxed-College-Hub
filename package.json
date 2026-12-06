@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "dev:api": "node --watch-path=server --env-file-if-exists=.env.server.local server/index.ts",
+    "dev:api:demo": "node --env-file-if-exists=.env.server.local --env-file=.env.demo.local server/index.ts",
+    "demo:notify": "node scripts/demo-notifications.ts",
     "build": "tsc -b && vite build",
     "build:vercel": "tsc -b && node scripts/build-vercel.ts",
     "lint": "oxlint",
