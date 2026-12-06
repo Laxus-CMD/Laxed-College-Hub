@@ -1,0 +1,153 @@
+COLLEGE HUB - PROJECT LOG
+=========================
+Repository : github.com/Laxus-CMD/Laxed-College-Hub
+Default    : main
+Compiled   : 2026-11-23 (from git history, GitHub pull requests and CHANGELOG.md)
+Times      : Philippine time (UTC+8)
+
+How to use this file: add new entries at the bottom of "PULL REQUESTS AND
+UPDATES" in date order, using the same layout. Keep the summary table at the
+top in sync.
+
+
+SUMMARY
+-------
+#     Date        Status              Title
+--    ----------  ------------------  ------------------------------------------------------
+-     2026-10-29  Direct to main      Initial commit
+PR 1  2026-10-29  Closed, not merged  Feat/v1 (replaced by PR 2)
+PR 2  2026-10-29  Merged              Feat/v1: first release (V1)
+PR 3  2026-11-20  Merged              Refresh UI with an Apple-style design system and light/dark mode
+-     2026-11-21  Merged without PR   feat/google-login: Google sign-in, login page, Privacy and Terms
+-     2026-11-22  Direct to main      Add Google Search Console verification tag
+PR 4  2026-11-22  Merged              Accounts and cloud saving
+PR 5  2026-11-22  Merged              Color themes
+PR 6  2026-11-22  Merged              Guard against leaked secrets and harden sign-in
+PR 7  2026-11-22  Open (Dependabot)   Bump the actions group with 2 updates
+PR 8  2026-11-22  Open (Dependabot)   Bump the npm group with 9 updates
+PR 9  2026-11-22  Open (Dependabot)   Bump jsdom from 30.1.3 to 31.0.1
+PR 10 2026-11-22  Open (Dependabot)   Bump @types/node from 24.19.2 to 26.6.6
+PR 11 2026-11-22  Open (Dependabot)   Bump @testing-library/jest-dom from 7.0.1 to 8.0.0
+
+
+PULL REQUESTS AND UPDATES
+-------------------------
+
+[2026-10-29 10:51] Initial commit  (direct to main, 7463233)
+  - Repository created.
+
+[2026-10-29 11:58] PR 1 - Feat/v1  (CLOSED, NOT MERGED)
+  - Branch: feat/v1 -> main
+  - Opened and closed a few minutes later. The same branch was merged as PR 2.
+
+[2026-10-29 12:02] PR 2 - Feat/v1  (MERGED, 07b1272)
+  - Branch: feat/v1 -> main | 4 commits | 105 files, +10,106 / -1
+  - Commits: Initial scaffold (6a47760); Build V1 (40da807);
+    Add GitHub Pages deploy (6223900); Merge remote main into feat/v1 (e3c6778)
+  - Hero banner: time-state engine (in class, between classes, study mode),
+    live clock face with an arc to the next class, Take notes button.
+  - Schedule: weekly grid with color-coded courses and recurring days,
+    overlap warning, side-by-side clashes, class drawer with room, professor,
+    notes and open work.
+  - Assignments: urgency engine (overdue, today, this week, later), Canvas
+    import from .ics file or pasted text with course matching, quick add,
+    course filters, undo on delete.
+  - Grades: weighted components, needed average on the rest, what-if sliders,
+    term GPA, cumulative GPA, target planner, editable scale.
+  - Notes: markdown notes linked to a class session and date, safe renderer
+    with no HTML injection.
+  - Also: global search, one Zustand store per concern, sample data with
+    clear and restore, GitHub Pages deploy, 75 tests.
+
+[2026-11-20 10:51] PR 3 - Refresh UI with an Apple-style design system and light/dark mode  (MERGED, e9f990f)
+  - Branch: feat/ui-refresh -> main | 1 commit (25988b8) | 38 files, +584 / -197
+  - Light, Dark and System modes. Saved in the browser and applied before
+    the first paint, so there is no flash on refresh.
+  - Full-height translucent sidebar on desktop. Header, course chips and a
+    bottom tab bar on tablets and phones.
+  - New design system: semantic color tokens, system font, Apple blue accent,
+    pill buttons, segmented tabs, round checkboxes, focus rings, soft shadows,
+    eased motion that respects Reduce Motion.
+  - Removed the purple accent rail and the Poppins web font.
+  - Added CHANGELOG.md, a decision log entry and a theme test (76 tests).
+
+[2026-11-21 07:49] Google sign-in  (feat/google-login merged into main without a PR, 1b88a53)
+  - 1 commit (8aaa5f9) | 22 files, +987 / -8
+  - Login page with Sign in with Google, or continue without an account.
+    First name fills the greeting. Account and sign out in Your data.
+  - Privacy Policy and Terms of Service pages, also linked as plain HTML so
+    Google's homepage check can find them.
+  - VITE_GOOGLE_CLIENT_ID setting and .env.example.
+
+[2026-11-22 10:16] Google Search Console verification tag  (direct to main, a929f37)
+
+[2026-11-22 14:43] PR 4 - Accounts and cloud saving  (MERGED, 08fbcf9)
+  - Branch: feat/backend -> main | 10 commits | 84 files, +8,800 / -264
+  - Accounts API (Express + PostgreSQL) running as one Vercel Function next
+    to the site. Migrations run during the production build. Rate limits are
+    stored in the database so all instances share them.
+  - Email accounts with admin and user roles, hashed passwords, secure cookie
+    sessions, audit log. Admin page for searching accounts, changing roles,
+    disabling accounts and seeing sign-in activity. Change password.
+  - Google ID tokens verified on the server and matched by Google's permanent
+    id. Account deletion. Email sign-up off in production until email
+    verification and password reset exist.
+  - Student data API: schedule, tasks, notes and grades saved per account and
+    synced across devices. Guests still save to the browser.
+  - Save status in the sidebar, unsaved-changes warnings.
+  - Import guest data into an account. Download a backup and restore it.
+  - Launch prep: new Privacy Policy and Terms, 90-day security log, site
+    headers, private backups.
+  - Preview rebuilds: corrected Google client ID (x2), migrations enabled,
+    separate preview database.
+
+[2026-11-22 18:32] PR 5 - Color themes  (MERGED, 697945c)
+  - Branch: feat/themes -> main | 1 commit (20cc6b5) | 31 files, +814 / -189
+  - Five theme families, each in light and dark: Matcha (new default),
+    Monochrome, Pink, Coffee and Navy. Appearance window with live previews.
+    An earlier Light, Dark or System choice is kept.
+  - Palettes live in public/themes.css, shared with the legal pages, and are
+    applied before the first paint.
+  - Fix: clicking outside a dialog returns keyboard focus.
+
+[2026-11-22 20:57] PR 6 - Guard against leaked secrets and harden sign-in  (MERGED, 83a401d)
+  - Branch: feat/security -> main | 1 commit (18370c7) | 22 files, +505 / -21
+  - The build fails if a secret, source map or unknown VITE_ setting would be
+    published. A test scans every tracked file.
+  - Full Content Security Policy. Verified TLS to the database.
+  - Sign out on all devices. At most 10 sessions per account.
+  - Added SECURITY.md and Dependabot (monthly dependency updates).
+
+[2026-11-22 20:58-20:59] PRs 7-11 - Dependabot updates  (ALL OPEN, NOT REVIEWED)
+  - PR 7 : Bump the actions group with 2 updates (GitHub Actions)
+  - PR 8 : Bump the npm group with 9 updates
+  - PR 9 : Bump jsdom from 30.1.3 to 31.0.1 (major)
+  - PR 10: Bump @types/node from 24.19.2 to 26.6.6 (major)
+  - PR 11: Bump @testing-library/jest-dom from 7.0.1 to 8.0.0 (major)
+  - Opened automatically by the Dependabot setup from PR 6. PRs 9-11 are
+    major version bumps, so check them against the test suite before merging.
+
+[2026-11-23 10:08] PR 12 - Save recovery across reloads  (MERGED, 7c1e042)
+  - Branch: fix/sync-recovery -> main | 3 commits | 17 files, +1071 / -93
+  - Unsynced changes are kept on the device and sent again after a reload.
+    Clearer save status. Privacy policy updated. Reviewed by Codex.
+
+[2026-11-23 10:27] PR 13 - Release v1.6.0  (MERGED, 3d042dd)
+  - Branch: release/v1.6.0 -> main | 1 commit | 3 files, +4 / -4
+  - First owner-approved version. Production had been stuck on v1.4.0
+    (VITE_NEON_AUTH_URL broke builds from PR 6 on); removed from Vercel, and
+    v1.6.0 deployed to Vercel and GitHub Pages. Neon Auth disabled.
+
+[2026-11-23 16:54] PR 14 - Release v1.7.0  (MERGED, 38cee16)
+  - Branch: release/v1.7.0 -> main | 3 commits | 42 files, +3419 / -297
+  - Pomodoro timer on the Overview, redesigned (flat Start, no glow), with a
+    daily focus count. Focus Space fullscreen view (Codex) with a slow flowing
+    background; its task is cleared whenever the signed-in person changes.
+  - Points-based grade entry (migration 005_grade_component_total) and a
+    redesigned grade calculator.
+  - Overview layout system: two lanes that end on one line, responsive tiles,
+    refined Tasks widget. Customize: drag to rearrange (mouse, touch, keyboard),
+    show/hide, reset; saved per account or guest. New dependency: dnd-kit.
+  - Reviewed by Codex (two rounds on the redesign, all findings fixed with tests).
+    CI green; 443 tests. Deployed: Vercel production success (migration ran
+    in the build), GitHub Pages "Deploy demo" success. Not tagged.

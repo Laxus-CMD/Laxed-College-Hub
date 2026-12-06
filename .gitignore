@@ -43,3 +43,7 @@ backups
 # Keys
 *.pem
 *.key
+
+# Large generated media and duplicate exports (kept local, not in git)
+output/*.mp4
+College Hub - Project Log.pdf
