@@ -60,6 +60,8 @@ export async function refreshPushState(): Promise<PushState> {
 
 /** Turns notifications on for this browser. Only call it from a tap: this is where the browser asks for permission. */
 export async function enablePush(label?: string): Promise<PushState> {
+  // Whose choice this is: the account when it was asked for, not whoever is signed in when the browser's prompt is answered.
+  const asked = useAuthStore.getState().account?.id ?? null
   try {
     const config = await notificationsApi.config()
     if (!config?.enabled || !config.publicKey) return (set('unavailable'), 'unavailable')
@@ -82,7 +84,7 @@ export async function enablePush(label?: string): Promise<PushState> {
     })
     // The fingerprint comes from the server's answer for the session that made the request, never from this page's saved copy of who is signed in.
     if (res.tag) await setAccountTag(res.tag)
-    setWantedFor(useAuthStore.getState().account?.id ?? null)
+    if (useAuthStore.getState().account?.id === asked) setWantedFor(asked)
     set('active')
     return 'active'
   } catch (e) {
@@ -132,6 +134,14 @@ export async function reconcilePush(): Promise<void> {
       state = await enablePush()
     }
     if (state !== 'active') return
+    // A subscription left from someone else (a sign-out that did not finish) is not carried over to this account.
+    const chosen = wantedFor()
+    if (account && chosen !== null && chosen !== account) {
+      await dropLocalSubscription()
+      set('ready')
+      return
+    }
+    if (account && chosen === null) setWantedFor(account)
     const sub = await currentSubscription()
     const json = sub?.toJSON() as { endpoint?: string; expirationTime?: number | null; keys?: { p256dh?: string; auth?: string } } | undefined
     if (!json?.endpoint || !json.keys?.p256dh || !json.keys.auth) return

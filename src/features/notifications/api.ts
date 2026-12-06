@@ -54,7 +54,8 @@ export interface InboxPage {
 }
 
 export const notificationsApi = {
-  inbox: (before?: string) => request<InboxPage>('GET', `/notifications/inbox${before ? `?before=${encodeURIComponent(before)}` : ''}`),
+  inbox: (before?: { createdAt: string; id: string }) =>
+    request<InboxPage>('GET', `/notifications/inbox${before ? `?before=${encodeURIComponent(before.createdAt)}&beforeId=${before.id}` : ''}`),
   markRead: (ids: string[] | 'all') => request<{ ok: true }>('POST', '/notifications/inbox/read', ids === 'all' ? { all: true } : { ids }),
   dismiss: (ids: string[] | 'all') => request<{ ok: true }>('POST', '/notifications/inbox/dismiss', ids === 'all' ? { all: true } : { ids }),
   timerSet: (timerId: string, body: { phase: 'focus' | 'break'; remainingMs: number; seq: number; installationId?: string }) => request<{ ok: true; result: string }>('PUT', `/notifications/timers/${timerId}`, body),

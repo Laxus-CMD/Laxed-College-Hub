@@ -53,7 +53,8 @@ export default function App() {
   useLayoutEffect(() => sync.start(), [])
 
   // Admin is hidden for everyone else. The API refuses them anyway.
-  const Page = route === 'admin' && !isAdmin ? OverviewPage : PAGES[route]
+  // Notifications belong to an account: a guest, or the demo with no server, has nothing to show there.
+  const Page = (route === 'admin' && !isAdmin) || (route === 'notifications' && !hasAccount) ? OverviewPage : PAGES[route]
 
   // The saved account is only a hint. Ask the server whether the session is still good,
   // and pick up role changes. After a 401, unsaved changes wait for the next sign-in.

@@ -39,7 +39,7 @@ export function NotificationBell({ className }: { className?: string }) {
         ) : null}
       </IconButton>
       {desktop && open && anchor ? (
-        <Popover anchor={anchor} label="Notifications" onClose={() => setOpen(false)} className="w-[380px]">
+        <Popover anchor={anchor} toggleOnAnchor label="Notifications" onClose={() => setOpen(false)} className="w-[380px]">
           <div className="flex items-center justify-between gap-2 pb-2">
             <h2 className="text-[15px] font-semibold">Notifications</h2>
             <div className="flex gap-1">

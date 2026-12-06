@@ -50,7 +50,7 @@ const deviceParams = z.strictObject({ id: z.uuid() })
 const timerParams = z.strictObject({ timerId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/) })
 const timerBody = z.strictObject({ phase: z.enum(['focus', 'break']), remainingMs: z.number().int().min(0).max(24 * 3600_000), seq, installationId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional() })
 const timerCancelBody = z.strictObject({ seq })
-const inboxQuery = z.object({ before: z.iso.datetime().optional() })
+const inboxQuery = z.object({ before: z.iso.datetime().optional(), beforeId: z.uuid().optional() }).refine((q) => (q.before === undefined) === (q.beforeId === undefined), 'Send before and beforeId together.')
 const inboxIds = z.strictObject({ ids: z.array(z.uuid()).min(1).max(100).optional(), all: z.literal(true).optional() }).refine((b) => (b.ids === undefined) !== (b.all === undefined), 'Send ids or all.')
 const renameBody = z.strictObject({ label: z.string().trim().min(1).max(60).nullable() })
 
@@ -156,8 +156,8 @@ export function notificationRoutes(
   router.get('/inbox', async (req, res) => {
     available()
     await hit(reads, req.user!.id)
-    const { before } = parse(inboxQuery, req.query)
-    res.json(await listInbox(db, req.user!.id, before))
+    const q = parse(inboxQuery, req.query)
+    res.json(await listInbox(db, req.user!.id, q.before && q.beforeId ? { createdAt: q.before, id: q.beforeId } : undefined))
   })
 
   router.post('/inbox/read', async (req, res) => {

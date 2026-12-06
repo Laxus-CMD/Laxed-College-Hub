@@ -37,10 +37,27 @@ describe('the inbox', () => {
     const first = await c.call('GET', '/notifications/inbox')
     expect(first.json.items).toHaveLength(30)
     expect(first.json.more).toBe(true)
-    const next = await c.call('GET', `/notifications/inbox?before=${encodeURIComponent(first.json.items.at(-1).createdAt)}`)
+    const last = first.json.items.at(-1)
+    const next = await c.call('GET', `/notifications/inbox?before=${encodeURIComponent(last.createdAt)}&beforeId=${last.id}`)
     expect(next.json.items).toHaveLength(5)
     expect(next.json.more).toBe(false)
     expect((await c.call('GET', '/notifications/inbox?before=yesterday')).status).toBe(400)
+    expect((await c.call('GET', `/notifications/inbox?before=${encodeURIComponent(last.createdAt)}`)).status).toBe(400)
+  })
+
+  it('does not lose rows that share a time at a page edge', async () => {
+    await rig.db.query("INSERT INTO notifications (user_id, category, title, body, route, created_at) SELECT $1, 'class', 't' || g, 'b', 'schedule', '2026-12-07T01:00:00Z' FROM generate_series(1, 45) g", [studentId])
+    const c = await signedIn(rig.base, STUDENT)
+    const seen = new Set<string>()
+    let cursor = ''
+    for (let i = 0; i < 5; i++) {
+      const page = await c.call('GET', `/notifications/inbox${cursor}`)
+      for (const item of page.json.items) seen.add(item.id)
+      if (!page.json.more) break
+      const last = page.json.items.at(-1)
+      cursor = `?before=${encodeURIComponent(last.createdAt)}&beforeId=${last.id}`
+    }
+    expect(seen.size).toBe(45)
   })
 
   it('marks read, all or some, and never another account’s', async () => {

@@ -19,10 +19,11 @@ vi.mock('@/features/notifications/api', async (orig) => {
 })
 const api = notificationsApi as unknown as Record<'inbox' | 'markRead' | 'dismiss', ReturnType<typeof vi.fn>>
 
+const ACCOUNT = { id: 'u1', email: 'a@b.test', name: 'A', role: 'user' as const, isActive: true, lastLoginAt: null, createdAt: '', picture: null, hasPassword: true, hasGoogle: false }
 beforeEach(() => {
   vi.clearAllMocks()
   useNotificationStore.getState().reset()
-  useAuthStore.setState({ account: null, guest: false })
+  useAuthStore.setState({ account: ACCOUNT, guest: false })
 })
 
 describe('grouping and time', () => {
@@ -134,13 +135,34 @@ describe('the list', () => {
 
 describe('the bell', () => {
   it('is not there for a guest, and shows the unread count for an account', async () => {
+    useAuthStore.setState({ account: null, guest: true })
     const { container } = render(<NotificationBell />)
     expect(container).toBeEmptyDOMElement()
     act(() => {
-      useAuthStore.setState({ account: { id: 'u1', email: 'a@b.test', name: 'A', role: 'user', isActive: true, lastLoginAt: null, createdAt: '', picture: null, hasPassword: true, hasGoogle: false } })
+      useAuthStore.setState({ account: ACCOUNT, guest: false })
       useNotificationStore.setState({ unread: 3 })
     })
     expect(await screen.findByRole('button', { name: 'Notifications, 3 unread' })).toBeInTheDocument()
+  })
+})
+
+describe('the bell panel', () => {
+  it('closes when the bell is pressed again, instead of closing and reopening', async () => {
+    Object.defineProperty(window, 'matchMedia', { value: (q: string) => ({ matches: true, media: q, addEventListener: () => {}, removeEventListener: () => {} }), configurable: true })
+    api.inbox.mockResolvedValue({ items: [], unread: 0, more: false })
+    render(<NotificationBell />)
+    const bell = await screen.findByRole('button', { name: 'Notifications' })
+    await userEvent.click(bell)
+    expect(await screen.findByRole('dialog', { name: 'Notifications' })).toBeInTheDocument()
+    await userEvent.click(bell)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Notifications' })).toBeNull())
+    Object.defineProperty(window, 'matchMedia', { value: undefined, configurable: true })
+  })
+
+  it('nothing is fetched for a guest', async () => {
+    useAuthStore.setState({ account: null, guest: true })
+    await useNotificationStore.getState().load()
+    expect(api.inbox).not.toHaveBeenCalled()
   })
 })
 

@@ -18,12 +18,15 @@ export function Popover({
   onClose,
   children,
   className,
+  toggleOnAnchor = false,
 }: {
   anchor: PopoverAnchor
   label: string
   onClose: () => void
   children: ReactNode
   className?: string
+  /** The control that opened it also closes it: a press on it is left to that control, so it does not close and reopen at once. */
+  toggleOnAnchor?: boolean
 }) {
   const panel = useRef<HTMLDivElement>(null)
   const keys = useModalFocus(panel, onClose)
@@ -49,11 +52,12 @@ export function Popover({
 
   useEffect(() => {
     const outside = (e: PointerEvent) => {
+      if (toggleOnAnchor && anchor instanceof Element && anchor.contains(e.target as Node)) return
       if (!panel.current?.contains(e.target as Node)) close()
     }
     document.addEventListener('pointerdown', outside, true)
     return () => document.removeEventListener('pointerdown', outside, true)
-  }, [])
+  }, [anchor, toggleOnAnchor])
 
   return createPortal(
     <div

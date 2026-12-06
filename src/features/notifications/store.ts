@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { ApiError } from '@/features/auth/api'
 import { notificationsApi, type Category, type InboxItem } from '@/features/notifications/api'
+import { useAuthStore } from '@/store/useAuthStore'
 
 export type Filter = 'all' | 'unread' | Category
 
@@ -43,6 +44,8 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
   setFilter: (filter) => set({ filter }),
 
   load: async () => {
+    // Only an account has an inbox.
+    if (!useAuthStore.getState().account) return
     const mine = epoch
     set({ loading: get().items.length === 0 })
     try {
@@ -62,7 +65,7 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
     const last = get().items.at(-1)
     if (!last || !get().more) return
     try {
-      const page = await notificationsApi.inbox(last.createdAt)
+      const page = await notificationsApi.inbox({ createdAt: last.createdAt, id: last.id })
       if (mine !== epoch) return
       const seen = new Set(get().items.map((i) => i.id))
       set({ items: [...get().items, ...page.items.filter((i) => !seen.has(i.id))], unread: page.unread, more: page.more, error: null })
@@ -90,12 +93,14 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
     const mine = epoch
     const before = get()
     if (before.unread === 0) return
+    const was = new Set(before.items.filter((i) => !i.read).map((i) => i.id))
     set({ items: before.items.map((i) => ({ ...i, read: true })), unread: 0 })
     try {
       await notificationsApi.markRead('all')
     } catch (e) {
       if (mine !== epoch) return
-      set({ items: before.items, unread: before.unread, error: failure(e) })
+      // Only the ones this changed are put back, so rows that arrived meanwhile are kept.
+      set({ items: get().items.map((i) => (was.has(i.id) ? { ...i, read: false } : i)), unread: before.unread, error: failure(e) })
     }
   },
 

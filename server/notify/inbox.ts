@@ -12,13 +12,13 @@ export interface InboxItem {
 
 export const INBOX_PAGE = 30
 
-/** The newest first, a page at a time. `before` is the createdAt of the last item the app already has. Dismissed items are not listed. */
-export async function listInbox(db: Queryable, userId: string, before?: string, limit = INBOX_PAGE): Promise<{ items: InboxItem[]; unread: number; more: boolean }> {
+/** The newest first, a page at a time. `before` is the last item the app already has: its time and id, because several can share a time. Dismissed items are not listed. */
+export async function listInbox(db: Queryable, userId: string, before?: { createdAt: string; id: string }, limit = INBOX_PAGE): Promise<{ items: InboxItem[]; unread: number; more: boolean }> {
   const { rows } = await db.query<{ id: string; category: string; title: string; body: string; route: string; created_at: Date; read_at: Date | null }>(
     `SELECT id, category, title, body, route, created_at, read_at FROM notifications
-     WHERE user_id = $1 AND dismissed_at IS NULL AND ($2::timestamptz IS NULL OR created_at < $2::timestamptz)
+     WHERE user_id = $1 AND dismissed_at IS NULL AND ($2::timestamptz IS NULL OR (created_at, id) < ($2::timestamptz, $4::uuid))
      ORDER BY created_at DESC, id DESC LIMIT $3`,
-    [userId, before ?? null, limit + 1],
+    [userId, before?.createdAt ?? null, limit + 1, before?.id ?? '00000000-0000-0000-0000-000000000000'],
   )
   const unread = await unreadCount(db, userId)
   return {
