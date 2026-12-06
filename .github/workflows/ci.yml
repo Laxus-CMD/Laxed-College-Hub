@@ -18,3 +18,5 @@ jobs:
       - run: npm run lint
       - run: npm run test:run
       - run: npm run build
+      # The GitHub Pages demo is served from a sub-folder: its page, worker and manifest must point there.
+      - run: BASE_PATH=/College-Hub/ npx vite build --outDir dist-pages && node scripts/check-base-path.ts dist-pages /College-Hub/
