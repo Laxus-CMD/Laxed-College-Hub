@@ -17,6 +17,7 @@ import { accountsApi, ApiError } from '@/features/auth/api'
 import LoginPage from '@/features/auth/LoginPage'
 import GradesPage from '@/features/grades/GradesPage'
 import NotesPage from '@/features/notes/NotesPage'
+import NotificationsPage from '@/features/notifications/NotificationsPage'
 import SchedulePage from '@/features/schedule/SchedulePage'
 import { useAuthStore, useIsAdmin, useIsSignedIn } from '@/store/useAuthStore'
 import { useLayoutStore } from '@/store/useLayoutStore'
@@ -32,6 +33,7 @@ const PAGES: Record<Route, () => React.JSX.Element> = {
   assignments: AssignmentsPage,
   grades: GradesPage,
   notes: NotesPage,
+  notifications: NotificationsPage,
   admin: AdminPage,
 }
 

@@ -29,6 +29,8 @@ export interface DispatchSummary {
   cancelled: number
   expired: number
   deferred: number
+  /** Jobs or students that threw. They are tried again on a later run. */
+  errors: number
   /** False when no transport is available: reminders were planned but nothing was sent. */
   sending: boolean
 }
@@ -101,7 +103,13 @@ async function words(db: Db, job: Job, settings: NotificationSettings): Promise<
 }
 
 /** One job, start to finish. The result of finishing only counts for the claim that started it. */
-async function process(db: Db, transport: PushTransport, job: Job, now: number, summary: DispatchSummary, plans: Map<string, Set<string> | null>): Promise<void> {
+/** A push that takes longer than this counts as a network failure, whatever the library does. */
+const SEND_TIMEOUT_MS = 10_000
+function withTimeout(send: Promise<SendResult>): Promise<SendResult> {
+  return Promise.race([send, new Promise<SendResult>((resolve) => setTimeout(() => resolve({ outcome: 'retry', status: 0 }), SEND_TIMEOUT_MS).unref?.())])
+}
+
+async function process(db: Db, transport: PushTransport, job: Job, now: number, summary: DispatchSummary, plans: Map<string, Set<string> | null>, deadline: number): Promise<void> {
   const finish = async (state: string, extra: { runAt?: number; attemptsBack?: boolean } = {}) => {
     await db.query(
       `UPDATE notification_jobs SET state = $3, claim_id = NULL, lease_until = NULL, updated_at = $4::timestamptz,
@@ -156,8 +164,14 @@ async function process(db: Db, transport: PushTransport, job: Job, now: number, 
   const ttl = Math.max(60, Math.min(24 * 3600, Math.floor((expires - now) / 1000)))
 
   const results: SendResult[] = []
+  let ranOut = false
   for (const target of targets.filter((t) => !already.has(t.id))) {
-    const r = await transport.send(target, payload, { ttl, urgency: category === 'class' || category === 'pomodoro' ? 'high' : 'normal', topic: payload.tag })
+    // Out of time for this run: the devices not reached yet are tried on the next one.
+    if (Date.now() > deadline) {
+      ranOut = true
+      break
+    }
+    const r = await withTimeout(transport.send(target, payload, { ttl, urgency: category === 'class' || category === 'pomodoro' ? 'high' : 'normal', topic: payload.tag }))
     results.push(r)
     await db.query(
       `INSERT INTO notification_deliveries (job_id, subscription_id, state, http_status, created_at, updated_at) VALUES ($1, $2, $3, $4, $5::timestamptz, $5::timestamptz)
@@ -169,6 +183,10 @@ async function process(db: Db, transport: PushTransport, job: Job, now: number, 
     if (r.outcome === 'gone') await markGone(db, target.id)
   }
 
+  if (ranOut) {
+    const next = now + 60_000
+    if (next < expires) return (summary.retried++, finish('retry', { runAt: next, attemptsBack: true }))
+  }
   const retry = results.find((r) => r.outcome === 'retry') as Extract<SendResult, { outcome: 'retry' }> | undefined
   if (retry && job.attempts < MAX_ATTEMPTS) {
     const next = now + retryDelayMs(job.attempts, retry.retryAfter)
@@ -190,7 +208,7 @@ export async function runDispatch(db: Db, transport: PushTransport | null, opts:
   const now = opts.now ?? Date.now()
   const started = Date.now()
   const deadline = started + (opts.budgetMs ?? 15_000)
-  const summary: DispatchSummary = { planned: 0, claimed: 0, sent: 0, retried: 0, failed: 0, cancelled: 0, expired: 0, deferred: 0, sending: transport !== null }
+  const summary: DispatchSummary = { planned: 0, claimed: 0, sent: 0, retried: 0, failed: 0, cancelled: 0, expired: 0, deferred: 0, errors: 0, sending: transport !== null }
 
   // Out of time before it started, abandoned too often, or already past its deadline.
   await db.query(`UPDATE notification_jobs SET state = 'expired', claim_id = NULL, lease_until = NULL, updated_at = $1::timestamptz
@@ -205,6 +223,7 @@ export async function runDispatch(db: Db, transport: PushTransport | null, opts:
       summary.planned++
     } catch {
       /* One student's plan failing must not stop the others. It is tried again next run. */
+      summary.errors++
     }
   }
 
@@ -236,9 +255,10 @@ export async function runDispatch(db: Db, transport: PushTransport | null, opts:
         continue
       }
       try {
-        await process(db, transport, job, now, summary, plans)
+        await process(db, transport, job, now, summary, plans, deadline)
       } catch {
         // Left as it is: the lease runs out and another run picks it up, up to the attempt limit.
+        summary.errors++
       }
     }
   }

@@ -60,6 +60,9 @@ async function show(event) {
     icon: self.registration.scope + 'icons/icon-192.png',
     data: { route: view.route },
   })
+  // An open copy of the app refreshes its list. It is only told that something arrived, nothing about what.
+  const windows = await self.clients.matchAll({ type: 'window' })
+  for (const w of windows) if (typeof w.postMessage === 'function') w.postMessage({ type: 'inbox-changed' })
 }
 
 self.addEventListener('push', (event) => {

@@ -32,6 +32,11 @@ const ts = (ms: number) => new Date(ms).toISOString()
  * - A student who never turned notifications on has no jobs at all.
  */
 export async function materialize(db: Db, userId: string, now: number = Date.now()): Promise<MaterializeResult> {
+  // Someone who never turned notifications on gets no planning row, no lock and no jobs.
+  if ((await loadSettings(db, userId)) === null) {
+    const gone = await db.query("UPDATE notification_jobs SET state = 'cancelled', updated_at = $2::timestamptz WHERE user_id = $1 AND state IN ('pending', 'retry') AND source_kind IN ('class', 'task') RETURNING id", [userId, ts(now)])
+    return { wanted: 0, created: 0, cancelled: gone.rows.length }
+  }
   return db.tx(async (t) => {
     await t.query('INSERT INTO notification_state (user_id) VALUES ($1) ON CONFLICT DO NOTHING', [userId])
     const state = await t.query<{ dirty_since: Date | null }>('SELECT dirty_since FROM notification_state WHERE user_id = $1 FOR UPDATE', [userId])

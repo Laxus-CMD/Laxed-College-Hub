@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { Queryable } from '../db.ts'
+import type { Db, Queryable } from '../db.ts'
 import type { PushTarget } from './transport.ts'
 
 export const MAX_DEVICES_PER_ACCOUNT = 10
@@ -32,7 +32,15 @@ export type RegisterResult =
  * and the old account must never be sent anything through it again. A request older than the last one the
  * browser sent for this endpoint is ignored.
  */
-export async function registerSubscription(db: Queryable, userId: string, r: Registration): Promise<RegisterResult> {
+export async function registerSubscription(db: Db, userId: string, r: Registration): Promise<RegisterResult> {
+  // One transaction, with this account's registrations taking turns, so the checks and the write cannot be separated by another request.
+  return db.tx(async (t) => {
+    await t.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`push:${userId}`])
+    return register(t, userId, r)
+  })
+}
+
+async function register(db: Queryable, userId: string, r: Registration): Promise<RegisterResult> {
   const hash = endpointHash(r.endpoint)
   const { rows: existing } = await db.query<{ id: string; user_id: string; client_seq: string; revoked_at: Date | null }>(
     'SELECT id, user_id, client_seq, revoked_at FROM push_subscriptions WHERE endpoint_hash = $1 FOR UPDATE',
@@ -71,9 +79,12 @@ export async function registerSubscription(db: Queryable, userId: string, r: Reg
        failure_count      = 0,
        revoked_at         = NULL,
        last_reconciled_at = now()
+     WHERE s.client_seq < excluded.client_seq
      RETURNING id, (xmax = 0) AS created`,
     [userId, r.installationId, r.endpoint, hash, r.p256dh, r.auth, r.label ?? null, r.platform, r.expiresAt ?? null, r.seq],
   )
+  // The write is refused when a newer request got in first.
+  if (rows.length === 0) return { status: 'stale' }
   return { status: 'registered', id: rows[0]!.id, created: rows[0]!.created, reboundFrom: rebound ? row.user_id : null }
 }
 

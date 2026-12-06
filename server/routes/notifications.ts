@@ -18,6 +18,7 @@ import {
   revokeByEndpoint,
 } from '../notify/subscriptions.ts'
 import type { PushTransport } from '../notify/transport.ts'
+import { dismiss, listInbox, markRead } from '../notify/inbox.ts'
 import { cancelTimer, setTimer } from '../notify/timers.ts'
 import { RateLimiter } from '../rateLimit.ts'
 import { audit } from '../users.ts'
@@ -49,6 +50,8 @@ const deviceParams = z.strictObject({ id: z.uuid() })
 const timerParams = z.strictObject({ timerId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/) })
 const timerBody = z.strictObject({ phase: z.enum(['focus', 'break']), remainingMs: z.number().int().min(0).max(24 * 3600_000), seq, installationId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional() })
 const timerCancelBody = z.strictObject({ seq })
+const inboxQuery = z.object({ before: z.iso.datetime().optional() })
+const inboxIds = z.strictObject({ ids: z.array(z.uuid()).min(1).max(100).optional(), all: z.literal(true).optional() }).refine((b) => (b.ids === undefined) !== (b.all === undefined), 'Send ids or all.')
 const renameBody = z.strictObject({ label: z.string().trim().min(1).max(60).nullable() })
 
 /** Everything about notifications for the signed-in account. Whose account it is only ever comes from the session. */
@@ -64,6 +67,7 @@ export function notificationRoutes(
   const env = notifyEnv(config)
   const changes = new RateLimiter(db, 'notify-change', limits.changesPerMinute, 60)
   const tests = new RateLimiter(db, 'notify-test', limits.testsPerHour, 3600)
+  const reads = new RateLimiter(db, 'notify-read', 120, 60)
   const timersLimit = new RateLimiter(db, 'notify-timer', 60, 60)
 
   const hit = async (limiter: RateLimiter, userId: string) => {
@@ -108,7 +112,7 @@ export function notificationRoutes(
     // The same answer whether or not the address was known before. Only the log records a move, and never the address.
     if (result.status === 'registered' && result.reboundFrom) await audit(db, { action: 'push.rebound', actorId: userId, targetId: result.reboundFrom, ip: req.ip })
     // A late request that a newer one already replaced: nothing to do, and the browser should not retry.
-    if (result.status === 'stale') return void res.json({ ok: true, stale: true, tag: accountTag(userId) })
+    if (result.status === 'stale') return void res.json({ ok: true, stale: true })
     // Turning notifications on for the first time is the opt-in: it creates the settings (defaults) that planning needs.
     if ((await loadSettings(db, userId)) === null) await saveSettings(db, userId, DEFAULT_SETTINGS)
     await safeReplan(userId)
@@ -145,6 +149,30 @@ export function notificationRoutes(
     const { id } = parse(deviceParams, req.params)
     // Removing a device that is already gone is fine.
     await revokeById(db, req.user!.id, id)
+    res.json({ ok: true })
+  })
+
+  /** The in-app list. Works whether or not any device is subscribed. */
+  router.get('/inbox', async (req, res) => {
+    available()
+    await hit(reads, req.user!.id)
+    const { before } = parse(inboxQuery, req.query)
+    res.json(await listInbox(db, req.user!.id, before))
+  })
+
+  router.post('/inbox/read', async (req, res) => {
+    available()
+    await hit(changes, req.user!.id)
+    const b = parse(inboxIds, req.body)
+    await markRead(db, req.user!.id, b.all ? 'all' : b.ids!)
+    res.json({ ok: true })
+  })
+
+  router.post('/inbox/dismiss', async (req, res) => {
+    available()
+    await hit(changes, req.user!.id)
+    const b = parse(inboxIds, req.body)
+    await dismiss(db, req.user!.id, b.all ? 'all' : b.ids!)
     res.json({ ok: true })
   })
 

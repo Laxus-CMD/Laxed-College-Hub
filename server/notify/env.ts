@@ -18,7 +18,7 @@ export function notifyEnv(config: Config): NotifyEnv {
       : null
   // Production only. A preview or a local run may share the production database, so it must not send
   // unless it was set up with its own database and its own keys.
-  const placeOk = config.VERCEL_ENV === undefined ? !config.isProduction || config.NOTIFY_ALLOW_NON_PRODUCTION || config.NODE_ENV === 'test' : config.VERCEL_ENV === 'production' || config.NOTIFY_ALLOW_NON_PRODUCTION
+  const placeOk = config.VERCEL_ENV === undefined ? config.NOTIFY_ALLOW_NON_PRODUCTION || config.NODE_ENV === 'test' : config.VERCEL_ENV === 'production' || config.NOTIFY_ALLOW_NON_PRODUCTION
   let reason: string | null = null
   if (!config.NOTIFICATIONS_ENABLED) reason = 'NOTIFICATIONS_ENABLED is off'
   else if (!vapid) reason = 'VAPID keys or subject are not set'

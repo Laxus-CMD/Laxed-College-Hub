@@ -137,6 +137,16 @@ export function SettingsDialog() {
             </Button>
           </div>
         </div>
+        {account ? (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-medium text-muted">Notifications</span>
+            <div>
+              <Button size="sm" aria-haspopup="dialog" onClick={() => openDialog({ type: 'notifications' })}>
+                Notification settings
+              </Button>
+            </div>
+          </div>
+        ) : null}
         <InstallSection />
         <div className="h-px bg-line" />
         <div className="flex flex-wrap gap-2.5">

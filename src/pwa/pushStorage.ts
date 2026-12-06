@@ -71,3 +71,26 @@ export async function setAccountTag(tag: string | null): Promise<void> {
     /* Without it the worker shows plain notifications, which is the safe side. */
   }
 }
+
+const WANTED = 'college-hub.push.wanted'
+
+/**
+ * Which account turned notifications on for this browser. Kept across a sign-out, so the same person signing in again gets them
+ * back without being asked twice, and forgotten when someone else signs in or the person turns them off here.
+ */
+export function wantedFor(): string | null {
+  try {
+    return localStorage.getItem(WANTED)
+  } catch {
+    return null
+  }
+}
+
+export function setWantedFor(accountId: string | null): void {
+  try {
+    if (accountId) localStorage.setItem(WANTED, accountId)
+    else localStorage.removeItem(WANTED)
+  } catch {
+    /* ignore */
+  }
+}

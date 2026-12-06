@@ -1,5 +1,6 @@
 import { useAuthStore } from '@/store/useAuthStore'
 import { dropLocalSubscription, reconcilePush, usePushStore } from '@/pwa/push'
+import { setWantedFor, wantedFor } from '@/pwa/pushStorage'
 
 const RECHECK_MS = 12 * 3600_000
 
@@ -21,6 +22,8 @@ export function startPushReconciler() {
     if (now === previous) return
     const hadOne = previous !== null
     previous = now
+    // Someone else signing in does not inherit the earlier person's choice for this browser.
+    if (now && wantedFor() !== null && wantedFor() !== now) setWantedFor(null)
     if (hadOne) {
       usePushStore.setState({ state: 'unknown', error: null })
       void dropLocalSubscription().then(() => {

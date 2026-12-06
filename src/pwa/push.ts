@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { notificationsApi } from '@/features/notifications/api'
 import { describeCapabilities, readEnv, type PushReadiness } from '@/pwa/capabilities'
-import { installationId, nextSeq, setAccountTag } from '@/pwa/pushStorage'
+import { useAuthStore } from '@/store/useAuthStore'
+import { installationId, nextSeq, setAccountTag, setWantedFor, wantedFor } from '@/pwa/pushStorage'
 
 /** Where this browser stands with notifications. Per device, not per account. */
 export type PushState =
@@ -80,7 +81,8 @@ export async function enablePush(label?: string): Promise<PushState> {
       seq: nextSeq(),
     })
     // The fingerprint comes from the server's answer for the session that made the request, never from this page's saved copy of who is signed in.
-    await setAccountTag(res.tag)
+    if (res.tag) await setAccountTag(res.tag)
+    setWantedFor(useAuthStore.getState().account?.id ?? null)
     set('active')
     return 'active'
   } catch (e) {
@@ -91,6 +93,7 @@ export async function enablePush(label?: string): Promise<PushState> {
 
 /** Turns notifications off for this browser. The browser side comes first, so it works offline too. */
 export async function disablePush(): Promise<void> {
+  setWantedFor(null)
   const endpoint = await dropLocalSubscription()
   if (endpoint) await notificationsApi.unsubscribe({ endpoint, seq: nextSeq() }).catch(() => {})
   set('ready')
@@ -122,7 +125,12 @@ export async function dropLocalSubscription(): Promise<string | null> {
  */
 export async function reconcilePush(): Promise<void> {
   try {
-    const state = await refreshPushState()
+    let state = await refreshPushState()
+    // The same person signing back in on a browser they turned notifications on for: no new prompt, the permission already stands.
+    const account = useAuthStore.getState().account?.id ?? null
+    if (state === 'ready' && account && wantedFor() === account && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      state = await enablePush()
+    }
     if (state !== 'active') return
     const sub = await currentSubscription()
     const json = sub?.toJSON() as { endpoint?: string; expirationTime?: number | null; keys?: { p256dh?: string; auth?: string } } | undefined
@@ -133,7 +141,7 @@ export async function reconcilePush(): Promise<void> {
       platform: describeCapabilities(readEnv()).family,
       seq: nextSeq(),
     })
-    await setAccountTag(res.tag)
+    if (res.tag) await setAccountTag(res.tag)
   } catch {
     /* Offline or the server is busy: the next launch tries again. */
   }

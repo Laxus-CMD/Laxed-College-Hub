@@ -133,7 +133,8 @@ export function authRoutes(db: Db, config: Config, limits: AuthLimits = DEFAULT_
   /** Signing out also removes this browser's push subscription, when it says which one (the page sends its endpoint). */
   router.post('/logout', async (req, res) => {
     const sent = logoutBody.safeParse(req.body ?? {})
-    if (req.user && notify.enabled && sent.success && sent.data.endpoint) await revokeByEndpoint(db, req.user.id, sent.data.endpoint, sent.data.seq ?? Number.MAX_SAFE_INTEGER)
+    // A problem removing the device must never keep someone signed in.
+    if (req.user && notify.enabled && sent.success && sent.data.endpoint) await revokeByEndpoint(db, req.user.id, sent.data.endpoint, sent.data.seq ?? Date.now()).catch(() => {})
     if (req.sessionToken) await deleteSession(db, req.sessionToken)
     clearSessionCookie(res, config)
     res.status(204).end()

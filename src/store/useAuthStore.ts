@@ -35,8 +35,8 @@ export const useAuthStore = create<AuthState>()(
         // This browser stops getting the account's notifications first (it works offline), then the server ends the
         // session and removes the subscription. The UI signs out either way.
         if (get().account) {
-          dropLocalSubscription()
-            .catch(() => null)
+          // Waits for the browser side only briefly: ending the session must never be held up by it.
+          Promise.race([dropLocalSubscription().catch(() => null), new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500))])
             .then((endpoint) => accountsApi.logout(endpoint ? { endpoint, seq: nextSeq() } : undefined))
             .catch(() => {})
         }

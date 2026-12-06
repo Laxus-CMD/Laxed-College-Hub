@@ -6,7 +6,7 @@ export const MIN_TIMER_MS = 60_000
 export const MAX_TIMER_MS = 125 * 60_000
 export const MAX_ACTIVE_TIMERS = 5
 /** After the end moment, a reminder is no longer worth sending. */
-const GRACE_MS = 5 * 60_000
+const GRACE_MS = 15 * 60_000
 
 export type TimerResult = 'scheduled' | 'stale' | 'skipped' | 'too-many'
 
@@ -41,7 +41,7 @@ export async function setTimer(db: Db, userId: string, timerId: string, phase: '
 export async function cancelTimer(db: Db, userId: string, timerId: string, seq: number, now = Date.now()): Promise<void> {
   await db.tx(async (t) => {
     await t.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`timer:${userId}:${timerId}`])
-    await t.query("UPDATE notification_jobs SET state = 'cancelled', source_version = GREATEST(source_version, $3), updated_at = $4::timestamptz WHERE user_id = $1 AND source_kind = 'pomodoro' AND source_id = $2 AND state IN ('pending', 'retry')", [userId, timerId, seq, new Date(now).toISOString()])
+    await t.query("UPDATE notification_jobs SET state = 'cancelled', source_version = GREATEST(source_version, $3), updated_at = $4::timestamptz WHERE user_id = $1 AND source_kind = 'pomodoro' AND source_id = $2 AND source_version < $3 AND state IN ('pending', 'retry')", [userId, timerId, seq, new Date(now).toISOString()])
     // A cancel that arrives before its start leaves a marker of its own.
     const has = await t.query("SELECT 1 FROM notification_jobs WHERE user_id = $1 AND source_kind = 'pomodoro' AND source_id = $2 AND source_version >= $3 LIMIT 1", [userId, timerId, seq])
     if (has.rows.length === 0) {

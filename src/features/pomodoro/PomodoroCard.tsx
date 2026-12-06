@@ -6,6 +6,7 @@ import { cn } from '@/lib/cn'
 import { writeDevice } from '@/lib/storage'
 import { formatClock, pad2 } from '@/lib/time'
 import { useFocusTask, useTimerNow } from '@/features/pomodoro/focusTask'
+import { syncTimerAlert } from '@/features/pomodoro/timerAlerts'
 import { useFocusLauncher, type LaunchOptions } from '@/features/pomodoro/focusLauncher'
 import { recordSession, studyScope } from '@/features/study/studyLog'
 import {
@@ -47,6 +48,8 @@ export function PomodoroCard() {
   const { saved, remainingMs, completed } = at(stored, now)
   const { timer } = saved
   const running = timer.endsAt !== null
+  // The server sends the end-of-timer alert when the app is closed.
+  useEffect(() => syncTimerAlert(timer.endsAt, timer.phase), [timer.endsAt, timer.phase])
   const idle = !running && timer.remainingMs === timer.durationMs
   const seconds = Math.ceil(remainingMs / 1_000)
   const left = remainingMs / timer.durationMs

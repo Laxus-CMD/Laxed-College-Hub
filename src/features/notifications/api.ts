@@ -37,11 +37,32 @@ export interface SubscriptionJson {
   keys: { p256dh: string; auth: string }
 }
 
+export interface InboxItem {
+  id: string
+  category: Category
+  title: string
+  body: string
+  route: 'overview' | 'schedule' | 'tasks' | 'notifications'
+  createdAt: string
+  read: boolean
+}
+
+export interface InboxPage {
+  items: InboxItem[]
+  unread: number
+  more: boolean
+}
+
 export const notificationsApi = {
+  inbox: (before?: string) => request<InboxPage>('GET', `/notifications/inbox${before ? `?before=${encodeURIComponent(before)}` : ''}`),
+  markRead: (ids: string[] | 'all') => request<{ ok: true }>('POST', '/notifications/inbox/read', ids === 'all' ? { all: true } : { ids }),
+  dismiss: (ids: string[] | 'all') => request<{ ok: true }>('POST', '/notifications/inbox/dismiss', ids === 'all' ? { all: true } : { ids }),
+  timerSet: (timerId: string, body: { phase: 'focus' | 'break'; remainingMs: number; seq: number; installationId?: string }) => request<{ ok: true; result: string }>('PUT', `/notifications/timers/${timerId}`, body),
+  timerCancel: (timerId: string, seq: number) => request<{ ok: true }>('DELETE', `/notifications/timers/${timerId}`, { seq }),
   /** Null when this site has no server, or notifications are not available to this account. */
   config: () => request<NotificationConfig>('GET', '/notifications/config').catch(() => null),
   subscribe: (body: { subscription: SubscriptionJson; installationId: string; platform: string; label?: string; seq: number }) =>
-    request<{ ok: true; id?: string; stale?: boolean; tag: string }>('PUT', '/notifications/subscription', body),
+    request<{ ok: true; id?: string; stale?: boolean; tag?: string }>('PUT', '/notifications/subscription', body),
   unsubscribe: (body: { endpoint: string; seq: number }, keepalive = false) => request<{ ok: true }>('DELETE', '/notifications/subscription', body, { keepalive }),
   devices: () => request<{ devices: Device[] }>('GET', '/notifications/devices').then((r) => r.devices),
   removeDevice: (id: string) => request<{ ok: true }>('DELETE', `/notifications/devices/${id}`, {}),

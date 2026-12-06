@@ -1,4 +1,5 @@
 import { listenForInstall } from '@/pwa/install'
+import { startNotifications } from '@/features/notifications/lifecycle'
 import { startPushReconciler } from '@/pwa/pushReconciler'
 
 /** Turn the service worker off for everyone by changing this and publishing a worker that unregisters itself. */
@@ -27,4 +28,5 @@ export function startPwa() {
   listenForInstall()
   registerServiceWorker()
   startPushReconciler()
+  startNotifications()
 }

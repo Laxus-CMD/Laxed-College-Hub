@@ -424,6 +424,14 @@ describe('pomodoro timers', () => {
     expect(await pending()).toHaveLength(0)
   })
 
+  it('a pause that arrives after the resume that followed it does not stop the running timer', async () => {
+    const c = await signedIn(rig.base, STUDENT)
+    await optIn()
+    await put(c, 'timer-aaaa-1', 20 * 60_000, 6)
+    await del(c, 'timer-aaaa-1', 5)
+    expect(await pending()).toHaveLength(1)
+  })
+
   it('does nothing for someone who has not opted in or turned timers off, and is capped', async () => {
     const c = await signedIn(rig.base, STUDENT)
     expect((await put(c, 'timer-aaaa-1', 60_000, 1)).json.result).toBe('skipped')
