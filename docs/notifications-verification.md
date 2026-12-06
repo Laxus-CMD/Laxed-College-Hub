@@ -66,7 +66,7 @@ Also check by hand once: the live response headers on `/sw.js` and `/manifest.we
 
 ## Release blockers (current)
 
-1. Independent Codex review of phases 2, 3 and 5/6: not run (no session available here).
+1. Independent Codex review of phases 2, 3, 4, 5 and 6: not run (no session available here).
 2. Physical-device matrix above: not run.
 3. Real-Postgres CI job: not yet run.
 4. Privacy Policy and Terms not yet updated for notifications.

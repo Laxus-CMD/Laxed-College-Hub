@@ -54,6 +54,8 @@ interface Job {
   /** Several deadline reminders for one student in one run go out as one push. The first carries it; the rest only go to the inbox. */
   batchCount?: number
   suppressPush?: boolean
+  /** The other reminders that go out in this job's push. They are finished only if it is sent, and handed back otherwise. */
+  followers?: Job[]
 }
 
 const ts = (ms: number) => new Date(ms).toISOString()
@@ -244,6 +246,24 @@ async function process(db: Db, transport: PushTransport, job: Job, now: number, 
 }
 
 /**
+ * The reminders that rode along in a combined push: finished (with their inbox entries) when the push that carried them was
+ * sent, and handed back untouched when it was not, so none of them is lost to a retry.
+ */
+async function settleFollowers(db: Db, transport: PushTransport, lead: Job, now: number, summary: DispatchSummary, plans: Map<string, Set<string> | null>, deadline: number, pilot: Set<string> | null): Promise<void> {
+  const { rows } = await db.query<{ state: string }>('SELECT state FROM notification_jobs WHERE id = $1', [lead.id])
+  const sent = rows[0]?.state === 'sent'
+  for (const f of lead.followers ?? []) {
+    if (sent) await process(db, transport, f, now, summary, plans, deadline, pilot)
+    else
+      await db.query(
+        `UPDATE notification_jobs SET state = 'pending', claim_id = NULL, lease_until = NULL, attempts = attempts - 1
+         WHERE id = $1 AND claim_id = $2 AND state = 'processing'`,
+        [f.id, f.claim_id],
+      )
+  }
+}
+
+/**
  * One run of the dispatcher: plan what is out of date, then send what is due. Safe to call from several places
  * at once (a job is claimed by one run only, and a run that dies is recovered when its lease ends), and safe to
  * call again straight away. Nothing is held open while a push is sent.
@@ -251,7 +271,7 @@ async function process(db: Db, transport: PushTransport, job: Job, now: number, 
 export async function runDispatch(db: Db, transport: PushTransport | null, opts: DispatchOptions = {}): Promise<DispatchSummary> {
   const now = opts.now ?? Date.now()
   const started = Date.now()
-  const deadline = started + (opts.budgetMs ?? 15_000)
+  const deadline = started + (opts.budgetMs ?? 12_000)
   const summary: DispatchSummary = { planned: 0, claimed: 0, sent: 0, retried: 0, failed: 0, cancelled: 0, expired: 0, deferred: 0, errors: 0, sending: transport !== null }
 
   // Out of time before it started, abandoned too often, or already past its deadline.
@@ -260,10 +280,16 @@ export async function runDispatch(db: Db, transport: PushTransport | null, opts:
   await db.query(`UPDATE notification_jobs SET state = 'failed', claim_id = NULL, lease_until = NULL, updated_at = $1::timestamptz
                   WHERE state = 'processing' AND lease_until < $1::timestamptz AND attempts >= $2`, [ts(now), MAX_ATTEMPTS])
 
-  for (const userId of await studentsToPlan(db, now, opts.sweepBatch ?? 25)) {
+  // Nobody has turned notifications on: one cheap question and done.
+  if ((await db.query('SELECT 1 FROM notification_settings LIMIT 1')).rows.length === 0 && (await db.query("SELECT 1 FROM notification_jobs WHERE state IN ('pending', 'retry', 'processing') LIMIT 1")).rows.length === 0) {
+    summary.sending = transport !== null
+    return summary
+  }
+
+  for (const userId of await studentsToPlan(db, now, opts.sweepBatch ?? 25, opts.pilot ?? null)) {
     if (Date.now() > deadline - 5000) break
     try {
-      await materialize(db, userId, now)
+      await materialize(db, userId, now, opts.pilot ?? null)
       summary.planned++
     } catch {
       /* One student's plan failing must not stop the others. It is tried again next run. */
@@ -271,9 +297,11 @@ export async function runDispatch(db: Db, transport: PushTransport | null, opts:
     }
   }
 
-  const controls = await loadControls(db)
+  // If the controls cannot be read (a migration not applied yet), nothing is sent: the safe side.
+  const controls = await loadControls(db).catch(() => null)
+  if (controls === null) summary.errors++
   // Paused: reminders are still planned and wait; nothing is sent.
-  if (!transport || controls.paused) {
+  if (!transport || controls === null || controls.paused) {
     summary.sending = false
     await recordRun(db, summary, now).catch(() => {})
     return summary
@@ -286,9 +314,10 @@ export async function runDispatch(db: Db, transport: PushTransport | null, opts:
        SELECT id FROM notification_jobs
        WHERE ((state IN ('pending', 'retry') AND run_at <= $3::timestamptz) OR (state = 'processing' AND lease_until < $3::timestamptz))
          AND category <> ALL($5::text[])
+         AND user_id IN (SELECT id FROM users WHERE is_active AND ($6::text[] IS NULL OR lower(email) = ANY($6::text[])))
        ORDER BY run_at LIMIT $4 FOR UPDATE SKIP LOCKED)
      RETURNING id::text, user_id, category, source_kind, source_id, dedupe_key, due_at, expires_at, attempts, claim_id, installation_id, payload`,
-    [claim, ts(now + LEASE_MS), ts(now), opts.batch ?? 20, controls.disabledCategories],
+    [claim, ts(now + LEASE_MS), ts(now), opts.batch ?? 20, controls.disabledCategories, opts.pilot ? [...opts.pilot] : null],
   )
   summary.claimed = jobs.length
 
@@ -296,14 +325,20 @@ export async function runDispatch(db: Db, transport: PushTransport | null, opts:
   const LOW = new Set(['assignment', 'task', 'overdue'])
   const byStudent = new Map<string, Job[]>()
   for (const j of jobs) if (LOW.has(j.category)) byStudent.set(j.user_id, [...(byStudent.get(j.user_id) ?? []), j])
+  const followerIds = new Set<string>()
   for (const group of byStudent.values()) {
     if (group.length < 3) continue
-    group[0]!.batchCount = group.length
-    for (const j of group.slice(1)) j.suppressPush = true
+    const [lead, ...rest] = group
+    lead!.batchCount = group.length
+    lead!.followers = rest
+    for (const j of rest) {
+      j.suppressPush = true
+      followerIds.add(j.id)
+    }
   }
 
   const plans = new Map<string, Set<string> | null>()
-  const queue = [...jobs]
+  const queue = jobs.filter((j) => !followerIds.has(j.id))
   const worker = async () => {
     for (let job = queue.shift(); job; job = queue.shift()) {
       if (Date.now() > deadline) {
@@ -317,6 +352,7 @@ export async function runDispatch(db: Db, transport: PushTransport | null, opts:
       }
       try {
         await process(db, transport, job, now, summary, plans, deadline, opts.pilot ?? null)
+        if (job.followers) await settleFollowers(db, transport, job, now, summary, plans, deadline, opts.pilot ?? null)
       } catch {
         // Left as it is: the lease runs out and another run picks it up, up to the attempt limit.
         summary.errors++

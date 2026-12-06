@@ -8,11 +8,11 @@ import { loadControls } from './controls.ts'
  */
 export async function notificationStats(db: Queryable, now = Date.now()) {
   const at = new Date(now).toISOString()
-  const count = async (sql: string) => Object.fromEntries((await db.query<{ k: string; n: string }>(sql, sql.includes('$1') ? [at] : [])).rows.map((r) => [r.k, Number(r.n)]))
+  const count = async (sql: string, params: unknown[] = []) => Object.fromEntries((await db.query<{ k: string; n: string }>(sql, params)).rows.map((r) => [r.k, Number(r.n)]))
   const jobs = await count('SELECT state AS k, count(*) AS n FROM notification_jobs GROUP BY state')
-  const deliveries = await count("SELECT state AS k, count(*) AS n FROM notification_deliveries WHERE created_at > $1::timestamptz - interval '24 hours' GROUP BY state")
-  const one = async (sql: string) => Number((await db.query<{ n: string }>(sql, sql.includes('$1') ? [at] : [])).rows[0]!.n)
-  const overdue = await one("SELECT count(*) AS n FROM notification_jobs WHERE state IN ('pending', 'retry') AND run_at < $1::timestamptz - interval '15 minutes' AND expires_at > $1::timestamptz")
+  const deliveries = await count("SELECT state AS k, count(*) AS n FROM notification_deliveries WHERE created_at > $1::timestamptz - interval '24 hours' GROUP BY state", [at])
+  const one = async (sql: string, params: unknown[] = []) => Number((await db.query<{ n: string }>(sql, params)).rows[0]!.n)
+  const overdue = await one("SELECT count(*) AS n FROM notification_jobs WHERE state IN ('pending', 'retry') AND run_at < $1::timestamptz - interval '15 minutes' AND expires_at > $1::timestamptz", [at])
   const oldest = (await db.query<{ age: string | null }>("SELECT extract(epoch FROM $1::timestamptz - min(run_at))::text AS age FROM notification_jobs WHERE state IN ('pending', 'retry') AND run_at < $1::timestamptz", [at])).rows[0]!.age
   return {
     controls: await loadControls(db),

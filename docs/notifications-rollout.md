@@ -57,7 +57,7 @@ GitHub's schedule is best-effort: runs are often 10 to 30 minutes late, sometime
 | Wrong or too many notifications | Pause (control or `PUSH_DISPATCH_ENABLED=false`). Fix. Resume | Nothing lost. Waiting reminders may expire |
 | A bad code release | Roll back the deployment in Vercel. The migrations stay (additive) | No academic data is touched by notifications |
 | The service worker itself is faulty | Publish a `public/sw.js` that calls `self.registration.unregister()` and set `ENABLED = false` in `src/pwa/register.ts`. A frontend rollback does **not** remove a worker already installed on devices: it updates on the next load of `sw.js` (served `no-cache` on Vercel; GitHub Pages cannot set headers, so the demo may take longer) | Offline data and unsynced edits live in localStorage/IndexedDB and are untouched |
-| Notifications must disappear entirely | `NOTIFICATIONS_ENABLED=false`: every endpoint answers 404 and the app hides the bell | Tables stay; delete later if wanted |
+| Notifications must disappear entirely | `NOTIFICATIONS_ENABLED=false`: every notification endpoint except `GET /config` (which answers `enabled: false`, and is how the app knows to hide the bell) answers 404 | Tables stay; delete later if wanted |
 
 Migrations are not reversed in a rollback. To remove the data later, drop `notification_*` and `push_subscriptions` (a deliberate, separate step; nothing else depends on them).
 
@@ -81,3 +81,10 @@ A run that dies leaves jobs `processing`; they are claimable again when their 2-
 ## Draft wording for the Privacy Policy (for the owner to review)
 
 "If you turn on notifications we store a push address and keys for each device you choose, your notification settings and time zone, a short queue of upcoming reminders, and a list of the notifications we sent you (kept 90 days, or until you dismiss them). Reminder text is generic unless you choose to show class and task names. You can remove a device or turn notifications off at any time; removing a device deletes its address and keys. Deleting your account deletes all of this."
+
+## Notes for the operator
+
+- An empty or unset `NOTIFY_PILOT_EMAILS` means **everyone**. Clearing it by mistake opens notifications to all accounts (they still need to turn them on). Check it before and after any change.
+- Adding someone to the pilot list takes effect when their reminders are next planned (their next save, or within 6 hours); removing someone stops their sends at once.
+- `lateWaiting` and `oldestWaitingSeconds` count held jobs (paused or disabled category) as late. Read them together with the controls.
+- Planning is done inside the save request for opted-in students. If saves feel slower for them on the real database, measure it and batch the planning writes.

@@ -215,7 +215,8 @@ describe('sending', () => {
     await runDispatch(rig.db, rig.transport, { now: T })
     await rig.db.query('UPDATE users SET is_active = true WHERE id = $1', [studentId])
     expect(rig.transport.sent).toHaveLength(0)
-    expect((await jobs()).map((j) => j.state)).toEqual(['cancelled'])
+    // A disabled account's reminders are never even claimed: they wait and expire by their own deadline.
+    expect((await jobs()).map((j) => j.state)).toEqual(['pending'])
   })
 
   it('a gone device is removed and the others still get it', async () => {

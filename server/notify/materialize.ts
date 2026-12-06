@@ -31,9 +31,10 @@ const ts = (ms: number) => new Date(ms).toISOString()
  *   removed, a setting changed) is cancelled. Sent, failed and expired ones are never touched.
  * - A student who never turned notifications on has no jobs at all.
  */
-export async function materialize(db: Db, userId: string, now: number = Date.now()): Promise<MaterializeResult> {
-  // Someone who never turned notifications on gets no planning row, no lock and no jobs.
-  if ((await loadSettings(db, userId)) === null) {
+export async function materialize(db: Db, userId: string, now: number = Date.now(), pilot: Set<string> | null = null): Promise<MaterializeResult> {
+  // Someone who never turned notifications on, or who is outside a pilot group, gets no planning row, no lock and no jobs.
+  const outside = pilot !== null && !(await db.query<{ email: string }>('SELECT email FROM users WHERE id = $1', [userId])).rows.some((r) => pilot.has(r.email.toLowerCase()))
+  if (outside || (await loadSettings(db, userId)) === null) {
     const gone = await db.query("UPDATE notification_jobs SET state = 'cancelled', updated_at = $2::timestamptz WHERE user_id = $1 AND state IN ('pending', 'retry') AND source_kind IN ('class', 'task', 'day') RETURNING id", [userId, ts(now)])
     return { wanted: 0, created: 0, cancelled: gone.rows.length }
   }
@@ -84,12 +85,14 @@ export async function markDirty(t: Queryable, userId: string): Promise<void> {
 }
 
 /** Students whose reminders need working out again: changed since, never planned, or not refreshed for a while. Only those who opted in. */
-export async function studentsToPlan(db: Queryable, now: number, limit: number): Promise<string[]> {
+export async function studentsToPlan(db: Queryable, now: number, limit: number, pilot: Set<string> | null = null): Promise<string[]> {
   const { rows } = await db.query<{ user_id: string }>(
     `SELECT s.user_id FROM notification_settings s LEFT JOIN notification_state n ON n.user_id = s.user_id
-     WHERE n.user_id IS NULL OR n.dirty_since IS NOT NULL OR n.last_materialized_at < $1::timestamptz
+     JOIN users u ON u.id = s.user_id AND u.is_active
+     WHERE (n.user_id IS NULL OR n.dirty_since IS NOT NULL OR n.last_materialized_at < $1::timestamptz)
+       AND ($3::text[] IS NULL OR lower(u.email) = ANY($3::text[]))
      ORDER BY COALESCE(n.dirty_since, n.last_materialized_at) NULLS FIRST LIMIT $2`,
-    [ts(now - 6 * 3600_000), limit],
+    [ts(now - 6 * 3600_000), limit, pilot ? [...pilot] : null],
   )
   return rows.map((r) => r.user_id)
 }

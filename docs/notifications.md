@@ -10,7 +10,7 @@ Delivery is **best-effort and at-least-once**. Nothing here promises exact timin
 - Off by default. `notifyEnv` (`server/notify/env.ts`) needs `NOTIFICATIONS_ENABLED`, a production deployment (or `NOTIFY_ALLOW_NON_PRODUCTION` with its own database and VAPID keys) for anything to run, and also VAPID keys plus `PUSH_DISPATCH_ENABLED` to send. Where `VERCEL_ENV` is not set (self-hosting or a local run) it stays off unless `NOTIFY_ALLOW_NON_PRODUCTION` is set, so a local `.env` pointing at production data cannot send. A preview that shares the production database touches no notification table.
 - Payloads and queue rows carry ids and generic text. The words are written when a reminder fires, from the saved data and the student's preview choice (private by default).
 
-## Data (migrations `011`, `012`, additive only)
+## Data (migrations `011`, `012`, `013`, additive only)
 
 | Table | Purpose |
 | --- | --- |
@@ -19,13 +19,14 @@ Delivery is **best-effort and at-least-once**. Nothing here promises exact timin
 | `notification_jobs` | The queue. Unique `(user_id, dedupe_key)`. `run_at` (next attempt) is separate from `due_at` (intended time) and `expires_at` (after this it is dropped, never sent late). States: pending, processing, sent, retry, failed, cancelled, expired. `claim_id` + `lease_until` guard a claim. Ids and numbers only in `payload`. |
 | `notification_deliveries` | One row per job per device, so one device accepting says nothing about the others. |
 | `notifications` | The in-app inbox, written when a reminder fires (not for timers). `job_id` is `ON DELETE SET NULL` so cleaning old jobs keeps the inbox. |
+| `notification_controls` | Operator switches (`paused`, `disabled_categories`) and the last dispatcher run (013) |
 | `notification_state` | `dirty_since` (set in the same transaction as a save) and `last_materialized_at`. |
 
 All reference `users` with `ON DELETE CASCADE`, so deleting an account deletes its devices, settings, jobs and inbox. Source ids (class, task) are deliberately not foreign keys.
 
 ## API
 
-`/api/notifications` (signed in; whose data it is only ever comes from the session): `GET /config`, `PUT/DELETE /subscription`, `GET /devices`, `PATCH/DELETE /devices/:id`, `GET/PATCH /settings` (omitted = unchanged, `null` = reset to default), `PUT/DELETE /timers/:timerId` (Pomodoro), `POST /test` (3 per hour). Rate limits use the shared database limiter, per account. Body shapes are strict Zod schemas.
+`/api/notifications` (signed in; whose data it is only ever comes from the session): `GET /config`, `PUT/DELETE /subscription`, `GET /devices`, `PATCH/DELETE /devices/:id`, `GET/PATCH /settings` (omitted = unchanged, `null` = reset to default), `PUT/DELETE /timers/:timerId` (Pomodoro), `GET /inbox`, `POST /inbox/read`, `POST /inbox/dismiss`, `POST /test` (3 per hour). Rate limits use the shared database limiter, per account. Body shapes are strict Zod schemas.
 
 `POST /api/internal/dispatch` runs one dispatcher run. Bearer `CRON_SECRET` only: no cookie, no session; mounted before the CSRF/session middleware; secrets compared as SHA-256 digests with `timingSafeEqual`; 404 when no secret is set or notifications are off; failed attempts rate-limited per IP. Returns counts only.
 
@@ -52,7 +53,7 @@ Only `https` addresses on `fcm.googleapis.com`, `updates.push.services.mozilla.c
 
 - **Plan** (`plan.ts`, pure): class reminders (lead 5/15/30/60 minutes, inside the student's time zone, honoring term dates, expiring at class start), assignment and task reminders (lead hours; a date without a time is due 23:59; exams count as assignments), optional overdue reminders. A row that cannot be read is skipped.
 - **Materialize** (`materialize.ts`): one transaction that locks the student's `notification_state` row, upserts wanted jobs (a cancelled one that is wanted again is revived), cancels waiting jobs that are no longer wanted, and clears only the dirt it saw. After a save the route re-plans (awaited, errors swallowed) and the save also marks the student dirty in its own transaction, so a lost re-plan is repaired by the next dispatcher run.
-- **Dispatch** (`dispatch.ts`): expire; plan dirty/stale students (only those who opted in); claim a bounded batch with `FOR UPDATE SKIP LOCKED` and commit before any network call; per job re-check the account is active, the category is on, and the job is still in the plan; hold during quiet hours (or drop if that would pass the deadline); write the inbox row; send per device; finish only if the claim is still the same. Time-budgeted (15 s by default, below the 30 s limit). Retries use exponential backoff with jitter, honor `Retry-After`, never pass the deadline, and stop after 5 attempts.
+- **Dispatch** (`dispatch.ts`): expire; plan dirty/stale students (only those who opted in); claim a bounded batch with `FOR UPDATE SKIP LOCKED` and commit before any network call; per job re-check the account is active, the category is on, and the job is still in the plan; hold during quiet hours (or drop if that would pass the deadline); write the inbox row; send per device; finish only if the claim is still the same. Time-budgeted (12 s by default; the function is built with `maxDuration` 30 in `scripts/build-vercel.ts`, which should still be confirmed live). Retries use exponential backoff with jitter, honor `Retry-After`, never pass the deadline, and stop after 5 attempts.
 - **Timezones**: UTC instants; class times are wall-clock in the account zone (`Asia/Manila` only until the student picks one); DST gaps resolve forward, overlaps to the first occurrence (`zoned.ts`, tested with New York and Manila).
 - **Pomodoro** (`timers.ts`): the app tells the server how much time is left; the server stores the end moment as a job, with the browser's own sequence number so a late request cannot revive a cancelled timer. Not held by quiet hours; no inbox row. A timer's alert is kept for 15 minutes after its end; with a 10-minute best-effort scheduler some will arrive late or be skipped, so the app should say timer alerts are not exact.
 

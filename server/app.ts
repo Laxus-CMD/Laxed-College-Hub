@@ -78,11 +78,11 @@ export function createApp(
   app.use('/api/internal', express.json({ limit: '1kb' }), internalRoutes(db, config, transport))
   app.use('/api', csrfGuard(config), loadSession(db, config))
   // Reads its own, bigger bodies.
-  app.use('/api/data', dataRoutes(db, dataLimits, notifyEnv(config).enabled ? (userId) => materialize(db, userId).then(() => {}) : undefined))
+  app.use('/api/data', dataRoutes(db, dataLimits, notifyEnv(config).enabled ? (userId) => materialize(db, userId, Date.now(), notifyEnv(config).pilot).then(() => {}) : undefined))
   app.use('/api', express.json({ limit: '10kb' }))
   app.use('/api/auth', authRoutes(db, config, limits, google))
   app.use('/api/admin', adminRoutes(db, notifyEnv(config).enabled))
-  app.use('/api/notifications', notificationRoutes(db, config, transport, undefined, (userId) => materialize(db, userId).then(() => {})))
+  app.use('/api/notifications', notificationRoutes(db, config, transport, undefined, (userId) => materialize(db, userId, Date.now(), notifyEnv(config).pilot).then(() => {})))
   app.use('/api', () => {
     throw new HttpError(404, 'Not found.')
   })

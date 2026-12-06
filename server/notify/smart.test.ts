@@ -118,6 +118,24 @@ describe('fewer, calmer notifications', () => {
     expect((await states()).every((s) => s.state === 'sent')).toBe(true)
   })
 
+  it('if the combined push has to be retried, none of the reminders is lost', async () => {
+    await optIn({ assignmentLeadHours: [24] })
+    await dueTasks(3)
+    await device()
+    await materialize(rig.db, studentId, NOW)
+    rig.transport.answer = () => ({ outcome: 'retry', status: 503 })
+    await runDispatch(rig.db, rig.transport, { now: at(7, 12, 0) })
+    expect((await states()).map((s) => s.state).sort()).toEqual(['pending', 'pending', 'retry'])
+    expect((await rig.db.query('SELECT 1 FROM notifications')).rows).toHaveLength(1)
+    rig.transport.answer = () => ({ outcome: 'accepted', status: 201 })
+    rig.transport.sent = []
+    await runDispatch(rig.db, rig.transport, { now: at(7, 13, 0) })
+    await runDispatch(rig.db, rig.transport, { now: at(7, 14, 0) })
+    expect((await states()).every((s) => s.state === 'sent')).toBe(true)
+    expect((await rig.db.query('SELECT 1 FROM notifications')).rows).toHaveLength(3)
+    expect(rig.transport.sent.length).toBeGreaterThanOrEqual(1)
+  })
+
   it('two stay separate, and classes and timers are never combined', async () => {
     await optIn({ assignmentLeadHours: [24] })
     await dueTasks(2)
@@ -206,6 +224,9 @@ describe('a pilot group', () => {
     await pilot.db.query("INSERT INTO notification_jobs (user_id, category, source_kind, source_id, occurrence, dedupe_key, due_at, run_at, expires_at, payload) VALUES ($1, 'system', 'announcement', 'a', 'x', 'a', now() - interval '1 minute', now() - interval '1 minute', now() + interval '1 hour', '{\"k\":\"system\"}')", [sid])
     await runDispatch(pilot.db, pilot.transport, { pilot: new Set([ADMIN.email]) })
     expect(pilot.transport.sent).toHaveLength(0)
+    // Outside the group nothing is planned for them either, so nothing is claimed and cancelled over and over.
+    await pilot.db.query("INSERT INTO tasks (user_id, id, kind, title, due, done, source, bytes) VALUES ($1, 't', 'assignment', 'x', '2026-12-08T17:00', false, 'manual', 1)", [sid]).catch(() => {})
+    expect((await materialize(pilot.db, sid, Date.now(), new Set([ADMIN.email.toLowerCase()]))).wanted).toBe(0)
     await pilot.close()
   })
 })
