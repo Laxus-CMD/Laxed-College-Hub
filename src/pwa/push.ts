@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { notificationsApi } from '@/features/notifications/api'
 import { describeCapabilities, readEnv, type PushReadiness } from '@/pwa/capabilities'
 import { useAuthStore } from '@/store/useAuthStore'
-import { installationId, nextSeq, setAccountTag, setCachedEndpoint, setWantedFor, wantedFor } from '@/pwa/pushStorage'
+import { cachedEndpoint, installationId, nextSeq, setAccountTag, setCachedEndpoint, setWantedFor, wantedFor } from '@/pwa/pushStorage'
 
 /** Where this browser stands with notifications. Per device, not per account. */
 export type PushState =
@@ -81,7 +81,11 @@ export function enablePush(label?: string): Promise<PushState> {
   // Whose choice this is: the account when it was asked for, not whoever is signed in when the browser's prompt is answered.
   const asked = useAuthStore.getState().account?.id ?? null
   const gen = generation
-  return exclusive(() => doEnable(label, asked, gen))
+  return (async () => {
+    // The browser's own question comes before the lock: an unanswered prompt must not hold up a sign-out in another tab.
+    if (typeof Notification !== 'undefined' && Notification.permission === 'default') await Notification.requestPermission().catch(() => 'default')
+    return exclusive(() => doEnable(label, asked, gen))
+  })()
 }
 
 async function doEnable(label: string | undefined, asked: string | null, gen: number): Promise<PushState> {
@@ -116,6 +120,8 @@ async function doEnable(label: string | undefined, asked: string | null, gen: nu
       set('active')
       return 'active' as PushState
     } catch (e) {
+      // Who is signed in changed meanwhile (the server refused the request for that reason): not an error to show anyone.
+      if (!stillMine()) return (set('unknown'), 'unknown' as PushState)
       set('error', e instanceof Error ? e.message : 'Notifications could not be turned on.')
       return 'error' as PushState
     }
@@ -173,12 +179,11 @@ function usesKey(sub: PushSubscription, publicKey: string): boolean {
  */
 export function reconcilePush(): Promise<void> {
   const account = useAuthStore.getState().account?.id ?? null
-  let gen = generation
+  const gen = generation
   return exclusive(async () => {
     const stillMine = () => gen === generation && useAuthStore.getState().account?.id === account
-    // This run's own cleanup is not a change of account, so it moves the marker along instead of cancelling the run.
+    // This run's own cleanup is not a change of account, so it does not count as one.
     const letGo = async () => {
-      gen = ++generation
       await doDrop()
     }
     try {
@@ -201,7 +206,10 @@ export function reconcilePush(): Promise<void> {
       if (!sub || !config?.publicKey) return
       // The server's key changed (an operator rotated it): the old subscription can no longer be sent to. Replace it, for this account only.
       if (!usesKey(sub, config.publicKey)) {
+        const old = sub.endpoint
         await letGo()
+        // The old address is of no use to anyone now: the server is told, so it does not count as a device.
+        void notificationsApi.unsubscribe({ endpoint: old, seq: nextSeq() }).catch(() => {})
         if (chosen === account && stillMine()) await doEnable(undefined, account, gen)
         else set('ready')
         return
@@ -211,7 +219,13 @@ export function reconcilePush(): Promise<void> {
       const res = await notificationsApi.subscribe({ subscription: json, installationId: installationId(), platform: describeCapabilities(readEnv()).family, seq: nextSeq(), forAccount: account, intent: 'refresh' })
       if (!stillMine()) return
       if (res.removed) {
-        // Removed on the server (from the device list, or it moved): this browser lets go of it and does not ask again by itself.
+        const before = cachedEndpoint()
+        // The browser's own address changed since it was set up (browsers do rotate them): that is the same device carrying on, so it is enrolled again.
+        if (before !== null && before !== json.endpoint && chosen === account) {
+          await doEnable(undefined, account, gen)
+          return
+        }
+        // Otherwise it was removed on the server (from the device list, or it moved): this browser lets go of it and does not ask again by itself.
         setWantedFor(null)
         await letGo()
         set('ready')

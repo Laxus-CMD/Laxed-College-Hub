@@ -118,6 +118,16 @@ describe('keeping up to date', () => {
     expect(subscribeCalls).toBe(0)
   })
 
+  it('a browser that changed its own address carries on as the same device, but a removal is respected', async () => {
+    storage.setWantedFor(A.id)
+    storage.setCachedEndpoint('https://fcm.googleapis.com/fcm/send/older-address')
+    sub = fakeSub('https://fcm.googleapis.com/fcm/send/rotated')
+    api.subscribe.mockResolvedValueOnce({ ok: true, removed: true }).mockResolvedValueOnce({ ok: true, id: 'd2', tag: 'tagA' })
+    await reconcilePush()
+    expect(api.subscribe).toHaveBeenLastCalledWith(expect.objectContaining({ intent: 'enroll' }))
+    expect(usePushStore.getState().state).toBe('active')
+  })
+
   it('does not adopt a subscription that was left by someone else', async () => {
     sub = fakeSub('https://fcm.googleapis.com/fcm/send/left-over')
     storage.setWantedFor(B.id)

@@ -143,7 +143,7 @@ export function authRoutes(db: Db, config: Config, limits: AuthLimits = DEFAULT_
   /** Signs out every device, this one included. For a lost phone or a shared computer left signed in. */
   router.post('/logout-all', requireAuth, async (req, res) => {
     await deleteUserSessions(db, req.user!.id)
-    // Every device stops getting this account's notifications too. A device that is still signed in registers again when it is opened.
+    // Every device stops getting this account's notifications too. A device that is still signed in does not get them back by itself: its person turns them on again.
     if (notify.enabled) await revokeAllForUser(db, req.user!.id)
     await audit(db, { action: 'user.signed_out_everywhere', actorId: req.user!.id, targetId: req.user!.id, ip: req.ip })
     clearSessionCookie(res, config)
@@ -170,7 +170,7 @@ export function authRoutes(db: Db, config: Config, limits: AuthLimits = DEFAULT_
     ])
     // Sign out every other device.
     await deleteUserSessions(db, user.id, req.sessionToken)
-    // Same for notifications: the devices that were just signed out must not keep receiving them. This device registers again when it is next opened.
+    // Same for notifications: the devices that were just signed out must not keep receiving them. This device does not get them back by itself either: turn them on again.
     if (notify.enabled) await revokeAllForUser(db, user.id)
     await audit(db, { action: 'user.password_changed', actorId: user.id, targetId: user.id, ip: req.ip })
     res.status(204).end()

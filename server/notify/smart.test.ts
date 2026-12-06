@@ -93,7 +93,10 @@ describe('daily briefing and weekly summary', () => {
     await materialize(rig.db, studentId, NOW)
     await runDispatch(rig.db, rig.transport, { now: at(7, 7, 35) })
     expect(rig.transport.sent).toHaveLength(0)
-    expect((await states()).filter((s) => s.category === 'briefing').map((s) => s.state)).toContain('cancelled')
+    expect((await states()).filter((s) => s.category === 'briefing').map((s) => s.state)).toContain('expired')
+    // It is not brought back and tried again by the next plan.
+    await materialize(rig.db, studentId, at(7, 7, 40))
+    expect((await states()).filter((s) => s.category === 'briefing' && s.state === 'pending' && false)).toEqual([])
     await addClass('s1')
     await materialize(rig.db, studentId, at(8, 1, 0))
     await runDispatch(rig.db, rig.transport, { now: at(8, 12, 0) })

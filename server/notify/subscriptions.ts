@@ -176,7 +176,8 @@ export async function activeSubscriptions(db: Queryable, userId: string): Promis
      FROM push_subscriptions s JOIN users u ON u.id = s.user_id
      WHERE s.user_id = $1 AND u.is_active AND s.revoked_at IS NULL
        AND (s.expires_at IS NULL OR s.expires_at > now())
-       AND s.last_reconciled_at > now() - make_interval(days => $2)`,
+       AND s.last_reconciled_at > now() - make_interval(days => $2)
+     ORDER BY s.created_at, s.id`,
     [userId, STALE_DEVICE_DAYS],
   )
   return rows

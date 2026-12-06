@@ -199,7 +199,8 @@ async function process(db: Db, transport: PushTransport, job: Job, now: number, 
 
   const text = await words(db, job, settings)
   // A briefing for an empty day says nothing.
-  if (!text) return (summary.cancelled++, finish('cancelled'))
+  // Ended, not cancelled: a cancelled reminder that is still wanted would be brought back by the next plan and tried again.
+  if (!text) return (summary.expired++, finish('expired'))
   const route = ROUTE_OF[category]
   if (category !== 'pomodoro') {
     await db.query(

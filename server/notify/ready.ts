@@ -2,6 +2,11 @@ import type { Queryable } from '../db.ts'
 
 let ready = false
 
+/** For tests only. */
+export function resetNotificationTablesReady(): void {
+  ready = false
+}
+
 /**
  * Are the notification tables there yet? A preview can run new code before its database is migrated, and the optional
  * notification work must never make an ordinary save fail. Once true it stays true.

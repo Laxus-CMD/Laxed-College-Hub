@@ -2,6 +2,7 @@
 /** Regression tests for the findings of the independent (Codex) review. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { runDispatch } from './dispatch.ts'
+import { resetNotificationTablesReady } from './ready.ts'
 import { materialize } from './materialize.ts'
 import { applyPatch, DEFAULT_SETTINGS, saveSettings } from './settings.ts'
 import { registerSubscription } from './subscriptions.ts'
@@ -238,6 +239,7 @@ describe('N11: late sends', () => {
 
 describe('N13: ordinary saves never depend on notifications', () => {
   it('a save works when the notification tables are not there yet', async () => {
+    resetNotificationTablesReady()
     const early = await startRig()
     await early.db.exec('DROP TABLE notification_state CASCADE')
     const c = await signedIn(early.base, STUDENT)

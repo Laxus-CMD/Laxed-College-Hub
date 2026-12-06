@@ -52,7 +52,7 @@ The first independent review of branch head 459b5ab returned CHANGES REQUIRED wi
 | N03 a send result mutating a moved device | Every device update and delivery record is conditioned on the registration the send was started for, and the device is re-checked just before each send |
 | N04 logout under a newer session | The logout is sent at once, before any browser work, using the device address kept at set-up |
 | N05, N06 batch followers | Handed back when the run runs out of time, and held to the carrier's retry time |
-| N07 timers | A claimed timer alert is cancelled by a pause; the alert re-checks its timer version at send time; the cap is one lock per student |
+| N07 timers | A claimed timer alert is cancelled by a pause; the alert re-checks its timer version just before sending (this narrows, but cannot close, the window: a request already on the wire cannot be recalled); the cap is one lock per student |
 | N08 time zone change | A waiting reminder moves to its new time instead of staying at the old one |
 | N09 settings race | Read, change and write happen under one lock; turning on never resets existing settings |
 | N10 test button bypasses the pause | The test button honors the pause and the system hold, and fails closed |
@@ -65,3 +65,5 @@ The first independent review of branch head 459b5ab returned CHANGES REQUIRED wi
 | N17 weak race test | The real-Postgres registration race uses distinct numbers and checks the winner |
 
 Still open from that review: UNVERIFIED items (real Postgres, devices, Vercel, live browser behavior) and the owner decisions. A second independent pass on the fixes is recommended.
+
+Second-pass review notes (code-reviewer on the fixes): a browser whose own address changed carries on as the same device; the old address is removed on the server after a key rotation; the browser's permission prompt is shown before the lock so it cannot hold up a sign-out in another tab; an empty daily briefing ends instead of being cancelled and revived; housekeeping is skipped when a dispatch ran 18 s or more, so a consistently slow dispatcher would stop cleaning up (watch `last_run`). The concurrency tests that rely on advisory locks (settings race, timer cap) only prove anything on real Postgres, which is CI-only; Web Locks across tabs is untested in jsdom.
