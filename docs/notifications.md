@@ -56,6 +56,15 @@ Only `https` addresses on `fcm.googleapis.com`, `updates.push.services.mozilla.c
 - **Timezones**: UTC instants; class times are wall-clock in the account zone (`Asia/Manila` only until the student picks one); DST gaps resolve forward, overlaps to the first occurrence (`zoned.ts`, tested with New York and Manila).
 - **Pomodoro** (`timers.ts`): the app tells the server how much time is left; the server stores the end moment as a job, with the browser's own sequence number so a late request cannot revive a cancelled timer. Not held by quiet hours; no inbox row. A timer's alert is kept for 15 minutes after its end; with a 10-minute best-effort scheduler some will arrive late or be skipped, so the app should say timer alerts are not exact.
 
+### Smart notifications (phase 6)
+
+- **Daily briefing and weekly summary** are planned like any reminder (`day` jobs at the student's chosen time, good for 3 and 6 hours) and counted from the saved data when they go out (`summaryWords`): classes (respecting term dates), assignments due and tasks due. Plain arithmetic, no model, no completed-task statistics (tasks have no completion time). An empty day sends nothing. Private mode shows counts only; detailed mode adds the first class time.
+- **Fewer notifications**: three or more deadline reminders (assignment, task, overdue) for one student in one run go out as a single push; each keeps its own inbox entry. Classes and timers are never combined. Quiet hours, per-category switches and expiry already limit the rest; there is no hidden suppression of a reminder the student asked for.
+- **Controls** (`notification_controls`, migration 013): `paused` and `disabled_categories`, set by an admin (`PUT /api/admin/notifications/controls`, audited); held reminders stay queued. `GET /api/admin/notifications` returns counts; `displayed` and `opened` are `null` because they cannot be observed here. The last run is recorded.
+- **Pilot**: `NOTIFY_PILOT_EMAILS` limits notifications to listed accounts (others see nothing, and their reminders are dropped at send time).
+
+Rollout, deployment, rollback and incident steps: [notifications-rollout.md](notifications-rollout.md). Threats and retention: [notifications-security.md](notifications-security.md). What has and has not been verified: [notifications-verification.md](notifications-verification.md).
+
 ### Race windows that cannot be closed
 
 A push accepted by the push service just before a cancel; a crash after sending and before the job is finished (may send twice). Mitigated by the notification `tag`/`Topic` (the device replaces rather than stacks) and per-device delivery rows.

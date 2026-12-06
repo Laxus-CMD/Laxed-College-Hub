@@ -7,6 +7,8 @@ export interface NotifyEnv {
   /** Pushes may actually be sent and the dispatcher may run. */
   canSend: boolean
   vapid: { subject: string; publicKey: string; privateKey: string } | null
+  /** Lower-cased emails of the pilot group, or null when everyone may use notifications. */
+  pilot: Set<string> | null
   /** Why sending is off, for the operator. Never contains a secret. */
   reason: string | null
 }
@@ -24,5 +26,7 @@ export function notifyEnv(config: Config): NotifyEnv {
   else if (!vapid) reason = 'VAPID keys or subject are not set'
   else if (!placeOk) reason = 'not a production deployment'
   else if (!config.PUSH_DISPATCH_ENABLED) reason = 'PUSH_DISPATCH_ENABLED is off'
-  return { enabled: config.NOTIFICATIONS_ENABLED && placeOk, canSend: reason === null, vapid, reason }
+  const list = (config.NOTIFY_PILOT_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)
+  const pilot = list.length > 0 ? new Set(list) : null
+  return { pilot, enabled: config.NOTIFICATIONS_ENABLED && placeOk, canSend: reason === null, vapid, reason }
 }

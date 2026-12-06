@@ -51,6 +51,8 @@ const schema = z.object({
   VERCEL_ENV: z.string().optional(),
   /** Allow sending from a preview or local run that has its own database and its own VAPID keys. */
   NOTIFY_ALLOW_NON_PRODUCTION: bool,
+  /** Comma-separated emails. When set, only these accounts get notifications (a pilot). Empty or unset means everyone. */
+  NOTIFY_PILOT_EMAILS: z.string().max(4000).optional(),
 })
 
 export type Config = Omit<z.infer<typeof schema>, 'APP_ORIGIN' | 'FORCE_HTTPS' | 'SEED_TEST_ACCOUNTS' | 'EMAIL_SIGNUP' | 'VITE_GOOGLE_CLIENT_ID' | 'NOTIFICATIONS_ENABLED' | 'PUSH_DISPATCH_ENABLED' | 'NOTIFY_ALLOW_NON_PRODUCTION'> & {

@@ -30,7 +30,7 @@ export function internalRoutes(db: Db, config: Config, transport: PushTransport 
       const wait = await failures.hit(req.ip ?? '')
       throw new HttpError(wait ? 429 : 401, 'Not allowed.', wait ? { retryAfter: wait } : {})
     }
-    const summary = await runDispatch(db, transport)
+    const summary = await runDispatch(db, transport, { pilot: env.pilot })
     // Housekeeping rides along, since nothing else runs on a timer here.
     await cleanUp(db, config.SESSION_IDLE_HOURS).catch(() => {})
     await cleanUpNotifications(db).catch(() => {})

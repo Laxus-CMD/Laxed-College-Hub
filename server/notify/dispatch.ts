@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import type { Db } from '../db.ts'
-import { materialize, planFor, studentsToPlan } from './materialize.ts'
+import { loadControls, recordRun } from './controls.ts'
+import { loadSources, materialize, planFor, studentsToPlan } from './materialize.ts'
 import { buildPayload, type Category, type Route } from './payload.ts'
 import { loadSettings, inQuietHours, quietEndMinute, zoneOf, type NotificationSettings } from './settings.ts'
 import { activeSubscriptions, markDelivered, markGone, purgeSubscriptions } from './subscriptions.ts'
 import type { PushTransport, SendResult } from './transport.ts'
-import { addDays, localTime, zonedInstant } from './zoned.ts'
+import { addDays, dayKey, localTime, parseDay, weekdayOf, zonedInstant } from './zoned.ts'
 
 export const MAX_ATTEMPTS = 5
 /** How long a worker may hold a job. More than the time budget plus a send, so a slow worker is not mistaken for a dead one. */
@@ -18,6 +19,8 @@ export interface DispatchOptions {
   budgetMs?: number
   batch?: number
   sweepBatch?: number
+  /** Lower-cased emails of a pilot group: everyone else's reminders are not sent. Null means everyone. */
+  pilot?: Set<string> | null
 }
 
 export interface DispatchSummary {
@@ -48,6 +51,9 @@ interface Job {
   claim_id: string
   installation_id: string | null
   payload: Record<string, unknown>
+  /** Several deadline reminders for one student in one run go out as one push. The first carries it; the rest only go to the inbox. */
+  batchCount?: number
+  suppressPush?: boolean
 }
 
 const ts = (ms: number) => new Date(ms).toISOString()
@@ -75,7 +81,7 @@ function quietEnds(settings: NotificationSettings, now: number): number {
 }
 
 /** The words, written when the reminder fires, from the saved data and the student's preview choice. Private is generic. */
-async function words(db: Db, job: Job, settings: NotificationSettings): Promise<{ title: string; body: string }> {
+async function words(db: Db, job: Job, settings: NotificationSettings): Promise<{ title: string; body: string } | null> {
   const p = job.payload as { k?: string; id?: string; lead?: number; phase?: string; title?: string; body?: string }
   const detailed = settings.preview === 'detailed'
   if (p.k === 'class') {
@@ -98,8 +104,41 @@ async function words(db: Db, job: Job, settings: NotificationSettings): Promise<
     }
     return p.k === 'overdue' ? { title: 'Something is overdue', body: 'A task has passed its due date.' } : { title: 'Due soon', body: 'A task or assignment is due soon.' }
   }
+  if (p.k === 'briefing' || p.k === 'weekly') return summaryWords(db, job.user_id, settings, p.k, String(p.id))
   if (p.k === 'pomodoro') return p.phase === 'break' ? { title: 'Break is over', body: 'Ready for another focus session?' } : { title: 'Focus session complete', body: 'Nice work. Time for a break.' }
   return { title: p.title?.slice(0, 80) || 'College Hub', body: p.body?.slice(0, 160) || 'You have an update in College Hub.' }
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/**
+ * The daily briefing and the weekly summary, counted from the saved data with plain arithmetic (no model, no guessing).
+ * Nothing is said that the data cannot support, and an empty day sends nothing.
+ */
+export async function summaryWords(db: Db, userId: string, settings: NotificationSettings, kind: 'briefing' | 'weekly', dayText: string): Promise<{ title: string; body: string } | null> {
+  const start = parseDay(dayText)
+  if (!start) return null
+  const { classes, tasks } = await loadSources(db, userId)
+  const days = kind === 'briefing' ? [start] : Array.from({ length: 7 }, (_, i) => addDays(start, i))
+  const keys = new Set(days.map(dayKey))
+  let meetings = 0
+  let first: string | null = null
+  for (const d of days) {
+    for (const c of classes) {
+      if (!c.days.includes(weekdayOf(d))) continue
+      if ((c.starts_on && dayKey(d) < c.starts_on) || (c.ends_on && dayKey(d) > c.ends_on)) continue
+      meetings++
+      if (kind === 'briefing' && (!first || c.start_time < first)) first = c.start_time
+    }
+  }
+  const due = tasks.filter((t) => t.due && keys.has(t.due.slice(0, 10)))
+  const assignments = due.filter((t) => t.kind === 'assignment' || t.category === 'exam').length
+  const others = due.length - assignments
+  if (meetings + due.length === 0) return null
+  const parts = [plural(meetings, 'class', 'classes'), `${plural(assignments, 'assignment', 'assignments')} due`, `${plural(others, 'task', 'tasks')} due`].filter((_, i) => [meetings, assignments, others][i]! > 0)
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]!
+  if (kind === 'weekly') return { title: 'Your week ahead', body: `This week: ${list}.` }
+  return { title: 'Good morning', body: `Today you have ${list}.${settings.preview === 'detailed' && first ? ` First class at ${first}.` : ''}` }
 }
 
 /** One job, start to finish. The result of finishing only counts for the claim that started it. */
@@ -109,7 +148,7 @@ function withTimeout(send: Promise<SendResult>): Promise<SendResult> {
   return Promise.race([send, new Promise<SendResult>((resolve) => setTimeout(() => resolve({ outcome: 'retry', status: 0 }), SEND_TIMEOUT_MS).unref?.())])
 }
 
-async function process(db: Db, transport: PushTransport, job: Job, now: number, summary: DispatchSummary, plans: Map<string, Set<string> | null>, deadline: number): Promise<void> {
+async function process(db: Db, transport: PushTransport, job: Job, now: number, summary: DispatchSummary, plans: Map<string, Set<string> | null>, deadline: number, pilot: Set<string> | null): Promise<void> {
   const finish = async (state: string, extra: { runAt?: number; attemptsBack?: boolean } = {}) => {
     await db.query(
       `UPDATE notification_jobs SET state = $3, claim_id = NULL, lease_until = NULL, updated_at = $4::timestamptz,
@@ -121,13 +160,15 @@ async function process(db: Db, transport: PushTransport, job: Job, now: number, 
   const expires = job.expires_at.getTime()
   if (expires <= now) return (summary.expired++, finish('expired'))
 
-  const { rows: users } = await db.query<{ is_active: boolean }>('SELECT is_active FROM users WHERE id = $1', [job.user_id])
+  const { rows: users } = await db.query<{ is_active: boolean; email: string }>('SELECT is_active, email FROM users WHERE id = $1', [job.user_id])
+  // A pilot is only for the people on its list.
+  if (pilot && !pilot.has((users[0]?.email ?? '').toLowerCase())) return (summary.cancelled++, finish('cancelled'))
   const settings = await loadSettings(db, job.user_id)
   const category = job.category
   if (!users[0]?.is_active || !settings || !settings.categories[category]) return (summary.cancelled++, finish('cancelled'))
 
   // Is it still wanted? Worked out again from the saved data, so a finished, moved or deleted task or a removed class never sends.
-  if (job.source_kind === 'class' || job.source_kind === 'task') {
+  if (job.source_kind === 'class' || job.source_kind === 'task' || job.source_kind === 'day') {
     let wanted = plans.get(job.user_id)
     if (wanted === undefined) {
       wanted = new Set((await planFor(db, job.user_id, settings, now)).map((w) => w.dedupeKey))
@@ -148,6 +189,8 @@ async function process(db: Db, transport: PushTransport, job: Job, now: number, 
   }
 
   const text = await words(db, job, settings)
+  // A briefing for an empty day says nothing.
+  if (!text) return (summary.cancelled++, finish('cancelled'))
   const route = ROUTE_OF[category]
   if (category !== 'pomodoro') {
     await db.query(
@@ -160,12 +203,13 @@ async function process(db: Db, transport: PushTransport, job: Job, now: number, 
   const targets = await activeSubscriptions(db, job.user_id)
   const done = await db.query<{ subscription_id: string }>("SELECT subscription_id FROM notification_deliveries WHERE job_id = $1 AND state = 'accepted'", [job.id])
   const already = new Set(done.rows.map((r) => r.subscription_id))
-  const payload = buildPayload({ userId: job.user_id, dedupeKey: job.dedupe_key, category, ...text, route, expiresAt: new Date(expires) })
+  const pushText = job.batchCount ? { title: `${job.batchCount} deadlines coming up`, body: 'Open your tasks to see them.' } : text
+  const payload = buildPayload({ userId: job.user_id, dedupeKey: job.dedupe_key, category, ...pushText, route, expiresAt: new Date(expires) })
   const ttl = Math.max(60, Math.min(24 * 3600, Math.floor((expires - now) / 1000)))
 
   const results: SendResult[] = []
   let ranOut = false
-  for (const target of targets.filter((t) => !already.has(t.id))) {
+  for (const target of targets.filter((t) => !already.has(t.id) && !job.suppressPush)) {
     // Out of time for this run: the devices not reached yet are tried on the next one.
     if (Date.now() > deadline) {
       ranOut = true
@@ -227,19 +271,36 @@ export async function runDispatch(db: Db, transport: PushTransport | null, opts:
     }
   }
 
-  if (!transport) return summary
+  const controls = await loadControls(db)
+  // Paused: reminders are still planned and wait; nothing is sent.
+  if (!transport || controls.paused) {
+    summary.sending = false
+    await recordRun(db, summary, now).catch(() => {})
+    return summary
+  }
 
   const claim = randomUUID()
   const { rows: jobs } = await db.query<Job>(
     `UPDATE notification_jobs SET state = 'processing', claim_id = $1, lease_until = $2::timestamptz, attempts = attempts + 1, updated_at = $3::timestamptz
      WHERE id IN (
        SELECT id FROM notification_jobs
-       WHERE (state IN ('pending', 'retry') AND run_at <= $3::timestamptz) OR (state = 'processing' AND lease_until < $3::timestamptz)
+       WHERE ((state IN ('pending', 'retry') AND run_at <= $3::timestamptz) OR (state = 'processing' AND lease_until < $3::timestamptz))
+         AND category <> ALL($5::text[])
        ORDER BY run_at LIMIT $4 FOR UPDATE SKIP LOCKED)
      RETURNING id::text, user_id, category, source_kind, source_id, dedupe_key, due_at, expires_at, attempts, claim_id, installation_id, payload`,
-    [claim, ts(now + LEASE_MS), ts(now), opts.batch ?? 20],
+    [claim, ts(now + LEASE_MS), ts(now), opts.batch ?? 20, controls.disabledCategories],
   )
   summary.claimed = jobs.length
+
+  // Fatigue: three or more deadline reminders for one student in the same run go out as a single push. Each still has its own inbox entry.
+  const LOW = new Set(['assignment', 'task', 'overdue'])
+  const byStudent = new Map<string, Job[]>()
+  for (const j of jobs) if (LOW.has(j.category)) byStudent.set(j.user_id, [...(byStudent.get(j.user_id) ?? []), j])
+  for (const group of byStudent.values()) {
+    if (group.length < 3) continue
+    group[0]!.batchCount = group.length
+    for (const j of group.slice(1)) j.suppressPush = true
+  }
 
   const plans = new Map<string, Set<string> | null>()
   const queue = [...jobs]
@@ -255,7 +316,7 @@ export async function runDispatch(db: Db, transport: PushTransport | null, opts:
         continue
       }
       try {
-        await process(db, transport, job, now, summary, plans, deadline)
+        await process(db, transport, job, now, summary, plans, deadline, opts.pilot ?? null)
       } catch {
         // Left as it is: the lease runs out and another run picks it up, up to the attempt limit.
         summary.errors++
@@ -263,6 +324,7 @@ export async function runDispatch(db: Db, transport: PushTransport | null, opts:
     }
   }
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, jobs.length) }, worker))
+  await recordRun(db, summary, now).catch(() => {})
   return summary
 }
 

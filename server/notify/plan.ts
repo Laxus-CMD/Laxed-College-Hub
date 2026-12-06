@@ -20,14 +20,14 @@ export interface TaskRow {
 
 /** A reminder that should exist. */
 export interface Wanted {
-  category: 'class' | 'assignment' | 'task' | 'overdue'
-  sourceKind: 'class' | 'task'
+  category: 'class' | 'assignment' | 'task' | 'overdue' | 'briefing' | 'weekly'
+  sourceKind: 'class' | 'task' | 'day'
   sourceId: string
   occurrence: string
   dedupeKey: string
   dueAt: number
   expiresAt: number
-  payload: { k: 'class' | 'task' | 'overdue'; id: string; lead: number }
+  payload: { k: 'class' | 'task' | 'overdue' | 'briefing' | 'weekly'; id: string; lead: number }
 }
 
 /** Reminders are only worked out this far ahead. A longer lead time just means the window is measured by when the reminder goes out. */
@@ -115,6 +115,25 @@ export function planJobs(input: { classes: ClassRow[]; tasks: TaskRow[]; setting
         expiresAt: dueAt + 24 * HOUR,
         payload: { k: 'overdue', id: task.id, lead: 0 },
       })
+    }
+  }
+
+  // The daily briefing and the weekly summary. Their words are written when they go out, from the saved data.
+  const today = (() => {
+    const t = localTime(now, zone)
+    return { year: t.year, month: t.month, day: t.day } as Day
+  })()
+  const dayReminder = (category: 'briefing' | 'weekly', time: string, hoursToLive: number, d: Day) => {
+    const clock = parseClock(time)
+    if (!clock) return
+    const at = zonedInstant({ ...d, ...clock }, zone)
+    add({ category, sourceKind: 'day', sourceId: dayKey(d), occurrence: iso(at), dedupeKey: `${category}:day:${dayKey(d)}:${time}`, dueAt: at, expiresAt: at + hoursToLive * HOUR, payload: { k: category, id: dayKey(d), lead: 0 } })
+  }
+  if (settings.categories.briefing) for (let i = 0; i <= 2; i++) dayReminder('briefing', settings.briefingTime, 3, addDays(today, i))
+  if (settings.categories.weekly) {
+    for (let i = 0; i <= 8; i++) {
+      const d = addDays(today, i)
+      if (weekdayOf(d) === settings.weeklyDay) dayReminder('weekly', settings.weeklyTime, 6, d)
     }
   }
   return out

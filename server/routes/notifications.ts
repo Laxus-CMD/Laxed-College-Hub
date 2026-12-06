@@ -1,4 +1,4 @@
-import { Router } from 'express'
+import { Router, type Request } from 'express'
 import { z } from 'zod'
 import type { Config } from '../config.ts'
 import type { Db } from '../db.ts'
@@ -74,27 +74,29 @@ export function notificationRoutes(
     const wait = await limiter.hit(userId)
     if (wait) throw new HttpError(429, 'Too many requests. Try again shortly.', { retryAfter: wait })
   }
-  const available = () => {
-    if (!env.enabled) throw new HttpError(404, 'Notifications are not available.')
+  /** Off for everyone, or for anyone outside a pilot group, looks the same: there is nothing here. */
+  const available = (req: Request) => {
+    if (!env.enabled || (env.pilot && !env.pilot.has(req.user!.email.toLowerCase()))) throw new HttpError(404, 'Notifications are not available.')
   }
   const safeReplan = (userId: string) => replan(userId).catch(() => {})
 
   router.use(requireAuth)
 
   router.get('/config', async (req, res) => {
-    const settings = env.enabled ? await loadSettings(db, req.user!.id) : null
+    const allowed = env.enabled && (!env.pilot || env.pilot.has(req.user!.email.toLowerCase()))
+    const settings = allowed ? await loadSettings(db, req.user!.id) : null
     res.json({
-      enabled: env.enabled,
+      enabled: allowed,
       // Only whether sending is on. Why it is off stays with the operator.
-      deliveryOn: env.canSend,
-      publicKey: env.enabled ? (env.vapid?.publicKey ?? null) : null,
+      deliveryOn: allowed && env.canSend,
+      publicKey: allowed ? (env.vapid?.publicKey ?? null) : null,
       optedIn: settings !== null,
       settings: settings ?? DEFAULT_SETTINGS,
     })
   })
 
   router.put('/subscription', async (req, res) => {
-    available()
+    available(req)
     const userId = req.user!.id
     await hit(changes, userId)
     const b = parse(subscribeBody, req.body)
@@ -121,7 +123,7 @@ export function notificationRoutes(
   })
 
   router.delete('/subscription', async (req, res) => {
-    available()
+    available(req)
     const userId = req.user!.id
     await hit(changes, userId)
     const b = parse(unsubscribeBody, req.body)
@@ -130,12 +132,12 @@ export function notificationRoutes(
   })
 
   router.get('/devices', async (req, res) => {
-    available()
+    available(req)
     res.json({ devices: await listDevices(db, req.user!.id) })
   })
 
   router.patch('/devices/:id', async (req, res) => {
-    available()
+    available(req)
     await hit(changes, req.user!.id)
     const { id } = parse(deviceParams, req.params)
     const { label } = parse(renameBody, req.body)
@@ -144,7 +146,7 @@ export function notificationRoutes(
   })
 
   router.delete('/devices/:id', async (req, res) => {
-    available()
+    available(req)
     await hit(changes, req.user!.id)
     const { id } = parse(deviceParams, req.params)
     // Removing a device that is already gone is fine.
@@ -154,14 +156,14 @@ export function notificationRoutes(
 
   /** The in-app list. Works whether or not any device is subscribed. */
   router.get('/inbox', async (req, res) => {
-    available()
+    available(req)
     await hit(reads, req.user!.id)
     const q = parse(inboxQuery, req.query)
     res.json(await listInbox(db, req.user!.id, q.before && q.beforeId ? { createdAt: q.before, id: q.beforeId } : undefined))
   })
 
   router.post('/inbox/read', async (req, res) => {
-    available()
+    available(req)
     await hit(changes, req.user!.id)
     const b = parse(inboxIds, req.body)
     await markRead(db, req.user!.id, b.all ? 'all' : b.ids!)
@@ -169,7 +171,7 @@ export function notificationRoutes(
   })
 
   router.post('/inbox/dismiss', async (req, res) => {
-    available()
+    available(req)
     await hit(changes, req.user!.id)
     const b = parse(inboxIds, req.body)
     await dismiss(db, req.user!.id, b.all ? 'all' : b.ids!)
@@ -177,12 +179,12 @@ export function notificationRoutes(
   })
 
   router.get('/settings', async (req, res) => {
-    available()
+    available(req)
     res.json({ settings: (await loadSettings(db, req.user!.id)) ?? DEFAULT_SETTINGS })
   })
 
   router.patch('/settings', async (req, res) => {
-    available()
+    available(req)
     const userId = req.user!.id
     await hit(changes, userId)
     const patch = parse(settingsPatch, req.body)
@@ -197,7 +199,7 @@ export function notificationRoutes(
    * is left, and the server works out when. Pausing or resetting cancels it.
    */
   router.put('/timers/:timerId', async (req, res) => {
-    available()
+    available(req)
     const userId = req.user!.id
     await hit(timersLimit, userId)
     const { timerId } = parse(timerParams, req.params)
@@ -208,7 +210,7 @@ export function notificationRoutes(
   })
 
   router.delete('/timers/:timerId', async (req, res) => {
-    available()
+    available(req)
     const userId = req.user!.id
     await hit(timersLimit, userId)
     const { timerId } = parse(timerParams, req.params)
@@ -219,7 +221,7 @@ export function notificationRoutes(
 
   /** Sends one test notification to the account's own devices, right now. */
   router.post('/test', async (req, res) => {
-    available()
+    available(req)
     const userId = req.user!.id
     await hit(tests, userId)
     if (!env.canSend || !transport) throw new HttpError(503, 'Notifications cannot be sent from this server yet.')

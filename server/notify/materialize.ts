@@ -34,7 +34,7 @@ const ts = (ms: number) => new Date(ms).toISOString()
 export async function materialize(db: Db, userId: string, now: number = Date.now()): Promise<MaterializeResult> {
   // Someone who never turned notifications on gets no planning row, no lock and no jobs.
   if ((await loadSettings(db, userId)) === null) {
-    const gone = await db.query("UPDATE notification_jobs SET state = 'cancelled', updated_at = $2::timestamptz WHERE user_id = $1 AND state IN ('pending', 'retry') AND source_kind IN ('class', 'task') RETURNING id", [userId, ts(now)])
+    const gone = await db.query("UPDATE notification_jobs SET state = 'cancelled', updated_at = $2::timestamptz WHERE user_id = $1 AND state IN ('pending', 'retry') AND source_kind IN ('class', 'task', 'day') RETURNING id", [userId, ts(now)])
     return { wanted: 0, created: 0, cancelled: gone.rows.length }
   }
   return db.tx(async (t) => {
@@ -61,7 +61,7 @@ export async function materialize(db: Db, userId: string, now: number = Date.now
 
     const gone = await t.query(
       `UPDATE notification_jobs SET state = 'cancelled', updated_at = $3::timestamptz
-       WHERE user_id = $1 AND state IN ('pending', 'retry') AND source_kind IN ('class', 'task')
+       WHERE user_id = $1 AND state IN ('pending', 'retry') AND source_kind IN ('class', 'task', 'day')
          AND NOT (dedupe_key = ANY($2::text[]))
        RETURNING id`,
       [userId, wanted.map((w) => w.dedupeKey), ts(now)],

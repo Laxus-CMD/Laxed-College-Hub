@@ -81,7 +81,7 @@ export function createApp(
   app.use('/api/data', dataRoutes(db, dataLimits, notifyEnv(config).enabled ? (userId) => materialize(db, userId).then(() => {}) : undefined))
   app.use('/api', express.json({ limit: '10kb' }))
   app.use('/api/auth', authRoutes(db, config, limits, google))
-  app.use('/api/admin', adminRoutes(db))
+  app.use('/api/admin', adminRoutes(db, notifyEnv(config).enabled))
   app.use('/api/notifications', notificationRoutes(db, config, transport, undefined, (userId) => materialize(db, userId).then(() => {})))
   app.use('/api', () => {
     throw new HttpError(404, 'Not found.')
