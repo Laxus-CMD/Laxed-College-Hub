@@ -29,6 +29,7 @@ PR 9  2026-11-22  Open (Dependabot)   Bump jsdom from 30.1.3 to 31.0.1
 PR 10 2026-11-22  Open (Dependabot)   Bump @types/node from 24.19.2 to 26.6.6
 PR 11 2026-11-22  Open (Dependabot)   Bump @testing-library/jest-dom from 7.0.1 to 8.0.0
 -     2026-12-06  Local, unpushed     Notifications: Phase 1 checkpoint (branch feat/notifications, 0c12eb1)
+-     2026-12-06  Local, unpushed     Notifications: phases 2-6 continuation checkpoint (feat/notifications, 9a0724d)
 
 
 PULL REQUESTS AND UPDATES
@@ -213,3 +214,85 @@ PULL REQUESTS AND UPDATES
   - Log gap: this file has no entries after PR 14 (v1.7.0); later merges
     (for example PRs 15-17 and the motion-polish merge ce8fdd7) are not recorded
     here and were not verified or added in this update.
+
+[2026-12-06] Notifications initiative - phases 2-6 continuation checkpoint  (LOCAL, NOT PUSHED, NO PR)
+  - Checked: worktree C:\Users\NONG01\Documents\GitHub\Laxed-College-Hub, branch
+    feat/notifications @ 9a0724d, clean. No tags. package.json is 1.9.0 and was
+    NOT changed. Nothing pushed, no PR, no merge, no deploy, no release.
+    Parent branch chore/project-docs-and-agents @ 2d2a1d4; local main @ ce8fdd7.
+  - Commits (all local only), after the Phase 1 entry above:
+      5f0daf2 phases 2 and 3: migrations 011 (push subscriptions, settings) and
+        012 (notification engine); web-push 4.0.0 added; SSRF-safe endpoint
+        check; subscription API; VAPID transport; account isolation on sign-out
+        and rebind; reminder planning; lease-based dispatcher; Pomodoro timers;
+        inert GitHub Actions scheduler workflow.
+      4306b70 phase 4: bell, inbox, settings dialog, deep links, badge, Pomodoro
+        alerts; plus review fixes for phases 2 and 3.
+      502077f phase 4 review fixes: bell toggle, tied inbox cursor, guest route,
+        timer cancel noise, same-account re-subscribe.
+      5aae469 phases 5 and 6: daily briefing, weekly summary, deadline batching,
+        migration 013 (controls), admin stats and controls, pilot list
+        NOTIFY_PILOT_EMAILS, docs notifications.md, -security, -verification and
+        -rollout, scripts/notify-bench.ts, real-Postgres CI test and a postgres
+        service in ci.yml.
+      9a0724d final review fixes: batched push is never lost on a retry; pilot
+        and inactive filtering at plan and claim time; controls failure fails
+        closed; early exit with nobody opted in; stricter test-database guard;
+        docs corrections.
+    (0c12eb1 and 1975b3d are the Phase 1 commits recorded above.)
+  - Agent verdicts (attributed separately):
+      ASA initial: PROCEED WITH CONDITIONS (general-purpose stand-in following
+        the ASA charter). ASA final (named agent): PROCEED WITH CONDITIONS.
+        Conditions: human code review; push and green CI including the
+        real-Postgres job; fix batching retry (DONE in 9a0724d); explicit
+        function duration, verify live; early exit and Neon cost check; stage B
+        developer-only first; Privacy Policy before enrolling others; keep kill
+        switches; best-effort wording.
+      ARA: design review CHANGES REQUIRED (7 blocking), all fixed; re-review
+        APPROVED WITH CHANGES, fixed; cumulative review APPROVED WITH CHANGES
+        (batch push loss, pilot churn, controls guard), all fixed in 9a0724d.
+      CRA: Phase 1 PASS WITH WARNINGS (fixed); phases 2-3 PASS WITH WARNINGS
+        (3 mediums fixed); phase 4 PASS WITH WARNINGS (fixed in 502077f); final
+        architecture audit PASS WITH WARNINGS, no release blockers in code. Its
+        item 1 (batching) was fixed in 9a0724d. The CRA asked for a re-review
+        after that fix; it has NOT been re-run on 9a0724d.
+      Codex independent review: NOT RUN (no session available).
+      CI: NOT RUN (nothing pushed).
+  - Local verification on 9a0724d (reported by the parent session): tsc -b
+    clean; oxlint clean; npm run build OK; vitest (embedded Postgres,
+    --maxWorkers=2): 45 files passed, 1 skipped; 785 tests passed, 5 skipped.
+    With default workers some UI tests time out under load (pre-existing flake).
+    Real-Postgres tests (server/notify/postgres.test.ts, 5 tests): written,
+    skipped locally, never executed. Physical-device matrix: not run. Live
+    Vercel checks: not done.
+  - Benchmark (scripts/notify-bench.ts, embedded Postgres, made-up students):
+    100 students: planning 1.2 s total, 61 runs about 0.33 s each. 1000 students:
+    planning 63 s total, 601 runs about 0.29 s each. 10,000: not measured.
+    Neon latency: not measured.
+  - Deferred / known issues:
+      - Planning is awaited in the save request (latency unmeasured on Neon).
+      - Class reminders with short leads will often be late or dropped on a
+        10-minute best-effort scheduler.
+      - Pomodoro cancel is not retried.
+      - Inbox cursor relies on ms-aligned created_at.
+      - Changing the briefing time can create a second briefing.
+      - web-push bundling verified loading on Node 26 only (Vercel runs Node 24).
+      - Installability without a fetch handler on Android: unverified.
+  - Release blockers: Codex review; device matrix; CI including real Postgres on
+    the final head; Privacy Policy and Terms update (draft wording in
+    docs/notifications-rollout.md); live Vercel preview checks; owner decisions
+    (VAPID keys, CRON_SECRET, scheduler variable and secret, pilot list,
+    activation, acceptance of best-effort timing).
+  - Continuation (in order):
+      1. Human code review by the owner.
+      2. Owner authorizes push and a draft PR; get CI green on the PR head, check
+         for an automatic Codex review on the head SHA (request "@codex review"
+         only if none exists or is pending), remediate.
+      3. Re-run the CRA on 9a0724d (or the PR head).
+      4. Stage B developer-only with NOTIFY_PILOT_EMAILS set to the owner's
+         email, on a preview with its own database.
+      5. Fill the device matrix in docs/notifications-verification.md.
+      6. Update the Privacy Policy.
+      7. Owner go before any production activation.
+  - Log gap unchanged: PRs 15-17 and other merges after PR 14 are still not
+    recorded here.
