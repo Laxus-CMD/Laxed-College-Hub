@@ -87,6 +87,15 @@ describe('the inbox store', () => {
     expect(useNotificationStore.getState().items.map((i) => i.id)).toEqual(['i2'])
   })
 
+  it('a failed dismissal puts back only its own item', async () => {
+    api.inbox.mockResolvedValueOnce({ items: [item({ id: 'a' }), item({ id: 'b', createdAt: new Date(NOW.getTime() - 9 * 60_000).toISOString() })], unread: 2, more: false })
+    await useNotificationStore.getState().load()
+    api.dismiss.mockRejectedValueOnce(new ApiError(500, 'no')).mockResolvedValueOnce({ ok: true })
+    await Promise.all([useNotificationStore.getState().dismiss('a'), useNotificationStore.getState().dismiss('b')])
+    expect(useNotificationStore.getState().items.map((i) => i.id)).toEqual(['a'])
+    expect(useNotificationStore.getState().unread).toBe(1)
+  })
+
   it('an answer that arrives after the account changed is thrown away', async () => {
     let resolve!: (v: unknown) => void
     api.inbox.mockReturnValueOnce(new Promise((r) => (resolve = r)))

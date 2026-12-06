@@ -10,6 +10,7 @@ import { dataRoutes, type DataLimits } from './routes/data.ts'
 import { internalRoutes } from './routes/internal.ts'
 import { notificationRoutes } from './routes/notifications.ts'
 import { materialize } from './notify/materialize.ts'
+import { notificationTablesReady } from './notify/ready.ts'
 import { notifyEnv } from './notify/env.ts'
 import { webPushTransport, type PushTransport } from './notify/transport.ts'
 
@@ -78,7 +79,21 @@ export function createApp(
   app.use('/api/internal', express.json({ limit: '1kb' }), internalRoutes(db, config, transport))
   app.use('/api', csrfGuard(config), loadSession(db, config))
   // Reads its own, bigger bodies.
-  app.use('/api/data', dataRoutes(db, dataLimits, notifyEnv(config).enabled ? (userId) => materialize(db, userId, Date.now(), notifyEnv(config).pilot).then(() => {}) : undefined))
+  const notify = notifyEnv(config)
+  app.use(
+    '/api/data',
+    dataRoutes(
+      db,
+      dataLimits,
+      notify.enabled
+        ? {
+            replan: (userId) => materialize(db, userId, Date.now(), notify.pilot).then(() => {}),
+            eligible: (email) => !notify.pilot || notify.pilot.has(email.toLowerCase()),
+            ready: () => notificationTablesReady(db),
+          }
+        : undefined,
+    ),
+  )
   app.use('/api', express.json({ limit: '10kb' }))
   app.use('/api/auth', authRoutes(db, config, limits, google))
   app.use('/api/admin', adminRoutes(db, notifyEnv(config).enabled))

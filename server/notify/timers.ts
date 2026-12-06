@@ -18,15 +18,16 @@ export type TimerResult = 'scheduled' | 'stale' | 'skipped' | 'too-many'
  */
 export async function setTimer(db: Db, userId: string, timerId: string, phase: 'focus' | 'break', remainingMs: number, seq: number, installationId: string | null, now = Date.now()): Promise<TimerResult> {
   return db.tx(async (t) => {
-    await t.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`timer:${userId}:${timerId}`])
+    // One lock per student, so the cap of running timers cannot be passed by two different timers at once.
+    await t.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`timers:${userId}`])
     const settings = await loadSettings(t, userId)
     if (!settings?.categories.pomodoro) return 'skipped'
     const known = await t.query<{ v: string }>("SELECT max(source_version)::text AS v FROM notification_jobs WHERE user_id = $1 AND source_kind = 'pomodoro' AND source_id = $2", [userId, timerId])
     if (known.rows[0]?.v !== null && known.rows[0] !== undefined && Number(known.rows[0].v) >= seq) return 'stale'
-    const active = await t.query<{ n: string }>("SELECT count(*) AS n FROM notification_jobs WHERE user_id = $1 AND source_kind = 'pomodoro' AND state IN ('pending', 'retry') AND source_id <> $2", [userId, timerId])
+    const active = await t.query<{ n: string }>("SELECT count(*) AS n FROM notification_jobs WHERE user_id = $1 AND source_kind = 'pomodoro' AND state IN ('pending', 'retry', 'processing') AND source_id <> $2", [userId, timerId])
     if (Number(active.rows[0]!.n) >= MAX_ACTIVE_TIMERS) return 'too-many'
 
-    await t.query("UPDATE notification_jobs SET state = 'cancelled', updated_at = $3::timestamptz WHERE user_id = $1 AND source_kind = 'pomodoro' AND source_id = $2 AND state IN ('pending', 'retry')", [userId, timerId, new Date(now).toISOString()])
+    await t.query("UPDATE notification_jobs SET state = 'cancelled', updated_at = $3::timestamptz WHERE user_id = $1 AND source_kind = 'pomodoro' AND source_id = $2 AND state IN ('pending', 'retry', 'processing')", [userId, timerId, new Date(now).toISOString()])
     const due = now + Math.min(MAX_TIMER_MS, Math.max(MIN_TIMER_MS, remainingMs))
     await t.query(
       `INSERT INTO notification_jobs (user_id, category, source_kind, source_id, occurrence, dedupe_key, due_at, run_at, expires_at, payload, installation_id, source_version, created_at, updated_at)
@@ -40,8 +41,8 @@ export async function setTimer(db: Db, userId: string, timerId: string, phase: '
 /** Cancels a timer's reminder (paused, reset, or finished in the app). A marker stays so a late "start" cannot bring it back. */
 export async function cancelTimer(db: Db, userId: string, timerId: string, seq: number, now = Date.now()): Promise<void> {
   await db.tx(async (t) => {
-    await t.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`timer:${userId}:${timerId}`])
-    await t.query("UPDATE notification_jobs SET state = 'cancelled', source_version = GREATEST(source_version, $3), updated_at = $4::timestamptz WHERE user_id = $1 AND source_kind = 'pomodoro' AND source_id = $2 AND source_version < $3 AND state IN ('pending', 'retry')", [userId, timerId, seq, new Date(now).toISOString()])
+    await t.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`timers:${userId}`])
+    await t.query("UPDATE notification_jobs SET state = 'cancelled', source_version = GREATEST(source_version, $3), updated_at = $4::timestamptz WHERE user_id = $1 AND source_kind = 'pomodoro' AND source_id = $2 AND source_version < $3 AND state IN ('pending', 'retry', 'processing')", [userId, timerId, seq, new Date(now).toISOString()])
     // A cancel that arrives before its start leaves a marker of its own.
     const has = await t.query("SELECT 1 FROM notification_jobs WHERE user_id = $1 AND source_kind = 'pomodoro' AND source_id = $2 AND source_version >= $3 LIMIT 1", [userId, timerId, seq])
     if (has.rows.length === 0) {
@@ -58,5 +59,5 @@ export async function cancelTimer(db: Db, userId: string, timerId: string, seq: 
 
 /** Cancels the reminders of timers set by one browser, when that browser signs out. */
 export async function cancelTimersOf(db: Db, userId: string, installationId: string): Promise<void> {
-  await db.query("UPDATE notification_jobs SET state = 'cancelled', updated_at = now() WHERE user_id = $1 AND source_kind = 'pomodoro' AND installation_id = $2 AND state IN ('pending', 'retry')", [userId, installationId])
+  await db.query("UPDATE notification_jobs SET state = 'cancelled', updated_at = now() WHERE user_id = $1 AND source_kind = 'pomodoro' AND installation_id = $2 AND state IN ('pending', 'retry', 'processing')", [userId, installationId])
 }

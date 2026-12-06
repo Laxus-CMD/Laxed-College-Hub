@@ -62,8 +62,8 @@ export const notificationsApi = {
   timerCancel: (timerId: string, seq: number) => request<{ ok: true }>('DELETE', `/notifications/timers/${timerId}`, { seq }),
   /** Null when this site has no server, or notifications are not available to this account. */
   config: () => request<NotificationConfig>('GET', '/notifications/config').catch(() => null),
-  subscribe: (body: { subscription: SubscriptionJson; installationId: string; platform: string; label?: string; seq: number }) =>
-    request<{ ok: true; id?: string; stale?: boolean; tag?: string }>('PUT', '/notifications/subscription', body),
+  subscribe: (body: { subscription: SubscriptionJson; installationId: string; platform: string; label?: string; seq: number; forAccount: string; intent: 'enroll' | 'refresh' }) =>
+    request<{ ok: true; id?: string; stale?: boolean; removed?: boolean; tag?: string }>('PUT', '/notifications/subscription', body),
   unsubscribe: (body: { endpoint: string; seq: number }, keepalive = false) => request<{ ok: true }>('DELETE', '/notifications/subscription', body, { keepalive }),
   devices: () => request<{ devices: Device[] }>('GET', '/notifications/devices').then((r) => r.devices),
   removeDevice: (id: string) => request<{ ok: true }>('DELETE', `/notifications/devices/${id}`, {}),

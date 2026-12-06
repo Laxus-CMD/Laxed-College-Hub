@@ -51,9 +51,14 @@ export async function materialize(db: Db, userId: string, now: number = Date.now
         `INSERT INTO notification_jobs AS j (user_id, category, source_kind, source_id, occurrence, dedupe_key, due_at, run_at, expires_at, payload, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, $7::timestamptz, $8::timestamptz, $9, $10::timestamptz, $10::timestamptz)
          ON CONFLICT (user_id, dedupe_key) DO UPDATE SET
-           state = 'pending', attempts = 0, claim_id = NULL, lease_until = NULL,
+           -- Brought back if it was cancelled; otherwise it only moves, which is what a time zone change does to a waiting reminder.
+           state = CASE WHEN j.state = 'cancelled' THEN 'pending' ELSE j.state END,
+           attempts = CASE WHEN j.state = 'cancelled' THEN 0 ELSE j.attempts END,
+           claim_id = CASE WHEN j.state = 'cancelled' THEN NULL ELSE j.claim_id END,
+           lease_until = CASE WHEN j.state = 'cancelled' THEN NULL ELSE j.lease_until END,
            due_at = excluded.due_at, run_at = excluded.due_at, expires_at = excluded.expires_at, updated_at = excluded.updated_at
-         WHERE j.state = 'cancelled' AND excluded.expires_at > $10::timestamptz
+         WHERE (j.state = 'cancelled' AND excluded.expires_at > $10::timestamptz)
+            OR (j.state IN ('pending', 'retry') AND j.due_at <> excluded.due_at)
          RETURNING true AS created`,
         [userId, w.category, w.sourceKind, w.sourceId, w.occurrence, w.dedupeKey, ts(w.dueAt), ts(w.expiresAt), JSON.stringify(w.payload), ts(now)],
       )

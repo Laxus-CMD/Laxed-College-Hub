@@ -55,6 +55,11 @@ export async function loadSettings(db: Queryable, userId: string): Promise<Notif
   return rows[0] ? readSettings(rows[0].settings) : null
 }
 
+/** Creates the default settings if there are none. Never touches settings that exist. */
+export async function ensureSettings(db: Queryable, userId: string): Promise<void> {
+  await db.query('INSERT INTO notification_settings (user_id, settings) VALUES ($1, $2) ON CONFLICT (user_id) DO NOTHING', [userId, JSON.stringify(DEFAULT_SETTINGS)])
+}
+
 export async function saveSettings(db: Queryable, userId: string, settings: NotificationSettings): Promise<void> {
   await db.query(
     `INSERT INTO notification_settings (user_id, settings) VALUES ($1, $2)

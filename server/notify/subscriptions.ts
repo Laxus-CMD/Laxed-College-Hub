@@ -19,12 +19,19 @@ export interface Registration {
   platform: 'ios' | 'android' | 'desktop' | 'other'
   expiresAt?: Date | null | undefined
   seq: number
+  /**
+   * `enroll` is the person turning notifications on for this browser: it may create, move or bring back a device.
+   * `refresh` is the app saying it is still here: it only updates a live device of this account. A device that was
+   * removed, moved to someone else or forgotten is never brought back by a refresh.
+   */
+  intent: 'enroll' | 'refresh'
 }
 
 export type RegisterResult =
   | { status: 'registered'; id: string; created: boolean; reboundFrom: string | null }
   | { status: 'stale' }
   | { status: 'too-many' }
+  | { status: 'removed' }
 
 /**
  * Binds this browser's subscription to the signed-in account. Repeating it changes nothing.
@@ -47,6 +54,7 @@ async function register(db: Queryable, userId: string, r: Registration): Promise
     [hash],
   )
   const row = existing[0]
+  if (r.intent === 'refresh' && (!row || row.revoked_at !== null || row.user_id !== userId)) return { status: 'removed' }
   if (row && r.seq <= Number(row.client_seq)) return { status: 'stale' }
 
   const { rows: count } = await db.query<{ n: string }>(
@@ -153,6 +161,9 @@ export async function listDevices(db: Queryable, userId: string): Promise<Device
 
 export interface ActiveSubscription extends PushTarget {
   id: string
+  user_id: string
+  /** The registration this send was started for. A device that is registered again (or moves to another account) has a new one. */
+  client_seq: string
 }
 
 /**
@@ -161,7 +172,7 @@ export interface ActiveSubscription extends PushTarget {
  */
 export async function activeSubscriptions(db: Queryable, userId: string): Promise<ActiveSubscription[]> {
   const { rows } = await db.query<ActiveSubscription>(
-    `SELECT s.id, s.endpoint, s.p256dh, s.auth
+    `SELECT s.id, s.user_id, s.client_seq::text AS client_seq, s.endpoint, s.p256dh, s.auth
      FROM push_subscriptions s JOIN users u ON u.id = s.user_id
      WHERE s.user_id = $1 AND u.is_active AND s.revoked_at IS NULL
        AND (s.expires_at IS NULL OR s.expires_at > now())
@@ -172,12 +183,19 @@ export async function activeSubscriptions(db: Queryable, userId: string): Promis
 }
 
 /** Marks a device as no longer reachable (the push service said it is gone). Its address and keys are dropped. */
-export async function markGone(db: Queryable, id: string): Promise<void> {
-  await db.query(`UPDATE push_subscriptions SET ${REVOKE}, revoked_at = COALESCE(revoked_at, now()) WHERE id = $1`, [id])
+export async function markGone(db: Queryable, sub: Pick<ActiveSubscription, 'id' | 'client_seq'>): Promise<void> {
+  // Only the registration the send was for: a device that moved or was registered again meanwhile is left alone.
+  await db.query(`UPDATE push_subscriptions SET ${REVOKE}, revoked_at = COALESCE(revoked_at, now()) WHERE id = $1 AND client_seq = $2`, [sub.id, sub.client_seq])
 }
 
-export async function markDelivered(db: Queryable, id: string): Promise<void> {
-  await db.query('UPDATE push_subscriptions SET last_success_at = now(), failure_count = 0 WHERE id = $1', [id])
+export async function markDelivered(db: Queryable, sub: Pick<ActiveSubscription, 'id' | 'client_seq'>): Promise<void> {
+  await db.query('UPDATE push_subscriptions SET last_success_at = now(), failure_count = 0 WHERE id = $1 AND client_seq = $2', [sub.id, sub.client_seq])
+}
+
+/** Is this still the same live device of this account, right now? Asked just before each send. */
+export async function stillSubscribed(db: Queryable, userId: string, sub: Pick<ActiveSubscription, 'id' | 'client_seq'>): Promise<boolean> {
+  const { rows } = await db.query('SELECT 1 FROM push_subscriptions WHERE id = $1 AND user_id = $2 AND client_seq = $3 AND revoked_at IS NULL', [sub.id, userId, sub.client_seq])
+  return rows.length > 0
 }
 
 /** Removes markers and revoked rows once nobody can still be racing them. */

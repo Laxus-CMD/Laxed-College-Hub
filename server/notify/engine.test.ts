@@ -35,7 +35,7 @@ beforeEach(async () => {
 const optIn = (userId = studentId, patch: object = {}) => saveSettings(rig.db, userId, applyPatch(DEFAULT_SETTINGS, { timeZone: 'Asia/Manila', ...patch }))
 const device = async (userId = studentId) => {
   const sub = subscription()
-  const r = await registerSubscription(rig.db, userId, { endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth, installationId: 'install-0001', platform: 'desktop', seq: ++seq })
+  const r = await registerSubscription(rig.db, userId, { endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth, installationId: 'install-0001', platform: 'desktop', seq: ++seq, intent: 'enroll' })
   if (r.status !== 'registered') throw new Error('not registered')
   return { ...sub, id: r.id }
 }
@@ -340,7 +340,7 @@ describe('sending', () => {
   it('a device that moved to another account never receives the first account’s reminder', async () => {
     await ready()
     const d = await device(studentId)
-    await registerSubscription(rig.db, adminId, { endpoint: d.endpoint, p256dh: d.keys.p256dh, auth: d.keys.auth, installationId: 'install-0002', platform: 'desktop', seq: ++seq })
+    await registerSubscription(rig.db, adminId, { endpoint: d.endpoint, p256dh: d.keys.p256dh, auth: d.keys.auth, installationId: 'install-0002', platform: 'desktop', seq: ++seq, intent: 'enroll' })
     await runDispatch(rig.db, rig.transport, { now: T })
     expect(rig.transport.sent).toHaveLength(0)
   })
@@ -447,7 +447,7 @@ describe('pomodoro timers', () => {
     const c = await signedIn(rig.base, STUDENT)
     await optIn()
     const sub = subscription()
-    await c.call('PUT', '/notifications/subscription', { subscription: sub, installationId: 'install-abcdef', platform: 'desktop', seq: 1 })
+    await c.call('PUT', '/notifications/subscription', { subscription: sub, installationId: 'install-abcdef', platform: 'desktop', seq: 1, forAccount: c.userId, intent: 'enroll' })
     await c.call('PUT', '/notifications/timers/timer-aaaa-1', { phase: 'focus', remainingMs: 600_000, seq: 1, installationId: 'install-abcdef' })
     await c.call('PUT', '/notifications/timers/timer-bbbb-2', { phase: 'focus', remainingMs: 600_000, seq: 1, installationId: 'install-other1' })
     expect(await pending()).toHaveLength(2)

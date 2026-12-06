@@ -33,7 +33,7 @@ describe.skipIf(!URL)('real Postgres', () => {
     studentId = await id(TEST_ACCOUNTS[1]!.email)
     adminId = await id(TEST_ACCOUNTS[0]!.email)
     await saveSettings(db, studentId, applyPatch(DEFAULT_SETTINGS, { timeZone: 'Asia/Manila' }))
-    await registerSubscription(db, studentId, { endpoint: 'https://fcm.googleapis.com/fcm/send/pg-1', p256dh: 'p'.repeat(20), auth: 'a'.repeat(20), installationId: 'install-pg01', platform: 'desktop', seq: 1 })
+    await registerSubscription(db, studentId, { endpoint: 'https://fcm.googleapis.com/fcm/send/pg-1', p256dh: 'p'.repeat(20), auth: 'a'.repeat(20), installationId: 'install-pg01', platform: 'desktop', seq: 1, intent: 'enroll' })
   })
   afterAll(async () => {
     await db?.close()
@@ -90,9 +90,12 @@ describe.skipIf(!URL)('real Postgres', () => {
   })
 
   it('one endpoint registered by two accounts at once ends up with one owner', async () => {
-    const e = { endpoint: 'https://fcm.googleapis.com/fcm/send/pg-shared', p256dh: 'p'.repeat(20), auth: 'a'.repeat(20), installationId: 'install-pg02', platform: 'desktop' as const }
-    await Promise.all([registerSubscription(db, studentId, { ...e, seq: 10 }), registerSubscription(db, adminId, { ...e, seq: 10 })].map((p) => p.catch(() => null)))
-    const { rows } = await db.query<{ n: string }>("SELECT count(*) AS n FROM push_subscriptions WHERE endpoint LIKE '%pg-shared'")
-    expect(rows[0]!.n).toBe('1')
+    const e = { endpoint: 'https://fcm.googleapis.com/fcm/send/pg-shared', p256dh: 'p'.repeat(20), auth: 'a'.repeat(20), installationId: 'install-pg02', platform: 'desktop' as const, intent: 'enroll' as const }
+    // Different numbers, so there is a definite winner: the higher one.
+    const results = await Promise.all([registerSubscription(db, studentId, { ...e, seq: 10 }), registerSubscription(db, adminId, { ...e, seq: 11 })])
+    expect(results.every((r) => r.status === 'registered' || r.status === 'stale')).toBe(true)
+    const { rows } = await db.query<{ n: string; user_id: string; client_seq: string }>("SELECT count(*) OVER () AS n, user_id, client_seq::text FROM push_subscriptions WHERE endpoint LIKE '%pg-shared'")
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ user_id: adminId, client_seq: '11' })
   })
 })

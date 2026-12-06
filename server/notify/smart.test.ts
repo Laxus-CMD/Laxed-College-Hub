@@ -34,7 +34,7 @@ beforeEach(async () => {
 const optIn = (patch: object = {}) => saveSettings(rig.db, studentId, applyPatch(DEFAULT_SETTINGS, { timeZone: 'Asia/Manila', ...patch }))
 const device = async () => {
   const sub = subscription()
-  await registerSubscription(rig.db, studentId, { endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth, installationId: 'install-0001', platform: 'desktop', seq: ++seq })
+  await registerSubscription(rig.db, studentId, { endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth, installationId: 'install-0001', platform: 'desktop', seq: ++seq, intent: 'enroll' })
 }
 const addClass = (id: string, start = '09:00', days = '{1}') => rig.db.query("INSERT INTO class_sessions (user_id, id, course_id, days, start_time, end_time, bytes) VALUES ($1, $2, 'c1', $3, $4, '10:00', 1)", [studentId, id, days, start])
 const addTask = (id: string, due: string, kind = 'assignment') => rig.db.query("INSERT INTO tasks (user_id, id, kind, title, due, done, source, bytes) VALUES ($1, $2, $3, $4, $5, false, 'manual', 1)", [studentId, id, kind, `Secret ${id}`, due])

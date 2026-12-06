@@ -66,7 +66,7 @@ Also check by hand once: the live response headers on `/sw.js` and `/manifest.we
 
 ## Release blockers (current)
 
-1. Independent Codex review of phases 2, 3, 4, 5 and 6: not run (no session available here).
+1. Independent Codex review: first pass done on 459b5ab (CHANGES REQUIRED, 17 findings, all fixed, see notifications-security.md). A second pass on the fixes is still needed, and the review itself could not run or inspect real Postgres, devices or Vercel.
 2. Physical-device matrix above: not run.
 3. Real-Postgres CI job: not yet run.
 4. Privacy Policy and Terms not yet updated for notifications.

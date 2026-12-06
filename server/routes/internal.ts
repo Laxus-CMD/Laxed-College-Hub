@@ -30,10 +30,13 @@ export function internalRoutes(db: Db, config: Config, transport: PushTransport 
       const wait = await failures.hit(req.ip ?? '')
       throw new HttpError(wait ? 429 : 401, 'Not allowed.', wait ? { retryAfter: wait } : {})
     }
+    const began = Date.now()
     const summary = await runDispatch(db, transport, { pilot: env.pilot })
-    // Housekeeping rides along, since nothing else runs on a timer here.
-    await cleanUp(db, config.SESSION_IDLE_HOURS).catch(() => {})
-    await cleanUpNotifications(db).catch(() => {})
+    // Housekeeping rides along, since nothing else runs on a timer here. Only if there is time left in the function.
+    if (Date.now() - began < 18_000) {
+      await cleanUp(db, config.SESSION_IDLE_HOURS).catch(() => {})
+      await cleanUpNotifications(db).catch(() => {})
+    }
     res.json({ ok: true, ...summary })
   })
 

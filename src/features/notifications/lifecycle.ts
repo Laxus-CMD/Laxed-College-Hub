@@ -1,3 +1,4 @@
+import { flushTimerAlert } from '@/features/pomodoro/timerAlerts'
 import { listenForOpenRequests, openFromAddress } from '@/features/notifications/openRoute'
 import { useNotificationStore } from '@/features/notifications/store'
 import { useAuthStore } from '@/store/useAuthStore'
@@ -55,9 +56,15 @@ export function startNotifications(): void {
   })
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') refresh()
+    if (document.visibilityState === 'visible') {
+      refresh()
+      void flushTimerAlert()
+    }
   })
-  window.addEventListener('online', () => refresh())
+  window.addEventListener('online', () => {
+    refresh()
+    void flushTimerAlert()
+  })
   window.setInterval(() => {
     if (document.visibilityState === 'visible') refresh()
   }, REFRESH_MS)

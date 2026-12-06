@@ -4,7 +4,7 @@ import { loadControls, recordRun } from './controls.ts'
 import { loadSources, materialize, planFor, studentsToPlan } from './materialize.ts'
 import { buildPayload, type Category, type Route } from './payload.ts'
 import { loadSettings, inQuietHours, quietEndMinute, zoneOf, type NotificationSettings } from './settings.ts'
-import { activeSubscriptions, markDelivered, markGone, purgeSubscriptions } from './subscriptions.ts'
+import { activeSubscriptions, markDelivered, markGone, purgeSubscriptions, stillSubscribed } from './subscriptions.ts'
 import type { PushTransport, SendResult } from './transport.ts'
 import { addDays, dayKey, localTime, parseDay, weekdayOf, zonedInstant } from './zoned.ts'
 
@@ -49,6 +49,7 @@ interface Job {
   expires_at: Date
   attempts: number
   claim_id: string
+  source_version: string
   installation_id: string | null
   payload: Record<string, unknown>
   /** Several deadline reminders for one student in one run go out as one push. The first carries it; the rest only go to the inbox. */
@@ -63,8 +64,8 @@ const ts = (ms: number) => new Date(ms).toISOString()
 /** Minutes to wait before the next try: grows with each attempt, never shorter than the push service asked, with some jitter. */
 export function retryDelayMs(attempt: number, retryAfterSeconds?: number, random: () => number = Math.random): number {
   const base = Math.min(60, 5 * 2 ** Math.max(0, attempt - 1)) * 60_000
-  const wait = Math.max(base, (retryAfterSeconds ?? 0) * 1000)
-  return Math.round(wait * (0.8 + random() * 0.4))
+  // Jitter first, then never sooner than the push service asked.
+  return Math.round(Math.max(base * (0.8 + random() * 0.4), (retryAfterSeconds ?? 0) * 1000))
 }
 
 const ROUTE_OF: Record<Category, Route> = { class: 'schedule', assignment: 'tasks', task: 'tasks', overdue: 'tasks', pomodoro: 'overview', briefing: 'overview', weekly: 'overview', system: 'notifications' }
@@ -150,7 +151,7 @@ function withTimeout(send: Promise<SendResult>): Promise<SendResult> {
   return Promise.race([send, new Promise<SendResult>((resolve) => setTimeout(() => resolve({ outcome: 'retry', status: 0 }), SEND_TIMEOUT_MS).unref?.())])
 }
 
-async function process(db: Db, transport: PushTransport, job: Job, now: number, summary: DispatchSummary, plans: Map<string, Set<string> | null>, deadline: number, pilot: Set<string> | null): Promise<void> {
+async function process(db: Db, transport: PushTransport, job: Job, now: number, summary: DispatchSummary, plans: Map<string, Set<string> | null>, deadline: number, pilot: Set<string> | null, startedAt: number): Promise<void> {
   const finish = async (state: string, extra: { runAt?: number; attemptsBack?: boolean } = {}) => {
     await db.query(
       `UPDATE notification_jobs SET state = $3, claim_id = NULL, lease_until = NULL, updated_at = $4::timestamptz,
@@ -177,6 +178,12 @@ async function process(db: Db, transport: PushTransport, job: Job, now: number, 
       plans.set(job.user_id, wanted)
     }
     if (!wanted?.has(job.dedupe_key)) return (summary.cancelled++, finish('cancelled'))
+  }
+
+  // A timer that was paused, reset or started again after this job was made does not send.
+  if (job.source_kind === 'pomodoro') {
+    const { rows } = await db.query<{ v: string | null }>("SELECT max(source_version)::text AS v FROM notification_jobs WHERE user_id = $1 AND source_kind = 'pomodoro' AND source_id = $2", [job.user_id, job.source_id])
+    if (rows[0]?.v != null && Number(rows[0].v) > Number(job.source_version)) return (summary.cancelled++, finish('cancelled'))
   }
 
   // Quiet hours hold a reminder until they end, unless that would be too late to matter. A timer the student started is not held.
@@ -207,28 +214,38 @@ async function process(db: Db, transport: PushTransport, job: Job, now: number, 
   const already = new Set(done.rows.map((r) => r.subscription_id))
   const pushText = job.batchCount ? { title: `${job.batchCount} deadlines coming up`, body: 'Open your tasks to see them.' } : text
   const payload = buildPayload({ userId: job.user_id, dedupeKey: job.dedupe_key, category, ...pushText, route, expiresAt: new Date(expires) })
-  const ttl = Math.max(60, Math.min(24 * 3600, Math.floor((expires - now) / 1000)))
-
   const results: SendResult[] = []
   let ranOut = false
+  let tooLate = false
   for (const target of targets.filter((t) => !already.has(t.id) && !job.suppressPush)) {
     // Out of time for this run: the devices not reached yet are tried on the next one.
     if (Date.now() > deadline) {
       ranOut = true
       break
     }
+    // The time now, not the time the run began: a reminder that ran out of time while an earlier device was being tried is not sent.
+    const nowAt = now + (Date.now() - startedAt)
+    if (expires <= nowAt) {
+      tooLate = true
+      break
+    }
+    // Still the same device of the same account? It may have been removed, or moved to someone else, since the list was read.
+    if (!(await stillSubscribed(db, job.user_id, target))) continue
+    const ttl = Math.max(1, Math.min(24 * 3600, Math.floor((expires - nowAt) / 1000)))
     const r = await withTimeout(transport.send(target, payload, { ttl, urgency: category === 'class' || category === 'pomodoro' ? 'high' : 'normal', topic: payload.tag }))
     results.push(r)
     await db.query(
-      `INSERT INTO notification_deliveries (job_id, subscription_id, state, http_status, created_at, updated_at) VALUES ($1, $2, $3, $4, $5::timestamptz, $5::timestamptz)
+      `INSERT INTO notification_deliveries (job_id, subscription_id, state, http_status, created_at, updated_at)
+       SELECT $1, $2, $3, $4, $5::timestamptz, $5::timestamptz WHERE EXISTS (SELECT 1 FROM push_subscriptions WHERE id = $2 AND client_seq = $6 AND revoked_at IS NULL)
        ON CONFLICT (job_id, subscription_id) WHERE subscription_id IS NOT NULL DO UPDATE SET
          state = excluded.state, http_status = excluded.http_status, attempts = notification_deliveries.attempts + 1, updated_at = excluded.updated_at`,
-      [job.id, target.id, r.outcome, r.status || null, ts(now)],
+      [job.id, target.id, r.outcome, r.status || null, ts(now), target.client_seq],
     )
-    if (r.outcome === 'accepted') await markDelivered(db, target.id)
-    if (r.outcome === 'gone') await markGone(db, target.id)
+    if (r.outcome === 'accepted') await markDelivered(db, target)
+    if (r.outcome === 'gone') await markGone(db, target)
   }
 
+  if (tooLate && results.length === 0) return (summary.expired++, finish('expired'))
   if (ranOut) {
     const next = now + 60_000
     if (next < expires) return (summary.retried++, finish('retry', { runAt: next, attemptsBack: true }))
@@ -249,16 +266,18 @@ async function process(db: Db, transport: PushTransport, job: Job, now: number, 
  * The reminders that rode along in a combined push: finished (with their inbox entries) when the push that carried them was
  * sent, and handed back untouched when it was not, so none of them is lost to a retry.
  */
-async function settleFollowers(db: Db, transport: PushTransport, lead: Job, now: number, summary: DispatchSummary, plans: Map<string, Set<string> | null>, deadline: number, pilot: Set<string> | null): Promise<void> {
-  const { rows } = await db.query<{ state: string }>('SELECT state FROM notification_jobs WHERE id = $1', [lead.id])
+async function settleFollowers(db: Db, transport: PushTransport, lead: Job, now: number, summary: DispatchSummary, plans: Map<string, Set<string> | null>, deadline: number, pilot: Set<string> | null, startedAt: number): Promise<void> {
+  const { rows } = await db.query<{ state: string; run_at: Date }>('SELECT state, run_at FROM notification_jobs WHERE id = $1', [lead.id])
   const sent = rows[0]?.state === 'sent'
   for (const f of lead.followers ?? []) {
-    if (sent) await process(db, transport, f, now, summary, plans, deadline, pilot)
+    if (sent) await process(db, transport, f, now, summary, plans, deadline, pilot, startedAt)
     else
+      // Handed back, and held until the carrier is tried again, so they are not sent one by one in between.
       await db.query(
-        `UPDATE notification_jobs SET state = 'pending', claim_id = NULL, lease_until = NULL, attempts = attempts - 1
+        `UPDATE notification_jobs SET state = 'pending', claim_id = NULL, lease_until = NULL, attempts = attempts - 1,
+           run_at = CASE WHEN $3::text = 'retry' THEN $4::timestamptz ELSE run_at END
          WHERE id = $1 AND claim_id = $2 AND state = 'processing'`,
-        [f.id, f.claim_id],
+        [f.id, f.claim_id, rows[0]?.state ?? '', (rows[0]?.run_at ?? new Date(now)).toISOString()],
       )
   }
 }
@@ -316,7 +335,7 @@ export async function runDispatch(db: Db, transport: PushTransport | null, opts:
          AND category <> ALL($5::text[])
          AND user_id IN (SELECT id FROM users WHERE is_active AND ($6::text[] IS NULL OR lower(email) = ANY($6::text[])))
        ORDER BY run_at LIMIT $4 FOR UPDATE SKIP LOCKED)
-     RETURNING id::text, user_id, category, source_kind, source_id, dedupe_key, due_at, expires_at, attempts, claim_id, installation_id, payload`,
+     RETURNING id::text, user_id, category, source_kind, source_id, dedupe_key, due_at, expires_at, attempts, claim_id, source_version::text, installation_id, payload`,
     [claim, ts(now + LEASE_MS), ts(now), opts.batch ?? 20, controls.disabledCategories, opts.pilot ? [...opts.pilot] : null],
   )
   summary.claimed = jobs.length
@@ -348,11 +367,17 @@ export async function runDispatch(db: Db, transport: PushTransport | null, opts:
            WHERE id = $1 AND claim_id = $2 AND state = 'processing'`,
           [job.id, job.claim_id],
         )
+        for (const f of job.followers ?? [])
+          await db.query(
+            `UPDATE notification_jobs SET state = 'pending', claim_id = NULL, lease_until = NULL, attempts = attempts - 1
+             WHERE id = $1 AND claim_id = $2 AND state = 'processing'`,
+            [f.id, f.claim_id],
+          )
         continue
       }
       try {
-        await process(db, transport, job, now, summary, plans, deadline, opts.pilot ?? null)
-        if (job.followers) await settleFollowers(db, transport, job, now, summary, plans, deadline, opts.pilot ?? null)
+        await process(db, transport, job, now, summary, plans, deadline, opts.pilot ?? null, started)
+        if (job.followers) await settleFollowers(db, transport, job, now, summary, plans, deadline, opts.pilot ?? null, started)
       } catch {
         // Left as it is: the lease runs out and another run picks it up, up to the attempt limit.
         summary.errors++

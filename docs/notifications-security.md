@@ -40,3 +40,28 @@ Deleting an account cascades to devices, settings, jobs, deliveries, inbox and p
 - Review by Codex (independent) is pending and required before release.
 - A security review of the real push path needs a physical device and the real push services.
 - Privacy Policy update (above).
+
+## Independent review (Codex), 2026-12-06
+
+The first independent review of branch head 459b5ab returned CHANGES REQUIRED with 17 findings (N01 to N17). All were checked against the code and treated as valid. Fixed in the commit that follows it:
+
+| Finding | Fix |
+| --- | --- |
+| N01 stale registration restores the old account's fingerprint | Every registration carries the account it was started for and the server refuses it under any other cookie; work that starts before a sign-out or switch writes nothing and is undone (generation marker); push changes are serialized across tabs with Web Locks |
+| N02 a browser can undo a remote device removal | A refresh (the app saying it is still there) can no longer create, move or bring back a device; only an explicit enrol can. A removed device makes the browser let go and forget its choice |
+| N03 a send result mutating a moved device | Every device update and delivery record is conditioned on the registration the send was started for, and the device is re-checked just before each send |
+| N04 logout under a newer session | The logout is sent at once, before any browser work, using the device address kept at set-up |
+| N05, N06 batch followers | Handed back when the run runs out of time, and held to the carrier's retry time |
+| N07 timers | A claimed timer alert is cancelled by a pause; the alert re-checks its timer version at send time; the cap is one lock per student |
+| N08 time zone change | A waiting reminder moves to its new time instead of staying at the old one |
+| N09 settings race | Read, change and write happen under one lock; turning on never resets existing settings |
+| N10 test button bypasses the pause | The test button honors the pause and the system hold, and fails closed |
+| N11 late sends | Expiry and time-to-live are worked out per request; jitter is applied before the push service's minimum |
+| N12 function budget | Test sends run in parallel with a deadline; cleanup is skipped when the run took long |
+| N13 saves depending on notifications | The save hook only runs for eligible (pilot) students and once the tables exist |
+| N14 lost timer stop | The latest timer instruction is kept on the device until the server has it and re-sent on reconnect |
+| N15 VAPID rotation | A subscription made with an old key is replaced, for the same account only |
+| N16 inbox rollback | A failed dismissal puts back only its own item |
+| N17 weak race test | The real-Postgres registration race uses distinct numbers and checks the winner |
+
+Still open from that review: UNVERIFIED items (real Postgres, devices, Vercel, live browser behavior) and the owner decisions. A second independent pass on the fixes is recommended.

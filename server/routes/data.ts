@@ -17,8 +17,8 @@ export const DEFAULT_DATA_LIMITS: DataLimits = { savesPerMinute: 120, loadsPerMi
 export function dataRoutes(
   db: Db,
   limits: DataLimits = DEFAULT_DATA_LIMITS,
-  /** Works out the student's reminders again after a save. Only given when notifications are on. */
-  replan?: (userId: string) => Promise<void>,
+  /** Reminders after a save. Only given when notifications are on: who is eligible (a pilot), whether the tables exist yet, and how to plan again. */
+  reminders?: { replan: (userId: string) => Promise<void>; eligible: (email: string) => boolean; ready: () => Promise<boolean> },
 ): Router {
   const router = Router()
   const saves = new RateLimiter(db, 'data-save', limits.savesPerMinute, 60)
@@ -56,10 +56,12 @@ export function dataRoutes(
       const body = parse(saveBody, req.body)
       if (body.accountId !== req.user!.id) throw new HttpError(409, 'You are signed in to another account in this browser.')
       const changesSchedule = [body.upsert.courses, body.upsert.sessions, body.upsert.tasks, body.remove.courses, body.remove.sessions, body.remove.tasks].some((l) => l.length > 0)
-      const result = await saveData(db, req.user!.id, body, { markReminders: replan !== undefined && changesSchedule })
+      // Only for students who may have notifications, and only once the tables exist: an ordinary save never depends on them.
+      const plan = reminders !== undefined && changesSchedule && reminders.eligible(req.user!.email) && (await reminders.ready().catch(() => false))
+      const result = await saveData(db, req.user!.id, body, { markReminders: plan })
       // Awaited, because a serverless function can be frozen once it has answered. A failure here never fails the save:
       // the student is already marked as needing a re-plan, and the next dispatcher run does it.
-      if (replan && changesSchedule) await replan(req.user!.id).catch(() => {})
+      if (plan) await reminders!.replan(req.user!.id).catch(() => {})
       res.json(result)
     },
   )

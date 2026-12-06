@@ -114,7 +114,9 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
       await notificationsApi.dismiss([id])
     } catch (e) {
       if (mine !== epoch) return
-      set({ items: before.items, unread: before.unread, error: failure(e) })
+      // Only this item comes back, in its place. Another dismissal that worked meanwhile stays dismissed.
+      const items = get().items.some((i) => i.id === id) ? get().items : [...get().items, item].sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))
+      set({ items, unread: item.read ? get().unread : get().unread + 1, error: failure(e) })
     }
   },
 

@@ -94,3 +94,26 @@ export function setWantedFor(accountId: string | null): void {
     /* ignore */
   }
 }
+
+const ENDPOINT = 'college-hub.push.endpoint'
+
+/**
+ * The address of this browser's own subscription, kept so signing out can tell the server which device to remove at once,
+ * without waiting for the browser. Device-level, and cleared whenever the subscription is dropped.
+ */
+export function cachedEndpoint(): string | null {
+  try {
+    return localStorage.getItem(ENDPOINT)
+  } catch {
+    return null
+  }
+}
+
+export function setCachedEndpoint(endpoint: string | null): void {
+  try {
+    if (endpoint) localStorage.setItem(ENDPOINT, endpoint)
+    else localStorage.removeItem(ENDPOINT)
+  } catch {
+    /* ignore */
+  }
+}

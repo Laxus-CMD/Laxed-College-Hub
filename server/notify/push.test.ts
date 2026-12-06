@@ -9,7 +9,7 @@ beforeAll(async () => {
 afterAll(() => rig.close())
 
 const put = (c: ReturnType<typeof client>, sub: ReturnType<typeof subscription>, seq: number, extra: object = {}) =>
-  c.call('PUT', '/notifications/subscription', { subscription: sub, installationId: 'install-0001', platform: 'desktop', seq, ...extra })
+  c.call('PUT', '/notifications/subscription', { subscription: sub, installationId: 'install-0001', platform: 'desktop', seq, forAccount: c.userId, intent: 'enroll', ...extra })
 const del = (c: ReturnType<typeof client>, endpoint: string, seq: number) => c.call('DELETE', '/notifications/subscription', { endpoint, seq })
 const devices = async (c: ReturnType<typeof client>) => (await c.call('GET', '/notifications/devices')).json.devices as Array<{ id: string; label: string | null }>
 

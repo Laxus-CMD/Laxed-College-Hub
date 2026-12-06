@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { notificationsApi } from '@/features/notifications/api'
 import { describeCapabilities, readEnv, type PushReadiness } from '@/pwa/capabilities'
 import { useAuthStore } from '@/store/useAuthStore'
-import { installationId, nextSeq, setAccountTag, setWantedFor, wantedFor } from '@/pwa/pushStorage'
+import { installationId, nextSeq, setAccountTag, setCachedEndpoint, setWantedFor, wantedFor } from '@/pwa/pushStorage'
 
 /** Where this browser stands with notifications. Per device, not per account. */
 export type PushState =
@@ -58,38 +58,67 @@ export async function refreshPushState(): Promise<PushState> {
   return state
 }
 
+/**
+ * Counts every time who this browser's notifications belong to changes (a sign-out, a switch). Work that started before
+ * a change and finishes after it must not write anything: it was for someone else.
+ */
+let generation = 0
+
+/** One push change at a time, across tabs where the browser has Web Locks. */
+async function exclusive<T>(work: () => Promise<T>): Promise<T> {
+  const locks = (navigator as Navigator & { locks?: { request: <R>(name: string, cb: () => Promise<R>) => Promise<R> } }).locks
+  return locks ? locks.request('college-hub-push', work) : work()
+}
+
+function subscriptionJson(sub: PushSubscription) {
+  const json = sub.toJSON() as { endpoint?: string; expirationTime?: number | null; keys?: { p256dh?: string; auth?: string } }
+  if (!json.endpoint || !json.keys?.p256dh || !json.keys.auth) return null
+  return { endpoint: json.endpoint, expirationTime: json.expirationTime ?? null, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth } }
+}
+
 /** Turns notifications on for this browser. Only call it from a tap: this is where the browser asks for permission. */
-export async function enablePush(label?: string): Promise<PushState> {
+export function enablePush(label?: string): Promise<PushState> {
   // Whose choice this is: the account when it was asked for, not whoever is signed in when the browser's prompt is answered.
   const asked = useAuthStore.getState().account?.id ?? null
-  try {
-    const config = await notificationsApi.config()
-    if (!config?.enabled || !config.publicKey) return (set('unavailable'), 'unavailable')
-    const caps = describeCapabilities(readEnv())
-    if (caps.pushReadiness === 'unsupported' || caps.pushReadiness === 'installation-required') return (set(caps.pushReadiness), caps.pushReadiness)
-    set('subscribing')
-    const permission = await Notification.requestPermission()
-    if (permission !== 'granted') return (set(permission === 'denied' ? 'denied' : 'ready'), permission === 'denied' ? 'denied' : 'ready')
-    const reg = await registration()
-    if (!reg) return (set('error', 'The app could not start its notification helper. Reload and try again.'), 'error')
-    const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToBytes(config.publicKey) }))
-    const json = sub.toJSON() as { endpoint?: string; expirationTime?: number | null; keys?: { p256dh?: string; auth?: string } }
-    if (!json.endpoint || !json.keys?.p256dh || !json.keys.auth) throw new Error('The browser gave an incomplete subscription.')
-    const res = await notificationsApi.subscribe({
-      subscription: { endpoint: json.endpoint, expirationTime: json.expirationTime ?? null, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth } },
-      installationId: installationId(),
-      platform: caps.family,
-      ...(label ? { label } : {}),
-      seq: nextSeq(),
-    })
-    // The fingerprint comes from the server's answer for the session that made the request, never from this page's saved copy of who is signed in.
-    if (res.tag) await setAccountTag(res.tag)
-    if (useAuthStore.getState().account?.id === asked) setWantedFor(asked)
-    set('active')
-    return 'active'
-  } catch (e) {
-    set('error', e instanceof Error ? e.message : 'Notifications could not be turned on.')
-    return 'error'
+  const gen = generation
+  return exclusive(() => doEnable(label, asked, gen))
+}
+
+async function doEnable(label: string | undefined, asked: string | null, gen: number): Promise<PushState> {
+  {
+    const stillMine = () => gen === generation && useAuthStore.getState().account?.id === asked
+    try {
+      if (!asked) return (set('unavailable'), 'unavailable' as PushState)
+      const config = await notificationsApi.config()
+      if (!config?.enabled || !config.publicKey) return (set('unavailable'), 'unavailable' as PushState)
+      const caps = describeCapabilities(readEnv())
+      if (caps.pushReadiness === 'unsupported' || caps.pushReadiness === 'installation-required') return (set(caps.pushReadiness), caps.pushReadiness as PushState)
+      set('subscribing')
+      const permission = await Notification.requestPermission()
+      if (permission !== 'granted') return (set(permission === 'denied' ? 'denied' : 'ready'), (permission === 'denied' ? 'denied' : 'ready') as PushState)
+      if (!stillMine()) return (set('unknown'), 'unknown' as PushState)
+      const reg = await registration()
+      if (!reg) return (set('error', 'The app could not start its notification helper. Reload and try again.'), 'error' as PushState)
+      const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToBytes(config.publicKey) }))
+      const json = subscriptionJson(sub)
+      if (!json) throw new Error('The browser gave an incomplete subscription.')
+      const res = await notificationsApi.subscribe({ subscription: json, installationId: installationId(), platform: caps.family, ...(label ? { label } : {}), seq: nextSeq(), forAccount: asked, intent: 'enroll' })
+      // Who is signed in changed while this was under way: what it set up is for someone else, so it is undone and writes nothing.
+      if (!stillMine()) {
+        await sub.unsubscribe().catch(() => {})
+        setCachedEndpoint(null)
+        return (set('unknown'), 'unknown' as PushState)
+      }
+      // The fingerprint comes from the server's answer for the session that made the request, never from this page's saved copy of who is signed in.
+      if (res.tag) await setAccountTag(res.tag)
+      setCachedEndpoint(json.endpoint)
+      setWantedFor(asked)
+      set('active')
+      return 'active' as PushState
+    } catch (e) {
+      set('error', e instanceof Error ? e.message : 'Notifications could not be turned on.')
+      return 'error' as PushState
+    }
   }
 }
 
@@ -108,9 +137,16 @@ export async function disablePush(): Promise<void> {
  */
 let recent: { endpoint: string; at: number } | null = null
 
-export async function dropLocalSubscription(): Promise<string | null> {
+export function dropLocalSubscription(): Promise<string | null> {
+  // Anything started for the earlier account is now stale, even if it is waiting for the lock.
+  generation++
+  return exclusive(doDrop)
+}
+
+async function doDrop(): Promise<string | null> {
   await setAccountTag(null)
   const sub = await currentSubscription()
+  setCachedEndpoint(null)
   if (!sub) {
     // Sign-out reaches this from two places at nearly the same moment. The second one still learns which endpoint went.
     return recent && Date.now() - recent.at < 10_000 ? recent.endpoint : null
@@ -121,38 +157,71 @@ export async function dropLocalSubscription(): Promise<string | null> {
   return endpoint
 }
 
+/** Does the browser's subscription use the key the server signs with now? After a key rotation it does not. */
+function usesKey(sub: PushSubscription, publicKey: string): boolean {
+  const have = sub.options?.applicationServerKey
+  if (!have) return true // cannot tell
+  const a = new Uint8Array(have)
+  const b = urlBase64ToBytes(publicKey)
+  return a.length === b.length && a.every((v, i) => v === b[i])
+}
+
 /**
  * Called on every launch while signed in: tells the server this browser is still here (so it is not treated as
- * forgotten), refreshes the account fingerprint, and repairs a subscription the browser lost or changed.
+ * forgotten), refreshes the account fingerprint, and repairs a subscription the browser lost or changed. It only
+ * ever refreshes: a device that was removed, or that belongs to someone else, is dropped here, never brought back.
  */
-export async function reconcilePush(): Promise<void> {
-  try {
-    let state = await refreshPushState()
-    // The same person signing back in on a browser they turned notifications on for: no new prompt, the permission already stands.
-    const account = useAuthStore.getState().account?.id ?? null
-    if (state === 'ready' && account && wantedFor() === account && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-      state = await enablePush()
+export function reconcilePush(): Promise<void> {
+  const account = useAuthStore.getState().account?.id ?? null
+  let gen = generation
+  return exclusive(async () => {
+    const stillMine = () => gen === generation && useAuthStore.getState().account?.id === account
+    // This run's own cleanup is not a change of account, so it moves the marker along instead of cancelling the run.
+    const letGo = async () => {
+      gen = ++generation
+      await doDrop()
     }
-    if (state !== 'active') return
-    // A subscription left from someone else (a sign-out that did not finish) is not carried over to this account.
-    const chosen = wantedFor()
-    if (account && chosen !== null && chosen !== account) {
-      await dropLocalSubscription()
-      set('ready')
-      return
+    try {
+      if (!account) return
+      let state = await refreshPushState()
+      // The same person signing back in on a browser they turned notifications on for: no new prompt, the permission already stands.
+      if (state === 'ready' && wantedFor() === account && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        state = await doEnable(undefined, account, gen)
+      }
+      if (state !== 'active' || !stillMine()) return
+      // A subscription left from someone else (a sign-out that did not finish) is not carried over to this account.
+      const chosen = wantedFor()
+      if (chosen !== null && chosen !== account) {
+        await letGo()
+        set('ready')
+        return
+      }
+      const config = await notificationsApi.config()
+      const sub = await currentSubscription()
+      if (!sub || !config?.publicKey) return
+      // The server's key changed (an operator rotated it): the old subscription can no longer be sent to. Replace it, for this account only.
+      if (!usesKey(sub, config.publicKey)) {
+        await letGo()
+        if (chosen === account && stillMine()) await doEnable(undefined, account, gen)
+        else set('ready')
+        return
+      }
+      const json = subscriptionJson(sub)
+      if (!json) return
+      const res = await notificationsApi.subscribe({ subscription: json, installationId: installationId(), platform: describeCapabilities(readEnv()).family, seq: nextSeq(), forAccount: account, intent: 'refresh' })
+      if (!stillMine()) return
+      if (res.removed) {
+        // Removed on the server (from the device list, or it moved): this browser lets go of it and does not ask again by itself.
+        setWantedFor(null)
+        await letGo()
+        set('ready')
+        return
+      }
+      if (res.tag) await setAccountTag(res.tag)
+      if (chosen === null) setWantedFor(account)
+      setCachedEndpoint(json.endpoint)
+    } catch {
+      /* Offline or the server is busy: the next launch tries again. */
     }
-    if (account && chosen === null) setWantedFor(account)
-    const sub = await currentSubscription()
-    const json = sub?.toJSON() as { endpoint?: string; expirationTime?: number | null; keys?: { p256dh?: string; auth?: string } } | undefined
-    if (!json?.endpoint || !json.keys?.p256dh || !json.keys.auth) return
-    const res = await notificationsApi.subscribe({
-      subscription: { endpoint: json.endpoint, expirationTime: json.expirationTime ?? null, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth } },
-      installationId: installationId(),
-      platform: describeCapabilities(readEnv()).family,
-      seq: nextSeq(),
-    })
-    if (res.tag) await setAccountTag(res.tag)
-  } catch {
-    /* Offline or the server is busy: the next launch tries again. */
-  }
+  })
 }

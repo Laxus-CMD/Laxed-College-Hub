@@ -79,13 +79,14 @@ export function client(base: string) {
     const text = await res.text()
     return { status: res.status, headers: res.headers, json: text ? JSON.parse(text) : null }
   }
-  return { call }
+  return { call, userId: '' }
 }
 
 export async function signedIn(base: string, account: { email: string; password: string }) {
   const c = client(base)
   const res = await c.call('POST', '/auth/login', { email: account.email, password: account.password })
   if (res.status !== 200) throw new Error(`login failed: ${res.status}`)
+  c.userId = res.json.user.id as string
   return c
 }
 

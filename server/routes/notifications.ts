@@ -6,7 +6,8 @@ import { HttpError, parse, requireAuth } from '../http.ts'
 import { notifyEnv } from '../notify/env.ts'
 import { checkEndpoint } from '../notify/endpoint.ts'
 import { accountTag, buildPayload } from '../notify/payload.ts'
-import { applyPatch, DEFAULT_SETTINGS, loadSettings, saveSettings, settingsPatch } from '../notify/settings.ts'
+import { loadControls } from '../notify/controls.ts'
+import { applyPatch, DEFAULT_SETTINGS, ensureSettings, loadSettings, saveSettings, settingsPatch } from '../notify/settings.ts'
 import {
   activeSubscriptions,
   listDevices,
@@ -44,6 +45,9 @@ const subscribeBody = z.strictObject({
   label: z.string().trim().min(1).max(60).optional(),
   platform: z.enum(['ios', 'android', 'desktop', 'other']),
   seq,
+  /** Who the browser believes is signed in. The cookie decides who is, and a request for someone else is refused. */
+  forAccount: z.uuid(),
+  intent: z.enum(['enroll', 'refresh']),
 })
 const unsubscribeBody = z.strictObject({ endpoint: z.string().min(1).max(2048), seq })
 const deviceParams = z.strictObject({ id: z.uuid() })
@@ -100,6 +104,8 @@ export function notificationRoutes(
     const userId = req.user!.id
     await hit(changes, userId)
     const b = parse(subscribeBody, req.body)
+    // A request started for one account that arrives under another one's cookie (a sign-out or switch in between) is dropped.
+    if (b.forAccount !== userId) throw new HttpError(409, 'You are signed in to another account in this browser.')
     const result = await registerSubscription(db, userId, {
       endpoint: b.subscription.endpoint,
       p256dh: b.subscription.keys.p256dh,
@@ -109,14 +115,17 @@ export function notificationRoutes(
       platform: b.platform,
       expiresAt: b.subscription.expirationTime ? new Date(b.subscription.expirationTime) : null,
       seq: b.seq,
+      intent: b.intent,
     })
+    // Not brought back by a refresh: the browser drops its side of it.
+    if (result.status === 'removed') return void res.json({ ok: true, removed: true })
     if (result.status === 'too-many') throw new HttpError(409, 'This account has too many devices. Remove one first.')
     // The same answer whether or not the address was known before. Only the log records a move, and never the address.
     if (result.status === 'registered' && result.reboundFrom) await audit(db, { action: 'push.rebound', actorId: userId, targetId: result.reboundFrom, ip: req.ip })
     // A late request that a newer one already replaced: nothing to do, and the browser should not retry.
     if (result.status === 'stale') return void res.json({ ok: true, stale: true })
     // Turning notifications on for the first time is the opt-in: it creates the settings (defaults) that planning needs.
-    if ((await loadSettings(db, userId)) === null) await saveSettings(db, userId, DEFAULT_SETTINGS)
+    await ensureSettings(db, userId)
     await safeReplan(userId)
     // The tag is how the browser's service worker tells a message for this account from one for someone else.
     res.json({ ok: true, id: result.id, tag: accountTag(userId) })
@@ -188,8 +197,13 @@ export function notificationRoutes(
     const userId = req.user!.id
     await hit(changes, userId)
     const patch = parse(settingsPatch, req.body)
-    const settings = applyPatch((await loadSettings(db, userId)) ?? DEFAULT_SETTINGS, patch)
-    await saveSettings(db, userId, settings)
+    // Two tabs changing different things at once both stick: the read, the change and the write happen under one lock.
+    const settings = await db.tx(async (t) => {
+      await t.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`settings:${userId}`])
+      const next = applyPatch((await loadSettings(t, userId)) ?? DEFAULT_SETTINGS, patch)
+      await saveSettings(t, userId, next)
+      return next
+    })
     await safeReplan(userId)
     res.json({ settings })
   })
@@ -225,6 +239,9 @@ export function notificationRoutes(
     const userId = req.user!.id
     await hit(tests, userId)
     if (!env.canSend || !transport) throw new HttpError(503, 'Notifications cannot be sent from this server yet.')
+    // The operator's pause and holds apply here too. If they cannot be read, nothing is sent.
+    const controls = await loadControls(db).catch(() => null)
+    if (!controls || controls.paused || controls.disabledCategories.includes('system')) throw new HttpError(503, 'Notifications are paused right now.')
     const targets = await activeSubscriptions(db, userId)
     const payload = buildPayload({
       userId,
@@ -235,13 +252,21 @@ export function notificationRoutes(
       route: 'notifications',
       expiresAt: new Date(Date.now() + 10 * 60_000),
     })
+    // All devices at once, and never longer than the function can afford to wait.
+    const results = await Promise.all(
+      targets.map((t) =>
+        Promise.race([
+          transport.send(t, payload, { ttl: 600, urgency: 'normal', topic: payload.tag }),
+          new Promise<{ outcome: 'retry'; status: number }>((resolve) => setTimeout(() => resolve({ outcome: 'retry', status: 0 }), 10_000).unref?.()),
+        ]),
+      ),
+    )
     let accepted = 0
-    for (const t of targets) {
-      const r = await transport.send(t, payload, { ttl: 600, urgency: 'normal', topic: payload.tag })
+    for (const [k, r] of results.entries()) {
       if (r.outcome === 'accepted') {
         accepted++
-        await markDelivered(db, t.id)
-      } else if (r.outcome === 'gone') await markGone(db, t.id)
+        await markDelivered(db, targets[k]!)
+      } else if (r.outcome === 'gone') await markGone(db, targets[k]!)
     }
     // "Accepted" means the browser's push service took it, not that a screen showed it.
     res.json({ devices: targets.length, accepted })
