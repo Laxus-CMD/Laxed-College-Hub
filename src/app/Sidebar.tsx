@@ -24,6 +24,7 @@ import { useIsDesktop } from '@/lib/useMediaQuery'
 import { SEARCH_INPUT_ID, SearchBox } from '@/app/SearchBox'
 import { ThemesButton, ThemeSegmented, ThemeToggleButton } from '@/app/ThemeToggle'
 import { Avatar } from '@/features/auth/Avatar'
+import { NotificationBell } from '@/features/notifications/NotificationBell'
 import { useAuthStore, useIsAdmin, useProfile } from '@/store/useAuthStore'
 import { useLayoutStore } from '@/store/useLayoutStore'
 import { useScheduleStore } from '@/store/useScheduleStore'
@@ -166,6 +167,7 @@ export function Sidebar({ route }: { route: Route }) {
           <GraduationCap className="size-[18px]" aria-hidden="true" />
         </span>
         <span className={cn('rail-label flex-1 truncate text-[15px] font-semibold tracking-[-0.01em]')}>College Hub</span>
+        {rail ? null : <NotificationBell />}
         {rail ? null : <ThemesButton />}
         <ThemeToggleButton className="lg:hidden" />
       </div>
@@ -193,12 +195,14 @@ export function Sidebar({ route }: { route: Route }) {
           style={{ '--i': activeIndex, '--b': barIndex, '--n': bar.length + 1 } as React.CSSProperties}
         >
           {/* The active marker slides between pages: a bar over the tab on a phone, a soft highlight in the sidebar. */}
+          {menu.some((m) => m.route === route) ? (
           <span
             aria-hidden="true"
             className="pointer-events-none absolute transition-transform duration-[290ms] ease-(--ease-apple) max-lg:top-0 max-lg:left-0 max-lg:flex max-lg:h-0.5 max-lg:w-[calc(100%/var(--n))] max-lg:justify-center max-lg:translate-x-[calc(var(--b)*100%)] lg:inset-x-0 lg:top-0 lg:h-8 lg:translate-y-[calc(var(--i)*33px)]"
           >
             <i className="block max-lg:h-full max-lg:w-9 max-lg:rounded-full max-lg:bg-accent-fill lg:size-full lg:rounded-xl lg:bg-fill-strong" />
           </span>
+          ) : null}
           {menu.map(({ route: r, label, short, icon: Icon, more }) => {
             const active = route === r
             return (

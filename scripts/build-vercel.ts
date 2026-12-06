@@ -10,6 +10,7 @@ import path from 'node:path'
 import { build } from 'vite'
 import { connectDb, verifiedTls } from '../server/db.ts'
 import { migrate } from '../server/migrate.ts'
+import { siteRoutes } from './routes.ts'
 import { siteHeaders } from './siteHeaders.ts'
 
 const root = path.resolve(import.meta.dirname, '..')
@@ -65,17 +66,7 @@ await writeFile(
   path.join(out, 'config.json'),
   JSON.stringify({
     version: 3,
-    routes: [
-      {
-        // The API sets its own, stricter headers.
-        src: '^/(?!api(?:/|$)).*$',
-        headers: siteHeaders(path.join(root, 'dist')),
-        continue: true,
-      },
-      { src: '^/assets/(.*)$', headers: { 'Cache-Control': 'public, max-age=31536000, immutable' }, continue: true },
-      { src: '^/api(?:/.*)?$', dest: '/api' },
-      { handle: 'filesystem' },
-    ],
+    routes: siteRoutes(siteHeaders(path.join(root, 'dist'))),
   }),
 )
 

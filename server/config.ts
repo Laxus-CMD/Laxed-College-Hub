@@ -38,13 +38,31 @@ const schema = z.object({
    * email verification and password reset exist. Existing accounts can still sign in.
    */
   EMAIL_SIGNUP: bool,
+  /** Notifications. Everything is off until these are set, and previews never send (see server/notify/env.ts). */
+  NOTIFICATIONS_ENABLED: bool,
+  PUSH_DISPATCH_ENABLED: bool,
+  VAPID_PUBLIC_KEY: z.string().max(200).optional(),
+  VAPID_PRIVATE_KEY: z.string().max(200).optional(),
+  /** mailto: or https: address of whoever runs the site, as the push services ask. */
+  VAPID_SUBJECT: z.string().max(200).optional(),
+  /** Lets the scheduler call the dispatch endpoint. At least 32 characters. */
+  CRON_SECRET: z.string().min(32).max(200).optional(),
+  /** Vercel's own name for where this runs: production, preview or development. */
+  VERCEL_ENV: z.string().optional(),
+  /** Allow sending from a preview or local run that has its own database and its own VAPID keys. */
+  NOTIFY_ALLOW_NON_PRODUCTION: bool,
+  /** Comma-separated emails. When set, only these accounts get notifications (a pilot). Empty or unset means everyone. */
+  NOTIFY_PILOT_EMAILS: z.string().max(4000).optional(),
 })
 
-export type Config = Omit<z.infer<typeof schema>, 'APP_ORIGIN' | 'FORCE_HTTPS' | 'SEED_TEST_ACCOUNTS' | 'EMAIL_SIGNUP' | 'VITE_GOOGLE_CLIENT_ID'> & {
+export type Config = Omit<z.infer<typeof schema>, 'APP_ORIGIN' | 'FORCE_HTTPS' | 'SEED_TEST_ACCOUNTS' | 'EMAIL_SIGNUP' | 'VITE_GOOGLE_CLIENT_ID' | 'NOTIFICATIONS_ENABLED' | 'PUSH_DISPATCH_ENABLED' | 'NOTIFY_ALLOW_NON_PRODUCTION'> & {
   APP_ORIGINS: string[]
   FORCE_HTTPS: boolean
   SEED_TEST_ACCOUNTS: boolean
   EMAIL_SIGNUP: boolean
+  NOTIFICATIONS_ENABLED: boolean
+  PUSH_DISPATCH_ENABLED: boolean
+  NOTIFY_ALLOW_NON_PRODUCTION: boolean
   isProduction: boolean
   HOST: string
 }
@@ -80,6 +98,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     FORCE_HTTPS: c.FORCE_HTTPS ?? isProduction,
     SEED_TEST_ACCOUNTS: c.SEED_TEST_ACCOUNTS ?? !isProduction,
     EMAIL_SIGNUP: c.EMAIL_SIGNUP ?? !isProduction,
+    NOTIFICATIONS_ENABLED: c.NOTIFICATIONS_ENABLED ?? false,
+    PUSH_DISPATCH_ENABLED: c.PUSH_DISPATCH_ENABLED ?? false,
+    NOTIFY_ALLOW_NON_PRODUCTION: c.NOTIFY_ALLOW_NON_PRODUCTION ?? false,
     GOOGLE_CLIENT_ID: c.GOOGLE_CLIENT_ID || c.VITE_GOOGLE_CLIENT_ID || undefined,
     isProduction,
   }

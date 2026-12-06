@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { KEEP_IF_MISSING, QUOTAS, type Kind, type SaveBody } from './dataSchema.ts'
 import type { Db, Queryable } from './db.ts'
 import { HttpError } from './http.ts'
+import { markDirty } from './notify/materialize.ts'
 
 /**
  * Loads and saves one student's schedule, tasks, notes and grades. Every query
@@ -185,7 +186,7 @@ interface SavedNote {
 }
 
 /** Applies a whole save, or none of it. Saves for one student take turns. */
-export async function saveData(db: Db, userId: string, body: SaveBody): Promise<SaveResult> {
+export async function saveData(db: Db, userId: string, body: SaveBody, opts: { markReminders?: boolean } = {}): Promise<SaveResult> {
   return db.tx(async (t) => {
     // FOR KEY SHARE waits for an account deletion in progress, and then finds nobody.
     await t.query(
@@ -331,6 +332,8 @@ export async function saveData(db: Db, userId: string, body: SaveBody): Promise<
       ],
     )
 
+    // In the same transaction as the save, so the reminders can never be left believing the old schedule.
+    if (opts.markReminders) await markDirty(t, userId)
     await enforceQuotas(t, userId)
     return { revision, data: stale || adjusted ? await loadData(t, userId) : null, noteCopies }
   })

@@ -6,6 +6,7 @@ import { ThemeSegmented } from '@/app/ThemeToggle'
 import { Avatar } from '@/features/auth/Avatar'
 import { accountsApi } from '@/features/auth/api'
 import { PRIVACY_URL, TERMS_URL } from '@/features/auth/legal'
+import { InstallSection } from '@/pwa/InstallSection'
 import { clearAllData, loadDemoData } from '@/store/actions'
 import { useAuthStore, useProfile } from '@/store/useAuthStore'
 import { useSettingsStore } from '@/store/useSettingsStore'
@@ -136,6 +137,17 @@ export function SettingsDialog() {
             </Button>
           </div>
         </div>
+        {account ? (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-medium text-muted">Notifications</span>
+            <div>
+              <Button size="sm" aria-haspopup="dialog" onClick={() => openDialog({ type: 'notifications' })}>
+                Notification settings
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        <InstallSection />
         <div className="h-px bg-line" />
         <div className="flex flex-wrap gap-2.5">
           <Button size="sm" onClick={() => downloadBackup(readStores())}>

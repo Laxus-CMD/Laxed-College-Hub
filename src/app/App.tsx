@@ -17,6 +17,7 @@ import { accountsApi, ApiError } from '@/features/auth/api'
 import LoginPage from '@/features/auth/LoginPage'
 import GradesPage from '@/features/grades/GradesPage'
 import NotesPage from '@/features/notes/NotesPage'
+import NotificationsPage from '@/features/notifications/NotificationsPage'
 import SchedulePage from '@/features/schedule/SchedulePage'
 import { useAuthStore, useIsAdmin, useIsSignedIn } from '@/store/useAuthStore'
 import { useLayoutStore } from '@/store/useLayoutStore'
@@ -32,6 +33,7 @@ const PAGES: Record<Route, () => React.JSX.Element> = {
   assignments: AssignmentsPage,
   grades: GradesPage,
   notes: NotesPage,
+  notifications: NotificationsPage,
   admin: AdminPage,
 }
 
@@ -51,7 +53,8 @@ export default function App() {
   useLayoutEffect(() => sync.start(), [])
 
   // Admin is hidden for everyone else. The API refuses them anyway.
-  const Page = route === 'admin' && !isAdmin ? OverviewPage : PAGES[route]
+  // Notifications belong to an account: a guest, or the demo with no server, has nothing to show there.
+  const Page = (route === 'admin' && !isAdmin) || (route === 'notifications' && !hasAccount) ? OverviewPage : PAGES[route]
 
   // The saved account is only a hint. Ask the server whether the session is still good,
   // and pick up role changes. After a 401, unsaved changes wait for the next sign-in.
