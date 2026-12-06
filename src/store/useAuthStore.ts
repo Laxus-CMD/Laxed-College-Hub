@@ -2,6 +2,8 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { accountsApi, type Account } from '@/features/auth/api'
 import { persistStorage } from '@/lib/storage'
+import { dropLocalSubscription } from '@/pwa/push'
+import { nextSeq } from '@/pwa/pushStorage'
 
 interface AuthState {
   /**
@@ -30,8 +32,14 @@ export const useAuthStore = create<AuthState>()(
       signOut: () => {
         // Stop Google from silently signing the same account back in.
         window.google?.accounts?.id?.disableAutoSelect()
-        // End the server session too. The UI signs out either way.
-        if (get().account) accountsApi.logout().catch(() => {})
+        // This browser stops getting the account's notifications first (it works offline), then the server ends the
+        // session and removes the subscription. The UI signs out either way.
+        if (get().account) {
+          dropLocalSubscription()
+            .catch(() => null)
+            .then((endpoint) => accountsApi.logout(endpoint ? { endpoint, seq: nextSeq() } : undefined))
+            .catch(() => {})
+        }
         set({ account: null, guest: false })
       },
       endedOnServer: () => {

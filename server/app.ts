@@ -7,6 +7,11 @@ import { csrfGuard, errorHandler, HttpError, httpsOnly, loadSession } from './ht
 import { adminRoutes } from './routes/admin.ts'
 import { authRoutes, DEFAULT_LIMITS, type AuthLimits } from './routes/auth.ts'
 import { dataRoutes, type DataLimits } from './routes/data.ts'
+import { internalRoutes } from './routes/internal.ts'
+import { notificationRoutes } from './routes/notifications.ts'
+import { materialize } from './notify/materialize.ts'
+import { notifyEnv } from './notify/env.ts'
+import { webPushTransport, type PushTransport } from './notify/transport.ts'
 
 export interface Logger {
   info(msg: string): void
@@ -18,6 +23,12 @@ export const consoleLogger: Logger = {
   error: (msg, err) => console.error(`[api] ${msg}`, err),
 }
 
+/** The real push sender, but only where everything needed is set (see notify/env.ts). */
+function defaultTransport(config: Config): PushTransport | null {
+  const env = notifyEnv(config)
+  return env.canSend && env.vapid ? webPushTransport(env.vapid) : null
+}
+
 export function createApp(
   db: Db,
   config: Config,
@@ -25,6 +36,8 @@ export function createApp(
   limits: AuthLimits = DEFAULT_LIMITS,
   google: GoogleVerifier | null = config.GOOGLE_CLIENT_ID ? googleVerifier(config.GOOGLE_CLIENT_ID) : null,
   dataLimits?: DataLimits,
+  /** How pushes are sent. By default the real one, and only when sending is switched on. Tests pass a fake. */
+  transport: PushTransport | null = defaultTransport(config),
 ) {
   const app = express()
   app.disable('x-powered-by')
@@ -61,12 +74,15 @@ export function createApp(
     }
   })
 
+  // The scheduler's door: a shared secret and nothing else. No cookie, no session, so no CSRF to guard against.
+  app.use('/api/internal', express.json({ limit: '1kb' }), internalRoutes(db, config, transport))
   app.use('/api', csrfGuard(config), loadSession(db, config))
   // Reads its own, bigger bodies.
-  app.use('/api/data', dataRoutes(db, dataLimits))
+  app.use('/api/data', dataRoutes(db, dataLimits, notifyEnv(config).enabled ? (userId) => materialize(db, userId).then(() => {}) : undefined))
   app.use('/api', express.json({ limit: '10kb' }))
   app.use('/api/auth', authRoutes(db, config, limits, google))
   app.use('/api/admin', adminRoutes(db))
+  app.use('/api/notifications', notificationRoutes(db, config, transport, undefined, (userId) => materialize(db, userId).then(() => {})))
   app.use('/api', () => {
     throw new HttpError(404, 'Not found.')
   })

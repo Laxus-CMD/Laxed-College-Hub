@@ -1,0 +1,38 @@
+# Calls the notification dispatcher on a schedule. Does nothing until the owner sets it up:
+#   repository variable  NOTIFY_DISPATCH_URL  e.g. https://<the site>/api/internal/dispatch
+#   repository secret    CRON_SECRET          the same value as the CRON_SECRET of the production deployment
+# GitHub runs scheduled workflows from the default branch only, often a few minutes late (sometimes much later),
+# occasionally skips a run, and pauses them after about 60 days without activity in the repository. So reminders
+# are best-effort. The dispatcher is safe to call at any time and as often as you like.
+name: Notification dispatch
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: notify-dispatch
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    if: ${{ vars.NOTIFY_DISPATCH_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Run the dispatcher
+        env:
+          URL: ${{ vars.NOTIFY_DISPATCH_URL }}
+          SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$SECRET" ]; then echo "CRON_SECRET is not set."; exit 1; fi
+          case "$URL" in https://*) ;; *) echo "NOTIFY_DISPATCH_URL must be an https address."; exit 1 ;; esac
+          status=$(curl --silent --show-error --max-time 40 --output response.json --write-out '%{http_code}' \
+            --request POST --header "Authorization: Bearer $SECRET" --header 'Content-Type: application/json' --data '{}' "$URL")
+          echo "HTTP $status"
+          # Counts only: the response never contains student data.
+          cat response.json
+          [ "$status" = "200" ]

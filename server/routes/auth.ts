@@ -1,4 +1,5 @@
 import { Router, type Request, type Response } from 'express'
+import { z } from 'zod'
 import type { Config } from '../config.ts'
 import type { Db } from '../db.ts'
 import { clearSessionCookie, HttpError, parse, requireAuth, setSessionCookie } from '../http.ts'
@@ -7,8 +8,12 @@ import { cleanUp } from '../maintenance.ts'
 import { dummyHash, hashPassword, needsRehash, verifyPassword } from '../password.ts'
 import { RateLimiter } from '../rateLimit.ts'
 import { createSession, deleteSession, deleteUserSessions } from '../sessions.ts'
+import { notifyEnv } from '../notify/env.ts'
+import { revokeAllForUser, revokeByEndpoint } from '../notify/subscriptions.ts'
 import { audit, findUserByEmail, findUserById, insertUser, publicUser, ROLE_IDS } from '../users.ts'
 import { changePasswordBody, deleteAccountBody, googleBody, loginBody, signupBody } from '../validation.ts'
+
+const logoutBody = z.object({ endpoint: z.string().max(2048).optional(), seq: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional() })
 
 const MAX_FAILED_LOGINS = 10
 const LOCK_MINUTES = 15
@@ -33,6 +38,7 @@ export const DEFAULT_LIMITS: AuthLimits = { loginPerIp: 20, loginPerEmail: 10, s
 
 export function authRoutes(db: Db, config: Config, limits: AuthLimits = DEFAULT_LIMITS, google: GoogleVerifier | null = null): Router {
   const router = Router()
+  const notify = notifyEnv(config)
   const scrypt = { N: config.SCRYPT_N, r: 8, p: 1 }
   const loginByIp = new RateLimiter(db, 'login-ip', limits.loginPerIp, 15 * 60)
   const loginByEmail = new RateLimiter(db, 'login-email', limits.loginPerEmail, 15 * 60)
@@ -124,7 +130,10 @@ export function authRoutes(db: Db, config: Config, limits: AuthLimits = DEFAULT_
     res.json({ user: publicUser({ ...user, last_login_at: new Date() }) })
   })
 
+  /** Signing out also removes this browser's push subscription, when it says which one (the page sends its endpoint). */
   router.post('/logout', async (req, res) => {
+    const sent = logoutBody.safeParse(req.body ?? {})
+    if (req.user && notify.enabled && sent.success && sent.data.endpoint) await revokeByEndpoint(db, req.user.id, sent.data.endpoint, sent.data.seq ?? Number.MAX_SAFE_INTEGER)
     if (req.sessionToken) await deleteSession(db, req.sessionToken)
     clearSessionCookie(res, config)
     res.status(204).end()
@@ -133,6 +142,8 @@ export function authRoutes(db: Db, config: Config, limits: AuthLimits = DEFAULT_
   /** Signs out every device, this one included. For a lost phone or a shared computer left signed in. */
   router.post('/logout-all', requireAuth, async (req, res) => {
     await deleteUserSessions(db, req.user!.id)
+    // Every device stops getting this account's notifications too. A device that is still signed in registers again when it is opened.
+    if (notify.enabled) await revokeAllForUser(db, req.user!.id)
     await audit(db, { action: 'user.signed_out_everywhere', actorId: req.user!.id, targetId: req.user!.id, ip: req.ip })
     clearSessionCookie(res, config)
     res.status(204).end()
@@ -158,6 +169,8 @@ export function authRoutes(db: Db, config: Config, limits: AuthLimits = DEFAULT_
     ])
     // Sign out every other device.
     await deleteUserSessions(db, user.id, req.sessionToken)
+    // Same for notifications: the devices that were just signed out must not keep receiving them. This device registers again when it is next opened.
+    if (notify.enabled) await revokeAllForUser(db, user.id)
     await audit(db, { action: 'user.password_changed', actorId: user.id, targetId: user.id, ip: req.ip })
     res.status(204).end()
   })

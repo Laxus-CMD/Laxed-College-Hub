@@ -1,4 +1,5 @@
 import { listenForInstall } from '@/pwa/install'
+import { startPushReconciler } from '@/pwa/pushReconciler'
 
 /** Turn the service worker off for everyone by changing this and publishing a worker that unregisters itself. */
 const ENABLED = true
@@ -25,4 +26,5 @@ export function startPwa() {
   if (typeof window === 'undefined') return
   listenForInstall()
   registerServiceWorker()
+  startPushReconciler()
 }

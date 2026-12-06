@@ -43,17 +43,31 @@ describe('web app manifest', () => {
 describe('service worker file', () => {
   type Listener = (event: unknown) => void
   /** Runs sw.js against a stand-in `self` and records what it listens to and does. */
-  function run(windows: Array<{ url: string; focus: () => Promise<void> }> = []) {
+  function run(windows: Array<{ url: string; focus: () => Promise<void>; postMessage?: (m: unknown) => void }> = [], storedTag: string | null = null) {
     const listeners: Record<string, Listener> = {}
     const openWindow = vi.fn(() => Promise.resolve(null))
+    const shown: Array<{ title: string; options: { body: string; tag: string; data: { route: string } } }> = []
+    const indexedDB = {
+      open: () => {
+        const open: Record<string, unknown> = {}
+        queueMicrotask(() => {
+          open.result = {
+            createObjectStore: () => {},
+            transaction: () => ({ objectStore: () => ({ get: () => { const g: Record<string, unknown> = {}; queueMicrotask(() => { g.result = storedTag ?? undefined; (g.onsuccess as () => void)() }); return g } }) }),
+          }
+          ;(open.onsuccess as () => void)()
+        })
+        return open
+      },
+    }
     const fakeSelf = {
       addEventListener: (type: string, fn: Listener) => void (listeners[type] = fn),
-      registration: { scope: 'https://x.test/College-Hub/' },
+      registration: { scope: 'https://x.test/College-Hub/', showNotification: vi.fn((title: string, options: never) => { shown.push({ title, options }); return Promise.resolve() }) },
       clients: { matchAll: vi.fn(() => Promise.resolve(windows)), openWindow },
       skipWaiting: vi.fn(),
     }
-    new Function('self', sw)(fakeSelf)
-    return { listeners, openWindow, fakeSelf }
+    new Function('self', 'indexedDB', sw)(fakeSelf, indexedDB)
+    return { listeners, openWindow, fakeSelf, shown }
   }
 
   it('parses and listens to push and notification taps only: no fetch, so nothing is cached or intercepted', () => {
@@ -68,6 +82,51 @@ describe('service worker file', () => {
       .filter((x) => !x.trim().startsWith('//'))
       .join(' ')
     expect(code).not.toMatch(/\bcaches\b|\bfetch\b|onfetch|skipWaiting|\.claim\b|\/api|importScripts/)
+  })
+
+  const message = (over: object = {}) => ({ v: 1, t: 'tagA', tag: 'job-1', cat: 'class', title: 'Algebra at 9:00', body: 'Room 204', route: 'schedule', exp: Math.floor(Date.now() / 1000) + 600, ...over })
+  const receive = async (stored: string | null, data: unknown) => {
+    const { listeners, shown } = run([], stored)
+    let done: Promise<unknown> = Promise.resolve()
+    listeners.push!({ data: { json: () => { if (data === 'bad') throw new Error('bad'); return data } }, waitUntil: (p: Promise<unknown>) => (done = p) })
+    await done
+    return shown
+  }
+
+  it('shows the message for the account it was written for', async () => {
+    const [n] = await receive('tagA', message())
+    expect(n).toMatchObject({ title: 'Algebra at 9:00', options: { body: 'Room 204', tag: 'job-1', data: { route: 'schedule' } } })
+  })
+
+  it('shows a plain notification, with none of the text, for another account, a signed-out browser, an old message or garbage', async () => {
+    for (const [stored, data] of [['tagB', message()], [null, message()], ['tagA', message({ exp: 1 })], ['tagA', 'bad'], ['tagA', { v: 2 }], ['tagA', message({ route: 'https://evil.test' })], ['tagA', null]] as const) {
+      const shown = await receive(stored, data)
+      expect(shown).toHaveLength(1)
+      expect(shown[0]).toMatchObject({ title: 'College Hub', options: { data: { route: 'notifications' } } })
+      expect(JSON.stringify(shown[0])).not.toContain('Algebra')
+    }
+  })
+
+  it('a tap on an open app tells it where to go, from the fixed list only', async () => {
+    const postMessage = vi.fn()
+    const win = { url: 'https://x.test/College-Hub/', focus: vi.fn(() => Promise.resolve()), postMessage }
+    const { listeners } = run([win])
+    let done: Promise<unknown> = Promise.resolve()
+    listeners.notificationclick!({ notification: { close: vi.fn(), data: { route: 'tasks' } }, waitUntil: (p: Promise<unknown>) => (done = p) })
+    await done
+    expect(postMessage).toHaveBeenCalledWith({ type: 'open-route', route: 'tasks' })
+    postMessage.mockClear()
+    listeners.notificationclick!({ notification: { close: vi.fn(), data: { route: '//evil.test' } }, waitUntil: (p: Promise<unknown>) => (done = p) })
+    await done
+    expect(postMessage).not.toHaveBeenCalled()
+  })
+
+  it('opens a closed app at a place from the fixed list', async () => {
+    const { listeners, openWindow } = run([])
+    let done: Promise<unknown> = Promise.resolve()
+    listeners.notificationclick!({ notification: { close: vi.fn(), data: { route: 'tasks' } }, waitUntil: (p: Promise<unknown>) => (done = p) })
+    await done
+    expect(openWindow).toHaveBeenCalledWith('https://x.test/College-Hub/?open=tasks')
   })
 
   it('a tap focuses a window of its own scope, never one of another page on the same host', async () => {
