@@ -1,0 +1,107 @@
+import type { Db, DocKind, DocMeta } from './db'
+
+/** The document library: metadata only. Page payloads live in `pages` and are loaded one at a time. */
+
+export const COVERS = ['indigo', 'teal', 'amber', 'rose', 'slate', 'green'] as const
+export type Cover = (typeof COVERS)[number]
+
+const uid = (): string =>
+  (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`)
+
+export const TITLE_MAX = 120
+
+/** Trims, collapses blank titles to a default, and caps the length. */
+export function cleanTitle(raw: string, fallback = 'Untitled notebook'): string {
+  const t = raw.replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX)
+  return t || fallback
+}
+
+export interface CreateInput {
+  title?: string
+  kind?: DocKind
+  cover?: Cover
+  subjectId?: string | null
+}
+
+export async function createDoc(db: Db, input: CreateInput = {}, now = Date.now()): Promise<DocMeta> {
+  const firstPage = uid()
+  const doc: DocMeta = {
+    id: uid(),
+    kind: input.kind ?? 'notebook',
+    title: cleanTitle(input.title ?? ''),
+    cover: input.cover ?? COVERS[Math.floor(now / 1000) % COVERS.length]!,
+    pageOrder: [firstPage],
+    current: 0,
+    subjectId: input.subjectId ?? null,
+    favourite: false,
+    archivedAt: null,
+    createdAt: now,
+    updatedAt: now,
+    lastOpenedAt: now,
+    schema: 1,
+  }
+  await db.add('docs', doc)
+  return doc
+}
+
+export const getDoc = (db: Db, id: string): Promise<DocMeta | undefined> => db.get('docs', id)
+
+export type Sort = 'recent' | 'title' | 'created'
+
+export interface ListOptions {
+  archived?: boolean
+  query?: string
+  sort?: Sort
+}
+
+/** Favourites first, then the chosen order. Archived documents are listed only when asked for. */
+export async function listDocs(db: Db, { archived = false, query = '', sort = 'recent' }: ListOptions = {}): Promise<DocMeta[]> {
+  const q = query.trim().toLowerCase()
+  const all = await db.getAll('docs')
+  const rows = all.filter((d) => (d.archivedAt !== null) === archived && (!q || d.title.toLowerCase().includes(q)))
+  const order: Record<Sort, (a: DocMeta, b: DocMeta) => number> = {
+    recent: (a, b) => b.lastOpenedAt - a.lastOpenedAt || b.updatedAt - a.updatedAt,
+    title: (a, b) => a.title.localeCompare(b.title),
+    created: (a, b) => b.createdAt - a.createdAt,
+  }
+  return rows.sort((a, b) => Number(b.favourite) - Number(a.favourite) || order[sort](a, b))
+}
+
+type Patch = Partial<Pick<DocMeta, 'title' | 'cover' | 'subjectId' | 'favourite' | 'archivedAt' | 'lastOpenedAt'>>
+
+/** Read, change and write in one transaction, so two tabs renaming at once cannot lose a field. */
+async function patch(db: Db, id: string, change: Patch, touch: boolean, now: number): Promise<DocMeta | undefined> {
+  const tx = db.transaction('docs', 'readwrite')
+  const cur = await tx.store.get(id)
+  if (!cur) {
+    await tx.done
+    return undefined
+  }
+  const next: DocMeta = { ...cur, ...change, ...(touch ? { updatedAt: now } : {}) }
+  await tx.store.put(next)
+  await tx.done
+  return next
+}
+
+export const renameDoc = (db: Db, id: string, title: string, now = Date.now()) =>
+  patch(db, id, { title: cleanTitle(title) }, true, now)
+export const setCover = (db: Db, id: string, cover: Cover, now = Date.now()) => patch(db, id, { cover }, true, now)
+export const setFavourite = (db: Db, id: string, favourite: boolean, now = Date.now()) =>
+  patch(db, id, { favourite }, false, now)
+export const archiveDoc = (db: Db, id: string, archived: boolean, now = Date.now()) =>
+  patch(db, id, { archivedAt: archived ? now : null }, false, now)
+export const markOpened = (db: Db, id: string, now = Date.now()) => patch(db, id, { lastOpenedAt: now }, false, now)
+
+/** Removes the document, its pages and its queued writes in one transaction. All or nothing. */
+export async function deleteDoc(db: Db, id: string): Promise<void> {
+  const tx = db.transaction(['docs', 'pages', 'outbox'], 'readwrite')
+  await tx.objectStore('docs').delete(id)
+  for (const store of ['pages', 'outbox'] as const) {
+    let cur = await tx.objectStore(store).index('by-doc').openCursor(id)
+    while (cur) {
+      await cur.delete()
+      cur = await cur.continue()
+    }
+  }
+  await tx.done
+}
