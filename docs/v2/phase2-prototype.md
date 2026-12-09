@@ -1,6 +1,6 @@
 # Phase 2: isolated technical prototype. Scope, entry and exit criteria, device matrix
 
-Status: **Scope approved in principle by the owner (2026-12-09). Phase 2 is still BLOCKED** until every entry criterion below is met and you approve. Phase 3 must not begin without physical-device validation and your explicit approval.
+Status: **Phase 2 STARTED on 2026-12-09 by the owner's explicit approval** (E5 still open: PR #26 unmerged; E7 satisfied by the LAN procedure in `phase2-report-1.md`, which also holds interim report 1). **Phase 3 remains BLOCKED** until every entry criterion below is met and you approve. Phase 3 must not begin without physical-device validation and your explicit approval.
 
 ## 1. Entry criteria (all required)
 

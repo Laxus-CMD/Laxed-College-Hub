@@ -92,3 +92,15 @@ Codex is independent of the Claude agents; these verdicts are the owner's report
 | CDX-27a | #27 `4d528e4` | Approve ADR 1 | none | none | Approved |
 | CDX-27b | #27 `4d528e4` | Narrow change to ADR 2, then **approved** | Cache cleanup must be scoped to an app prefix | `college-hub-shell-<buildId>`; activation, kill switch and emergency worker delete only that prefix; test requirement now lists three separate outcomes | **ADR 2 Codex design approval** |
 | VLM-2 | #18, #19 | Reconcile before release prep | Preserve outstanding fixes independent of stale version numbers, then close the superseded PRs | See the reconciliation report | In progress |
+
+## G. Phase 2 started (2026-12-09)
+
+Owner approved Phase 2. Prototype `proto/v2-spike` (commit `b7be881`, from `main` `c3c0323`, local only). **Evidence for the eight E6 conditions is in `phase2-report-1.md` section 4** (conditions 1 to 6 and 8 have evidence; 7 is unchanged). Interim results are desktop, headless, synthetic: **no device result exists; Phase 3 stays blocked.**
+
+| ID | Item | Status |
+| --- | --- | --- |
+| E5 | PR #26 merged | **Open** (Codex PASS on content; the merge is the owner's decision) |
+| E7 | Hosting plan for test devices | LAN dev server (procedure in the report); no hosted build |
+| ASA-1 | Isolated prototype, device go/no-go | In progress: isolation evidenced; device matrix **not** filled |
+| ASA-7 | Dependencies: licence, audit, bundle | Partly: lazy chunk measured (388 KB gzip JS, 105 KB CSS), G12 passes; transitive licence scan and `npm audit` **not done** |
+| P2-1 | Prototype findings feeding the design | The meta record is the authority for page order; saves must not rely on a quiet period; dense pages approach the 512 KiB page cap, so try a binary form |
