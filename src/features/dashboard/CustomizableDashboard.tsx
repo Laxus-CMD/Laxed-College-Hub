@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import {
   closestCenter,
   DndContext,
@@ -159,16 +160,20 @@ export function CustomizableDashboard({
           ) : null}
           {tiles.length || editing ? zone('tiles', tiles, TILES) : null}
 
-          <DragOverlay dropAnimation={reducedMotion() ? null : undefined}>
-            {active ? (
-              <div className="grid size-full place-items-center rounded-2xl border-2 border-accent-fill/50 bg-surface/90 shadow-pop">
-                <span className="inline-flex items-center gap-2 text-[15px] font-semibold">
-                  <GripVertical className="size-4 text-muted" aria-hidden="true" />
-                  {titleOf(active)}
-                </span>
-              </div>
-            ) : null}
-          </DragOverlay>
+          {/* Portalled: the dashboard's @container would otherwise become the containing block for the fixed overlay and offset it from the pointer. */}
+          {createPortal(
+            <DragOverlay dropAnimation={reducedMotion() ? null : undefined}>
+              {active ? (
+                <div className="grid size-full place-items-center rounded-2xl border-2 border-accent-fill/50 bg-surface/90 shadow-pop">
+                  <span className="inline-flex items-center gap-2 text-[15px] font-semibold">
+                    <GripVertical className="size-4 text-muted" aria-hidden="true" />
+                    {titleOf(active)}
+                  </span>
+                </div>
+              ) : null}
+            </DragOverlay>,
+            document.body,
+          )}
         </DndContext>
       </Dashboard>
     </div>

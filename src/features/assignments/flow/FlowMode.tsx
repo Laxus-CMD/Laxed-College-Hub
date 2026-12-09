@@ -1,4 +1,5 @@
 import { memo, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   DndContext,
   DragOverlay,
@@ -136,7 +137,11 @@ export default function FlowMode() {
             )
           })}
         </div>
-        <DragOverlay dropAnimation={null}>{draggingTask ? <CardBody task={draggingTask} now={now} course={courseOf(draggingTask)} lifted /> : null}</DragOverlay>
+        {/* Portalled: an @container ancestor would otherwise become the containing block for the fixed overlay and offset it from the pointer. */}
+        {createPortal(
+          <DragOverlay dropAnimation={null}>{draggingTask ? <CardBody task={draggingTask} now={now} course={courseOf(draggingTask)} lifted /> : null}</DragOverlay>,
+          document.body,
+        )}
       </DndContext>
     </div>
   )
