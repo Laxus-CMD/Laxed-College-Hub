@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { useAuthStore } from '@/store/useAuthStore'
 import { openDocsDb } from './db'
+import { exportChdoc } from './chdoc'
 import { createDoc, listDocs } from './registry'
 import LibraryPage from './LibraryPage'
 import { useDocsStore } from './useDocsStore'
@@ -81,5 +82,21 @@ describe('LibraryPage', () => {
     render(<LibraryPage />)
     expect(await screen.findByText(/No notebooks yet/)).toBeInTheDocument()
     expect(screen.queryByText('Guest secret')).not.toBeInTheDocument()
+  })
+
+  it('imports a backup as a new notebook, and says plainly when a file is not one', async () => {
+    const db = await guestDb()
+    const doc = await createDoc(db, { title: 'Backed up' })
+    const file = new File([await exportChdoc(db, doc.id, '2.0.0')], 'Backed up.chdoc')
+    db.close()
+    const user = userEvent.setup()
+    render(<LibraryPage />)
+    await screen.findByText('Backed up')
+    await user.upload(screen.getByLabelText('Import backup'), file)
+    expect(await screen.findByText(/Nothing that was already here changed/)).toBeInTheDocument()
+    expect(screen.getAllByText('Backed up')).toHaveLength(2)
+    await user.upload(screen.getByLabelText('Import backup'), new File(['nope'], 'x.chdoc'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('not a College Hub notebook')
+    expect(screen.getAllByText('Backed up')).toHaveLength(2)
   })
 })

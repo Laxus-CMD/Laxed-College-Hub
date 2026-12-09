@@ -33,6 +33,8 @@ export default defineConfig({
   // Locally it stays "/" and nothing changes.
   base: process.env.BASE_PATH ?? '/',
   plugins: [react(), tailwindcss(), noSecrets()],
+  // Written into exported notebooks so a file says which version made it.
+  define: { __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? 'unknown') },
   // Source maps would publish the original code.
   build: { sourcemap: false },
   // `npm run dev:api` serves the accounts API on 8787. Proxying keeps it same-origin, so the

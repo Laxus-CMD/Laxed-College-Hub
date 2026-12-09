@@ -3,6 +3,7 @@
  * templates that stay independent of the ink. Pure: no DOM, no storage.
  */
 
+import { paperGeometry } from './paper'
 import { cleanBackground, cleanObjects, type PageObject, type PdfBackground } from './objects'
 
 export type Tool = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'objects'
@@ -20,8 +21,6 @@ export interface Stroke {
 
 export type Spacing = 'compact' | 'normal' | 'wide'
 export const SPACINGS: Spacing[] = ['compact', 'normal', 'wide']
-const SPACING_FACTOR: Record<Spacing, number> = { compact: 0.75, normal: 1, wide: 1.5 }
-
 /** Portrait is 820 x 1060 page units; landscape swaps them. Ink coordinates live in this space. */
 export const PORTRAIT = { w: 820, h: 1060 }
 
@@ -399,51 +398,28 @@ export function bytesPerPoint(page: Page): number {
 
 /** Paper only. Never part of the ink data. `spacing` stretches the rulings, not the page. */
 export function drawTemplate(ctx: CanvasRenderingContext2D, template: Template, w: number, h: number, dark: boolean, spacing: Spacing = 'normal'): void {
-  const f = SPACING_FACTOR[spacing]
-  const step = 32 * f
   const line = dark ? 'rgba(255,255,255,0.14)' : 'rgba(40,60,90,0.18)'
   const strong = dark ? 'rgba(255,255,255,0.28)' : 'rgba(40,60,90,0.35)'
+  const g = paperGeometry(template, w, h, spacing)
   ctx.save()
   ctx.fillStyle = dark ? '#16181d' : '#fdfdfb'
   ctx.fillRect(0, 0, w, h)
   ctx.lineWidth = 1
-  ctx.strokeStyle = line
+  for (const r of g.h) {
+    ctx.strokeStyle = r.strong ? strong : line
+    ctx.beginPath()
+    ctx.moveTo(0, r.at + 0.5)
+    ctx.lineTo(w, r.at + 0.5)
+    ctx.stroke()
+  }
+  for (const r of g.v) {
+    ctx.strokeStyle = r.strong ? strong : line
+    ctx.beginPath()
+    ctx.moveTo(r.at + 0.5, 0)
+    ctx.lineTo(r.at + 0.5, h)
+    ctx.stroke()
+  }
   ctx.fillStyle = line
-  const hline = (y: number) => {
-    ctx.beginPath()
-    ctx.moveTo(0, y + 0.5)
-    ctx.lineTo(w, y + 0.5)
-    ctx.stroke()
-  }
-  const vline = (x: number) => {
-    ctx.beginPath()
-    ctx.moveTo(x + 0.5, 0)
-    ctx.lineTo(x + 0.5, h)
-    ctx.stroke()
-  }
-  if (template === 'lined') for (let y = 56 * f; y < h; y += step) hline(y)
-  if (template === 'grid') {
-    for (let y = step; y < h; y += step) hline(y)
-    for (let x = step; x < w; x += step) vline(x)
-  }
-  if (template === 'dotted') for (let y = step; y < h; y += step) for (let x = step; x < w; x += step) ctx.fillRect(x - 1, y - 1, 2, 2)
-  if (template === 'engineering') {
-    const fine = 8 * f
-    for (let i = 1; i * fine < h; i++) {
-      ctx.strokeStyle = i % 5 === 0 ? strong : line
-      hline(i * fine)
-    }
-    for (let i = 1; i * fine < w; i++) {
-      ctx.strokeStyle = i % 5 === 0 ? strong : line
-      vline(i * fine)
-    }
-  }
-  if (template === 'cornell') {
-    for (let y = 80 * f; y < h - 140; y += step) hline(y)
-    ctx.strokeStyle = strong
-    hline(64)
-    hline(h - 140)
-    vline(Math.round(w * 0.3))
-  }
+  for (const d of g.dots) ctx.fillRect(d.x - 1, d.y - 1, 2, 2)
   ctx.restore()
 }

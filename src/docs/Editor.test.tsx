@@ -231,4 +231,25 @@ describe('Editor shell', () => {
     expect(screen.getByText('Page 1 of 1')).toBeInTheDocument()
     expect(await db.count('assets')).toBe(0)
   })
+
+  it('exports a PDF and a backup after the pending saves finish, and names the file after the notebook', async () => {
+    const user = userEvent.setup()
+    URL.createObjectURL = vi.fn(() => 'blob:x')
+    URL.revokeObjectURL = vi.fn()
+    const names: string[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      names.push(this.download)
+    })
+    await mount()
+    const surface = screen.getByRole('img', { name: /Draw here/ })
+    fireEvent.pointerDown(surface, { pointerId: 1, pointerType: 'mouse', clientX: 20, clientY: 20, button: 0 })
+    fireEvent.pointerUp(surface, { pointerId: 1, pointerType: 'mouse', clientX: 220, clientY: 160 })
+    await user.click(screen.getByRole('button', { name: 'Export PDF' }))
+    await waitFor(() => expect(useUiStore.getState().toast?.message).toBe('PDF downloaded.'))
+    await user.click(screen.getByRole('button', { name: 'Backup' }))
+    await waitFor(() => expect(useUiStore.getState().toast?.message).toMatch(/^Backup downloaded/))
+    expect(names).toEqual(['Bio.pdf', 'Bio.chdoc'])
+    // The stroke drawn just before exporting is in what was exported.
+    expect((await pages.loadDocument(db, docId))!.pages[0]!.strokes).toHaveLength(1)
+  })
 })

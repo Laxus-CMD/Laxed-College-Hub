@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronDown, ChevronUp, Copy, FileText, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronUp, Copy, Download, FileText, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Input, Select } from '@/components/ui/Field'
@@ -13,7 +13,10 @@ import { DEFAULT_PEN } from './penDefaults'
 import { PaperCanvas } from './PaperCanvas'
 import { addPage, duplicatePage, insertPage, insertPages, uid, movePage, removePage, savePage, setCurrentPage } from './pages'
 import { ImageRefused, prepareImage, putAsset } from './assets'
+import { ChdocError, exportChdoc } from './chdoc'
+import { downloadBlob, fileNameFor } from './download'
 import { PdfRefused, readPdf } from './pdf'
+import { exportPdf } from './pdfExport'
 import { releasePdf } from './pdfCache'
 import { renameDoc } from './registry'
 
@@ -67,6 +70,7 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
   const [, tick] = useState(0)
   const [selected, setSelected] = useState(0)
   const [importing, setImporting] = useState(false)
+  const [exporting, setExporting] = useState<'pdf' | 'backup' | null>(null)
   const controls = useRef<InkControls>(null)
   const latest = useRef(new Map<string, Page>())
   const queued = useRef(new Set<string>())
@@ -152,6 +156,26 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
       showToast({ message: err instanceof PdfRefused ? err.message : 'That PDF could not be added. Nothing was changed.' })
     } finally {
       setImporting(false)
+    }
+  }
+
+  /** Waits for every pending save first, so the file holds what is on screen. */
+  const exportAs = async (kind: 'pdf' | 'backup') => {
+    setExporting(kind)
+    try {
+      await chain.current
+      if (kind === 'pdf') {
+        const r = await exportPdf(db, meta.id)
+        downloadBlob(r.blob, fileNameFor(meta.title, 'pdf'))
+        showToast({ message: r.warnings.length ? `PDF downloaded. ${r.warnings.join(' ')}` : 'PDF downloaded.' })
+      } else {
+        downloadBlob(await exportChdoc(db, meta.id, __APP_VERSION__), fileNameFor(meta.title, 'chdoc'))
+        showToast({ message: 'Backup downloaded. Keep it somewhere safe: it holds the whole notebook.' })
+      }
+    } catch (err) {
+      showToast({ message: err instanceof ChdocError ? err.message : 'The file could not be made. Nothing was changed.' })
+    } finally {
+      setExporting(null)
     }
   }
 
@@ -283,9 +307,18 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
         <p className="text-[13px] text-muted tabular-nums" aria-live="polite">
           Page {index + 1} of {pages.length}
         </p>
+        <div className="ml-auto flex items-center gap-1.5">
+          <Button size="sm" disabled={exporting !== null} onClick={() => void exportAs('pdf')}>
+            <Download className="size-4" aria-hidden="true" />
+            {exporting === 'pdf' ? 'Making PDF…' : 'Export PDF'}
+          </Button>
+          <Button size="sm" variant="subtle" disabled={exporting !== null} onClick={() => void exportAs('backup')}>
+            {exporting === 'backup' ? 'Making backup…' : 'Backup'}
+          </Button>
+        </div>
         <p
           role={status === 'failed' ? 'alert' : 'status'}
-          className={cn('ml-auto text-[13px]', status === 'failed' ? 'font-medium text-bad' : 'text-muted')}
+          className={cn('text-[13px]', status === 'failed' ? 'font-medium text-bad' : 'text-muted')}
         >
           {status === 'saved' ? 'Saved on this device' : status === 'saving' ? 'Saving…' : `Not saved: ${problem ?? 'try again'}`}
         </p>

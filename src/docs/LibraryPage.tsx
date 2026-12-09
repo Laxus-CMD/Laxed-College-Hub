@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Pencil, Plus, Search, Star, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, FileUp, Pencil, Plus, Search, Star, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Card, EmptyNote } from '@/components/ui/Card'
@@ -9,6 +9,8 @@ import { cn } from '@/lib/cn'
 import { openDocument } from '@/lib/route'
 import { useAuthStore } from '@/store/useAuthStore'
 import type { DocMeta } from './db'
+import { ChdocError, importChdoc } from './chdoc'
+import { gcAssets } from './assets'
 import { COVERS, archiveDoc, createDoc, deleteDoc, renameDoc, setFavourite, type Cover } from './registry'
 import { currentOwner, useDocsStore } from './useDocsStore'
 
@@ -124,12 +126,18 @@ export default function LibraryPage() {
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
   // Open this owner's database. Switching accounts closes the previous owner's first.
   useEffect(() => {
     const owner = currentOwner()
     if (owner) void open(owner)
   }, [account, guest, open])
+
+  // Pictures and PDFs that no page uses any more are cleared out when the library opens, never while a page can still be undone.
+  useEffect(() => {
+    if (db) void gcAssets(db).catch(() => {})
+  }, [db])
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -146,6 +154,21 @@ export default function LibraryPage() {
       .finally(() => setBusy(false))
   }
 
+  const restore = async (file: File) => {
+    setFailure(null)
+    setNotice(null)
+    setBusy(true)
+    try {
+      const doc = await importChdoc(db!, file)
+      await refresh()
+      setNotice(`Added "${doc.title}" from the backup. Nothing that was already here changed.`)
+    } catch (err) {
+      setFailure(err instanceof ChdocError ? err.message : 'That file could not be added. Nothing was changed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const create = () =>
     run(async () => {
       const doc = await createDoc(db!, {})
@@ -159,10 +182,28 @@ export default function LibraryPage() {
         title="Library"
         subtitle="Notebooks stay on this device. Nothing here is synced to your account yet."
         actions={
+          <>
+            <label className="motion-press inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-fill px-4 text-sm font-medium text-ink hover:bg-fill-strong pointer-coarse:h-10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent-fill">
+              <FileUp className="size-4" aria-hidden="true" />
+              Import backup
+              <input
+                type="file"
+                accept=".chdoc,application/zip"
+                className="sr-only"
+                aria-label="Import backup"
+                disabled={status !== 'ready' || busy}
+                onChange={(e) => {
+                  const f = e.target.files?.[0]
+                  e.target.value = ''
+                  if (f) void restore(f)
+                }}
+              />
+            </label>
           <Button variant="primary" lively disabled={status !== 'ready' || busy} onClick={create}>
             <Plus className="size-4" aria-hidden="true" />
             New notebook
           </Button>
+          </>
         }
       />
 
@@ -198,6 +239,11 @@ export default function LibraryPage() {
               <Input aria-label="Search notebooks" placeholder="Search notebooks" className="pl-9" value={query} onChange={(e) => setQuery(e.target.value)} />
             </div>
           </div>
+          {notice ? (
+            <p role="status" className="mb-4 text-sm text-muted">
+              {notice}
+            </p>
+          ) : null}
           {failure ? (
             <p role="alert" className="mb-4 text-sm text-bad">
               {failure}
