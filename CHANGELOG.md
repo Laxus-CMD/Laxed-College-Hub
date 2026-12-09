@@ -4,6 +4,22 @@ Patch notes for College Hub. Newest first.
 
 ## Unreleased
 
+## 1.10.1 · 2026-12-09 · Save ordering and admin safety
+
+Patch release: compatible fixes (PR #28). Written from the PR description and merge history; not re-verified in a multi-tab browser session.
+
+### Fixed
+
+- **A delayed or duplicate save from one browser tab can no longer overwrite newer edits (PR #28).** Each tab numbers its saves and the server skips an older or repeated one. A final edit that reverses a save whose outcome was unknown is kept and sent, including after the tab closes and recovery.
+- Concurrent admin changes can no longer remove the last admin (PR #28).
+- Saves now time out per transaction (PR #28).
+
+### For operators
+
+- **PR #28 needs one migration, `011_sync_client_sequences.sql`** (one new table, `sync_client_sequences`; additive). The sync API needs it applied before it handles sequenced saves. The production build on Vercel runs migrations automatically before it deploys, and a failing migration keeps the previous deployment live. Any other host must run `npm run db:migrate` before starting the new API. An older app that sends no sequence header keeps working.
+- CI gains a PostgreSQL 17 job (`postgres`) and needs a PostgreSQL 17 service.
+- The notifications branch must renumber its migrations to 012 to 014.
+
 ## 1.10.0 · 2026-12-09 · Tasks workspace and recovery states
 
 Minor release: compatible features. The Tasks workspace and motion-polish entries were written from the merge history and `docs/task-workspace.md` and were not re-verified in a running app.
