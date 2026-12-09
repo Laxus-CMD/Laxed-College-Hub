@@ -4,7 +4,9 @@ Patch notes for College Hub. Newest first.
 
 ## Unreleased
 
-Release target proposed by the version log maintainer: **1.10.0** (minor, compatible features). Not yet approved or released. Written from the merge history and `docs/task-workspace.md`; the entries for PR #17 and the motion polish were not checked in a running app.
+## 1.10.0 · 2026-12-09 · Tasks workspace and recovery states
+
+Minor release: compatible features. The Tasks workspace and motion-polish entries were written from the merge history and `docs/task-workspace.md` and were not re-verified in a running app.
 
 ### New
 
