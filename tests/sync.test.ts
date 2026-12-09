@@ -682,6 +682,57 @@ describe('when saving fails', () => {
     expect(useTaskStore.getState().tasks[0]!.done).toBe(false)
   })
 
+  it('applies the reversal even when the original request commits between recovery\'s read and its save', async () => {
+    const a = await signUp()
+    const first = await openApp(a)
+    addTask('race')
+    await first.flush()
+    const id = useTaskStore.getState().tasks[0]!.id
+
+    // The checked save is held before it reaches the server.
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    let held: Promise<Response> | null = null
+    let recoveryHook = false
+    network = (method, url, init) => {
+      if (!url.includes('/data/sync')) return undefined
+      if (!held) {
+        held = (async () => {
+          await gate
+          return realFetch(base + url, { method, headers: { ...(init!.headers as object), origin: ORIGIN, cookie }, body: init!.body })
+        })()
+        return held
+      }
+      // Recovery's own save: first let the original commit, so it lands between recovery's read and its save.
+      if (recoveryHook) {
+        recoveryHook = false
+        release()
+        return held.then(() => undefined)
+      }
+      return undefined
+    }
+    useTaskStore.getState().toggleTask(id)
+    const inFlight = first.save()
+    await vi.waitFor(() => expect(held).not.toBeNull())
+    useTaskStore.getState().toggleTask(id)
+    first.keepNow()
+    void first.save({ closing: true })
+    first.close()
+    expect(listPending(a.id)[0]!.settles).toBe(true)
+
+    recoveryHook = true
+    const second = newEngine()
+    useAuthStore.setState({ account: a, guest: false })
+    await second.open(a)
+    // The original did commit, and recovery's reversal was applied after it.
+    expect(recoveryHook).toBe(false)
+    expect((await stored()).tasks[0].done).toBe(false)
+    expect(useTaskStore.getState().tasks[0]!.done).toBe(false)
+    expect(listPending(a.id)).toEqual([])
+    await inFlight.catch(() => {})
+    expect((await stored()).tasks[0].done).toBe(false)
+  })
+
   it('sends the reversal of a save whose answer was lost, even though nothing differs from the confirmed state', async () => {
     const a = await signUp()
     const e = await openApp(a)
@@ -1138,9 +1189,11 @@ describe('after a reload or crash', () => {
     saves = []
     await openApp(a)
     expect(saves).toHaveLength(1)
-    // Sent as the tab that made it, and without what the server already had.
-    expect(saves[0]!.body).toMatchObject({ clientId: firstTab, upsert: { notes: [] } })
-    expect(saves[0]!.body.upsert.tasks.map((t: any) => t.title)).toEqual(['typed while saving'])
+    // Sent as the tab that made it. It repeats what the unconfirmed save touched (the note and its task), so a
+    // delayed copy of that save can never win, and adds what was typed meanwhile.
+    expect(saves[0]!.body).toMatchObject({ clientId: firstTab })
+    expect(saves[0]!.body.upsert.notes.map((n: any) => n.body)).toEqual(['second draft'])
+    expect(saves[0]!.body.upsert.tasks.map((t: any) => t.title).sort()).toEqual(['in the save', 'typed while saving'])
     const data = await stored()
     expect(data.notes.map((n: any) => [n.title, n.body])).toEqual([['Lecture', 'second draft']])
     expect(await serverTitles()).toEqual(['in the save', 'typed while saving'])

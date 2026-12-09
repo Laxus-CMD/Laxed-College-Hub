@@ -324,15 +324,17 @@ export class SyncEngine {
     for (const p of listPending(open.account.id)) {
       if (epoch !== this.epoch) break
       if (p.clientId !== this.clientId && live.has(p.clientId)) continue
+      // An entry that settles a save of unknown outcome is sent whole: the values it holds may match what
+      // was just read, but the delayed original can still be applied before this request, and only the
+      // reversal itself (applied in the same transaction that records its number) puts them right.
+      const settling = p.settles === true && p.sequence !== undefined
       const changes = withoutTaskFields(
-        notYetApplied(p.changes, open.base),
+        settling ? p.changes : notYetApplied(p.changes, open.base),
         TASK_FIELDS.filter((f) => !(p.features ?? []).includes(f)),
       )
       // From here on, only this exact entry may be deleted. Anything written under the same key
       // while a request is out, for example by the tab that made it, is newer and stays.
-      // Even when the server already holds everything in it, an entry that settles a save of unknown
-      // outcome must reach the server: that records its higher number, so the delayed original is skipped.
-      if (isEmpty(changes) && !(p.settles && p.sequence !== undefined)) {
+      if (isEmpty(changes)) {
         dropPendingIfSame(p)
         continue
       }
