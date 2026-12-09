@@ -1,6 +1,6 @@
 # Phase 2: isolated technical prototype. Scope, entry and exit criteria, device matrix
 
-Status: **DRAFT. Phase 2 is BLOCKED** until every entry criterion below is met and you approve. Phase 3 must not begin without physical-device validation and your explicit approval.
+Status: **Scope approved in principle by the owner (2026-12-09). Phase 2 is still BLOCKED** until every entry criterion below is met and you approve. Phase 3 must not begin without physical-device validation and your explicit approval.
 
 ## 1. Entry criteria (all required)
 
@@ -13,6 +13,15 @@ Status: **DRAFT. Phase 2 is BLOCKED** until every entry criterion below is met a
 | E5 | You confirm decisions: governance files on `main` (PR #26 merged), Excalidraw prototype only, VLM standing request | ASA 11 | Partly: you answered yes; PR #26 not merged, Codex checkpoint pending |
 | E6 | 1.10.0 shipped first (recommended, not blocking Phase 2 by itself) | proposal 14 | Not met |
 | E7 | Prototype hosting plan: devices to be used, who tests, how builds reach devices without touching production | this doc | Not met |
+
+## 1a. Owner-approved prototype scope (2026-12-09, in principle)
+
+The prototype validates **technical feasibility, not production-ready functionality.** Nonessential polish and advanced features are deferred until the drawing engines show acceptable performance. Implementation does not begin until the entry gates are formally satisfied.
+
+- **Digital Notebook:** paginated drawing canvas; pressure-sensitive pen; highlighter and eraser; page creation and navigation; paper templates; undo and redo; local persistence; recovery after refresh and browser closure.
+- **Infinite Whiteboard:** infinite canvas with pan and zoom; freehand drawing; basic shapes, arrows and text; object selection and manipulation; undo and redo; local persistence.
+- **Storage rules for Phase 2:** local-only persistence; synthetic test assets; locally stored PDFs only where an acceptance criterion needs them (S6); **no production storage dependency, no connection to any production Neon database, no real student documents, no cloud object storage, no billing account.**
+- Selection, lasso transforms, text boxes and images in the Notebook, shape recognition, PDF annotation export and any remote sync remain **out of the Phase 2 bar** (they appear in the spike list only where needed to prove an engine can support them later).
 
 ## 2. Prototype scope (what is built)
 

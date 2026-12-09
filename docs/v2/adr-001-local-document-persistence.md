@@ -1,6 +1,6 @@
 # ADR 1: Signed-in document persistence on local devices
 
-Status: **PROPOSED. Not approved. Not reviewed by ARA.** Approval by the owner is required before any code stores signed-in V2 documents on a device (ASA condition 2). Depends on `sync-spec.md` section 8 (revision 8).
+Status: **APPROVED IN PRINCIPLE by the owner (2026-12-09), pending final independent review.** Not yet accepted: ARA verdict against the final revision and Codex review are outstanding. Design acceptance is not implementation, and neither is verified evidence. No code may store signed-in V2 documents on a device until this ADR is finally approved (ASA condition 2). Depends on `sync-spec.md` section 8 (revision 8).
 Supersedes, **for V2 documents only**: `docs/decisions.md` 2026-11-22 ("account data is never written to the browser") and 2026-11-23 (only unconfirmed differences are kept). V1 academic data is unchanged.
 
 ## Context
@@ -23,6 +23,30 @@ Supersedes, **for V2 documents only**: `docs/decisions.md` 2026-11-22 ("account 
 9. **Single writer.** Web Lock per document; a second tab is read-only. Fallback lease via `localStorage` heartbeat; with neither, a single-tab warning.
 10. **Storage requests.** After a meaningful action the app asks `navigator.storage.persist()`, monitors `navigator.storage.estimate()`, warns before quota, and on a failed write keeps the page dirty and visible with **Export** as the primary action.
 11. **No encryption claim.** Encryption at rest is not part of this decision (see Alternatives).
+
+## Hidden versus physically removed (parked documents)
+
+Three different states must never be conflated in the product or in documentation:
+
+| State | What it is | What protects the data | What it does **not** protect against |
+| --- | --- | --- | --- |
+| **Hidden by the app** | Parked unsynced pages stay in the owner's IndexedDB; the app does not list or open them unless that owner is signed in. | Nothing but application logic. | Devtools, `indexedDB.databases()`, same-origin scripts, extensions, anyone using the browser profile. Hiding is not access control. |
+| **Removed through the app** | `deleteDatabase` of that owner's database (synced data on wipe; unsynced data only by the student's explicit choice). | The browser drops the database. | Offline or not-running devices (it cannot happen until the app runs), a blocked deletion (`onblocked`, retried and reported), disk remanence or profile/OS backups and sync outside the app's control. We make **no** forensic-erasure claim. |
+| **Exported** | A file the student saved. | Nothing from us. | Anything. |
+
+Consequences:
+
+- A synced-data wipe is a real removal. Parked unsynced data is **hidden, not protected**, until the student explicitly deletes it or signs in and syncs it.
+- **No automatic deletion of unsynced work**, including by age. Auto-deleting a student's only copy would be silent destruction, and the app often cannot warn a student who never returns. The age bound therefore only produces an expiry **warning** shown to the owning account (when they next sign in) and a prominent notice in the sign-in page's parked-data panel; it does not delete.
+- This is an explicit trade-off the owner accepts: indefinite residual exposure of unsynced documents on a device the student never returns to, in exchange for never destroying work silently. The alternative (age-based physical deletion after a warning the student may never see) is available as a later owner decision and is **not** adopted.
+
+## Residual privacy risk on shared devices (accepted, to be disclosed)
+
+1. After a session expires (server-side, idle, revoked, account disabled), nothing runs on the device. Synced data on an **untrusted** device stays on disk until the app next runs and `/api/auth/me` confirms there is no session. Parked unsynced documents remain after that, hidden but readable by the next user of the browser profile or via devtools.
+2. On a **trusted** device (opt-in), synced data deliberately stays across sign-out until "Remove from this device". A device wrongly marked trusted (a shared computer, a lost device) exposes the student's whole local library. The app cannot verify trust; the opt-in screen says so in plain words and offers removal.
+3. The sign-in page's parked-data panel names the account by email (as V1 does) and no document titles. The email is itself visible to the next user.
+4. Per-owner IndexedDB databases and the absence of encryption mean none of the above is mitigated technically; the mitigations are procedural (opt-in, honest copy, explicit removal, export) and must not be described as security.
+5. A server "sign out everywhere", an admin disabling an account, or account deletion cannot reach local data on offline or inactive devices.
 
 ## Honest limitations (must appear in user-facing and operator documentation)
 
@@ -56,5 +80,5 @@ Supersedes, **for V2 documents only**: `docs/decisions.md` 2026-11-22 ("account 
 | Reviewer | Status |
 | --- | --- |
 | ASA condition 2 | Open until approved |
-| ARA review of this ADR | **Not run** |
-| Owner | **Pending** |
+| ARA review of this ADR | See `traceability.md` and the reviewed commit SHA recorded there |
+| Owner | **Approved in principle (2026-12-09); final approval pending independent review** |

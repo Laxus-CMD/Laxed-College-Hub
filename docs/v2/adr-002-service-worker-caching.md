@@ -1,6 +1,6 @@
 # ADR 2: Service worker and caching architecture for V2
 
-Status: **PROPOSED. Not approved. Not reviewed by ARA.** Required before any caching service worker or app-shell cache is added (ASA condition 3). Until approved, the 2026-12-06 decision stands.
+Status: **APPROVED IN PRINCIPLE by the owner (2026-12-09), pending final independent review.** Shell-only caching is the approved direction. Until this ADR is finally approved and shipped, the 2026-12-06 no-cache decision stands and the UI must not claim more than "an already-loaded tab" (ASA condition 3). Design acceptance is not implementation, and neither is verified evidence.
 Would supersede, if approved and only in the scope below: `docs/decisions.md` 2026-12-06 ("hand-written service worker with **no fetch handler and no cache**").
 
 ## Context (verified on `origin/feat/notifications`, not on `main`)
@@ -22,6 +22,21 @@ Would supersede, if approved and only in the scope below: `docs/decisions.md` 20
 8. **Compatibility with notifications.** One worker, one scope; the push handlers are unchanged. The fetch handler is additive and cannot affect push. A single registration (`src/pwa/register.ts`), a single version. Notifications' rule that previews and the Pages demo never dispatch is unchanged. **The Pages demo and previews do not register the caching worker** (different origin path, no API).
 9. **UI honesty.** Until this ADR is approved and shipped, offline means "already-loaded tab" and the UI must not claim more. After shipping, "available offline" is shown only when the shell and the editor chunk are verifiably cached on that device.
 10. **Not in scope:** caching PDFs or documents in Cache Storage; background sync; periodic sync. Revisit separately.
+
+## Verification: can the shell and local documents support offline notebooks under the trusted-device policy?
+
+Required chain for "open a notebook with no connection, from a cold start":
+
+| # | Link | Status |
+| --- | --- | --- |
+| 1 | The shell and the editor chunk are cached on that device (ADR 2, decision 1 and 3; editor chunk precached lazily on first use) | **Design only. Not built.** Unverified on devices (iOS cache eviction). |
+| 2 | The notebook's synced data is in the owner's IndexedDB (ADR 1) | Possible **only on a trusted device**: on an untrusted device synced data exists only while the session is live. **Therefore offline cold-start notebook access is a trusted-device capability, and the UI must say so.** |
+| 3 | The app can start without the network and know who the last owner was | **Partly verified.** `useAuthStore` persists `account` in `localStorage` (`college-hub.auth`), so the last account is known offline. **Gap (verified in `src/sync/SyncGate.tsx`):** for accounts, V1's load requires the network; offline with nothing on the device, `AccountLoading` shows the "You're offline" recovery card and renders no pages. A **V2 offline-open path independent of the V1 account load** is required: on a trusted device with local V2 data, the Library and editor open while the V1 academic pages show their offline state. This is new design work (Phase 3/5), not something V1 already does. |
+| 4 | No server call is needed to open a local document | Required by design: opening and editing are local; only sync needs the session. The offline owner binding must not call `/api/auth/me` to start. |
+| 5 | The session cannot be verified offline | **Accepted and disclosed (ADR 1):** offline, the app trusts the locally remembered owner on a trusted device; on an untrusted device it does **not** open synced working copies it cannot validate when it has no live tab. The local data is readable by anyone with the device either way. |
+| 6 | Shell update does not strand the user | Controlled activation (no skip-waiting) plus the minimum-client check; **must be tested** by deploying a broken worker to a preview. [P] |
+
+Conclusion: the architecture **can** support offline notebook access on trusted devices, **provided** links 1, 3 and 4 are built and verified on physical devices. Nothing in the current codebase (main or notifications) provides it today, and link 3 is a concrete gap, recorded in `traceability.md`. Untrusted devices get no offline cold start by design. [D]
 
 ## Alternatives considered
 
@@ -45,5 +60,5 @@ Would supersede, if approved and only in the scope below: `docs/decisions.md` 20
 | Reviewer | Status |
 | --- | --- |
 | ASA condition 3 | Open until approved |
-| ARA review of this ADR | **Not run** |
-| Owner | **Pending** |
+| ARA review of this ADR | See `traceability.md` and the reviewed commit SHA recorded there |
+| Owner | **Approved in principle (2026-12-09); final approval pending independent review** |

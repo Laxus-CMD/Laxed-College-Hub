@@ -49,13 +49,31 @@ Sources: Cloudflare R2 documentation pages read on 2026-12-09 (dateModified 2026
 - **Application quotas (pilot defaults, proposals):** 25 MB per file, 100 MB total per user, 100 assets per document, 3 pending uploads per user, a per-user daily budget (200 MB) and a global daily upload budget (2 GB), both pilot placeholders, upload-url requests rate-limited per user in the existing database limiter, and a global kill switch (environment flag) that disables new uploads (all values must match `sync-spec.md` section 6). Every quota is checked against Neon, never against the client.
 - **Usage monitoring:** a scheduled job or an operator procedure reads the R2 analytics API (31-day window) and compares against 10 GB, 1 million Class A and 10 million Class B; alert thresholds at 50 and 80 per cent through an existing operator channel. This depends on an API token whose creation needs your authorization.
 
+## 4a. Application quotas are not a guarantee of zero spending
+
+Quotas and budgets reduce risk; **they do not guarantee zero infrastructure spend**, because Cloudflare offers no spending cap that I could find and some billable activity never passes through our quota counters:
+
+- **Abandoned uploads:** a client can PUT to a presigned URL and never call `complete`. The PUT is a billed Class A operation and the bytes occupy storage (billed on the average of daily peaks) until the sweep or the 1-day lifecycle rule removes them. Declared-size reservations do not bound real bytes while Content-Length is unenforced.
+- **Orphaned objects:** crashes between steps, a failed delete, or a deleted document whose prefix delete failed leave objects with no row; they cost storage until a reaper (bounded listings are Class A) removes them.
+- **Concurrent reservations:** the reservation check happens at POST under the lane lock, but the uploads themselves are outside it; many accounts, or many parallel POSTs, can create many live presigned URLs whose uploads land later. Per-user and global budgets are soft, approximate counters.
+- **Unauthorized and unauthenticated requests:** leaked presigned URLs, or direct requests to the S3 endpoint, are served or rejected by Cloudflare without touching our counters. Whether a rejected (403) request is billed is **not stated on the pages I read**; successful GETs and HEADs are Class B.
+- **Our own operations:** verification (HEAD, GET), copies, the reaper's listings and the usage-monitoring queries are billable operations we generate.
+- **Account sign-up abuse:** open registration multiplies per-user quotas.
+- **Price changes and failed payment:** 2027 pricing; a failed payment can lead to errors and eventual deletion.
+
+So the honest statement is: "the pilot is designed to stay inside the free tier and the application bounds its own use, but spend is monitored, not capped." The 50 and 80 per cent usage alerts and the global kill switch are required operator controls; they need an API token and your authorization to set up.
+
 ## 5. Alternatives (not recommended now)
 
 - **Keep PDFs local only for the first release.** Zero infrastructure, zero cost, no cross-device PDFs. Honest fallback if R2 conditions fail. [U]
 - **Neon bytea for PDFs.** Rejected: no verified size limits, pool starvation risk (ASA condition 4).
 - **Vercel Blob / S3.** Not researched in this session.
 
-## 6. Decisions needed
+## 6. Decisions needed (updated 2026-12-09)
+
+**Owner decision: R2 stays the preferred production candidate. Billing account activation and any provisioning are NOT authorized. Phase 2 uses local-only persistence, synthetic assets and locally stored PDFs; production storage and production Neon are not touched.** Remote sync, direct-upload enforcement and production assets are Phase 5 gates.
+
+Original list:
 
 1. Approve a Cloudflare account and billing relationship for the pilot, or choose the local-only PDF fallback.
 2. Confirm payment-method and spend-control behaviour in the Cloudflare dashboard (items 1 and 2 above) before activation.
