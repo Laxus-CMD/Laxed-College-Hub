@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDocsDb, type Db } from './db'
@@ -19,10 +19,12 @@ let docId: string
 
 beforeEach(async () => {
   vi.restoreAllMocks()
+  localStorage.clear() // the chosen pen is remembered between visits
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
   useUiStore.getState().hideToast()
   db = await openDocsDb({ kind: 'account', id: `ed${n++}` })
   docId = (await createDoc(db, { title: 'Bio' })).id
+  vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 820, height: 1060, right: 820, bottom: 1060, x: 0, y: 0, toJSON() {} })
 })
 
 async function mount() {
@@ -114,5 +116,35 @@ describe('Editor shell', () => {
     expect(await screen.findByText('Page 1 of 2')).toBeInTheDocument()
     await user.keyboard('{PageDown}')
     expect(await screen.findByText('Page 2 of 2')).toBeInTheDocument()
+  })
+
+  it('saves a stroke, enables Undo, and the ink is back after reopening', async () => {
+    const user = userEvent.setup()
+    const first = await mount()
+    const surface = screen.getByRole('img', { name: /Draw here/ })
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled()
+    fireEvent.pointerDown(surface, { pointerId: 1, pointerType: 'mouse', clientX: 20, clientY: 20, button: 0 })
+    fireEvent.pointerMove(surface, { pointerId: 1, pointerType: 'mouse', clientX: 120, clientY: 90 })
+    fireEvent.pointerUp(surface, { pointerId: 1, pointerType: 'mouse', clientX: 220, clientY: 160 })
+    await waitFor(async () => expect((await pages.loadDocument(db, docId))!.pages[0]!.strokes).toHaveLength(1))
+    await waitFor(() => expect(screen.getByText('Saved on this device')).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled()
+    first.unmount()
+    await mount()
+    expect(screen.getByRole('img', { name: /with 1 strokes/ })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Eraser' }))
+    expect(screen.queryByRole('group', { name: 'Colour' })).not.toBeInTheDocument()
+  })
+
+  it('saves one write for a burst of strokes, with the newest page', async () => {
+    await mount()
+    const surface = screen.getByRole('img', { name: /Draw here/ })
+    for (let i = 0; i < 5; i++) {
+      fireEvent.pointerDown(surface, { pointerId: 1, pointerType: 'mouse', clientX: 20, clientY: 20 + i * 30, button: 0 })
+      fireEvent.pointerMove(surface, { pointerId: 1, pointerType: 'mouse', clientX: 120, clientY: 20 + i * 30 })
+      fireEvent.pointerUp(surface, { pointerId: 1, pointerType: 'mouse', clientX: 220, clientY: 20 + i * 30 })
+    }
+    await waitFor(async () => expect((await pages.loadDocument(db, docId))!.pages[0]!.strokes).toHaveLength(5))
+    expect(vi.mocked(pages.savePage).mock.calls.length).toBeLessThan(5)
   })
 })

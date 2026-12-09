@@ -4,15 +4,35 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { Input, Select } from '@/components/ui/Field'
 import { cn } from '@/lib/cn'
 import { navigate } from '@/lib/route'
-import { useResolvedMode } from '@/store/useThemeStore'
 import { useUiStore } from '@/store/useUiStore'
 import type { Db, DocMeta } from './db'
-import { TEMPLATES, type Page, type Template } from './ink'
+import { History, TEMPLATES, type Page, type Template } from './ink'
+import { InkSurface, type InkControls, type Pen } from './InkSurface'
+import { InkToolbar } from './InkToolbar'
+import { DEFAULT_PEN } from './penDefaults'
 import { PaperCanvas } from './PaperCanvas'
 import { addPage, duplicatePage, insertPage, movePage, removePage, savePage, setCurrentPage } from './pages'
 import { renameDoc } from './registry'
 
 type Status = 'saved' | 'saving' | 'failed'
+
+const PEN_KEY = 'college-hub.pen'
+function readPen(): Pen {
+  try {
+    const v = JSON.parse(localStorage.getItem(PEN_KEY) ?? 'null') as Partial<Pen> | null
+    const ok = v && ['pen', 'highlighter', 'eraser'].includes(v.tool as string) && typeof v.color === 'string' && typeof v.size === 'number'
+    return ok ? { ...DEFAULT_PEN, ...v } : DEFAULT_PEN
+  } catch {
+    return DEFAULT_PEN
+  }
+}
+function savePen(p: Pen): void {
+  try {
+    localStorage.setItem(PEN_KEY, JSON.stringify(p))
+  } catch {
+    /* the choice just is not remembered */
+  }
+}
 
 const TEMPLATE_LABEL: Record<Template, string> = {
   blank: 'Blank',
@@ -30,18 +50,30 @@ const TEMPLATE_LABEL: Record<Template, string> = {
  * database transaction completed, and "Not saved" with a retry when it did not, so it is never wrong in either direction.
  */
 export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta: DocMeta; initialPages: Page[] }) {
-  const dark = useResolvedMode() === 'dark'
   const showToast = useUiStore((s) => s.showToast)
   const [meta, setMeta] = useState(initialMeta)
   const [pages, setPages] = useState(initialPages)
   const [status, setStatus] = useState<Status>('saved')
   const [problem, setProblem] = useState<string | null>(null)
   const [title, setTitle] = useState(initialMeta.title)
+  const [pen, setPenState] = useState<Pen>(readPen)
+  // One undo history per page, kept for as long as the notebook is open. `tick` re-renders when one changes.
+  const [histories] = useState(() => new Map<string, History>())
+  const [, tick] = useState(0)
+  const controls = useRef<InkControls>(null)
+  const latest = useRef(new Map<string, Page>())
+  const queued = useRef(new Set<string>())
   const chain = useRef<Promise<unknown>>(Promise.resolve())
   const retry = useRef<(() => Promise<void>) | null>(null)
 
   const index = Math.max(0, Math.min(meta.current, pages.length - 1))
   const page = pages[index]!
+  const history = histories.get(page.id) ?? histories.set(page.id, new History()).get(page.id)!
+
+  const setPen = (next: Pen) => {
+    setPenState(next)
+    savePen(next)
+  }
 
   /** Runs one change after the previous one finished. `job` does the database write; `apply` updates the screen on success. */
   const commit = useCallback(
@@ -65,6 +97,19 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
     },
     [],
   )
+
+  /** After a stroke, erase, undo or redo: show it now, and save the newest version of that page once. */
+  const onInk = (next: Page) => {
+    setPages((p) => p.map((x) => (x.id === next.id ? next : x)))
+    latest.current.set(next.id, next)
+    tick((n) => n + 1)
+    if (queued.current.has(next.id)) return // a save for this page is already waiting; it will read the newest copy
+    queued.current.add(next.id)
+    void commit(async () => {
+      queued.current.delete(next.id)
+      await savePage(db, meta.id, latest.current.get(next.id)!)
+    })
+  }
 
   const goTo = (i: number) => {
     if (i < 0 || i >= pages.length || i === index) return
@@ -137,8 +182,14 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
   // Page Up and Page Down turn pages, except while typing in a field.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement | null)?.matches('input, textarea, select, [contenteditable]')) return
-      if (e.key === 'PageDown') goTo(index + 1)
+      if ((e.target as HTMLElement | null)?.matches('input, textarea, select, [contenteditable]')) return
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        if (e.shiftKey) controls.current?.redo()
+        else controls.current?.undo()
+      }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') controls.current?.redo()
+      else if (e.altKey || e.metaKey || e.ctrlKey) return
+      else if (e.key === 'PageDown') goTo(index + 1)
       else if (e.key === 'PageUp') goTo(index - 1)
       else return
       e.preventDefault()
@@ -203,13 +254,14 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
                 i === index ? 'border-accent-fill bg-fill' : 'border-line hover:bg-fill',
               )}
             >
-              <PaperCanvas template={p.template} dark={dark} width={96} className="block w-24 rounded-[4px]" />
+              <PaperCanvas template={p.template} dark={false} width={96} className="block w-24 rounded-[4px]" />
               <span className="mt-1 block text-center text-[11px] text-muted tabular-nums">{i + 1}</span>
             </button>
           ))}
         </nav>
 
         <main className="flex min-w-0 flex-1 flex-col items-center gap-4 overflow-auto p-3 sm:p-6">
+          <InkToolbar pen={pen} onPen={setPen} canUndo={history.canUndo} canRedo={history.canRedo} onUndo={() => controls.current?.undo()} onRedo={() => controls.current?.redo()} />
           <div className="flex w-full max-w-[820px] flex-wrap items-center gap-2" role="toolbar" aria-label="Page actions">
             <Button size="sm" variant="primary" onClick={() => void add()}>
               <Plus className="size-4" aria-hidden="true" />
@@ -242,7 +294,7 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
             </IconButton>
           </div>
           <div className="w-full max-w-[820px] overflow-hidden rounded-lg shadow-card ring-1 ring-line">
-            <PaperCanvas template={page.template} dark={dark} className="block h-auto w-full" />
+            <InkSurface key={page.id} page={page} history={history} pen={pen} onCommit={onInk} controls={controls} />
           </div>
         </main>
       </div>
