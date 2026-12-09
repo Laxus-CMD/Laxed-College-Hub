@@ -12,6 +12,9 @@ import { InkToolbar } from './InkToolbar'
 import { DEFAULT_PEN } from './penDefaults'
 import { PaperCanvas } from './PaperCanvas'
 import { addPage, duplicatePage, insertPage, insertPages, uid, movePage, removePage, savePage, setCurrentPage } from './pages'
+import { describeError } from './errors'
+import { useStorageHealth } from './useStorageHealth'
+import { useWriterLock } from './useWriterLock'
 import { ImageRefused, prepareImage, putAsset } from './assets'
 import type { ChdocError as ChdocErrorType } from './chdoc'
 import { downloadBlob, fileNameFor } from './download'
@@ -56,8 +59,12 @@ const TEMPLATE_LABEL: Record<Template, string> = {
  * Every change goes through `commit`, which runs one at a time. The status says "Saved on this device" only after the
  * database transaction completed, and "Not saved" with a retry when it did not, so it is never wrong in either direction.
  */
-export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta: DocMeta; initialPages: Page[] }) {
+export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner: string; initialMeta: DocMeta; initialPages: Page[] }) {
   const showToast = useUiStore((s) => s.showToast)
+  const writer = useWriterLock(owner, initialMeta.id)
+  const storage = useStorageHealth()
+  // Until this tab knows it is the only writer, it only reads. A second tab never writes over the first.
+  const readOnly = writer === 'reader' || writer === 'checking'
   const [meta, setMeta] = useState(initialMeta)
   const [pages, setPages] = useState(initialPages)
   const [status, setStatus] = useState<Status>('saved')
@@ -78,6 +85,8 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
 
   const index = Math.max(0, Math.min(meta.current, pages.length - 1))
   const page = pages[index]!
+  // A page from a newer version, shown but never edited, so nothing here can damage it.
+  const frozen = readOnly || !!page.locked
   // Landscape pages are wider, so they get more room on a large screen.
   const maxWidth = pageSize(page).w > 900 ? 'max-w-[1060px]' : 'max-w-[820px]'
   const history = histories.get(page.id) ?? histories.set(page.id, new History()).get(page.id)!
@@ -100,7 +109,7 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
         } catch (err) {
           // Retrying runs the same job again through `commit`, so the status is set once, by the retry.
           retry.current = job
-          setProblem(err instanceof Error ? err.message : 'The change could not be saved.')
+          setProblem(describeError(err))
           setStatus('failed')
         }
       }
@@ -184,7 +193,7 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
   const goTo = (i: number) => {
     if (i < 0 || i >= pages.length || i === index) return
     setMeta((m) => ({ ...m, current: i }))
-    void commit(() => setCurrentPage(db, meta.id, i))
+    if (!readOnly) void commit(() => setCurrentPage(db, meta.id, i))
   }
 
   const add = () =>
@@ -331,6 +340,27 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
         ) : null}
       </header>
 
+      {writer === 'reader' ? (
+        <p role="status" className="border-b border-line bg-fill px-5 py-2 text-[13px]">
+          This notebook is open in another tab, so it is read-only here. Close the other tab and this one becomes editable.
+        </p>
+      ) : null}
+      {writer === 'unsupported' ? (
+        <p role="status" className="border-b border-line bg-fill px-5 py-2 text-[13px]">
+          This browser cannot tell whether this notebook is open in another tab. Keep it open in one tab at a time.
+        </p>
+      ) : null}
+      {page.locked ? (
+        <p role="alert" className="border-b border-line bg-fill px-5 py-2 text-[13px]">
+          This page was made by a newer version of College Hub. It is kept exactly as it is and cannot be edited here. Update the app to open it.
+        </p>
+      ) : null}
+      {storage.low ? (
+        <p role="alert" className="border-b border-line bg-fill px-5 py-2 text-[13px] text-bad">
+          This device is almost out of space for notebooks. Download a backup and free some space so your writing keeps saving.
+        </p>
+      ) : null}
+
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <nav aria-label="Pages" className="flex shrink-0 gap-2 overflow-auto border-b border-line p-2 lg:w-40 lg:flex-col lg:border-r lg:border-b-0">
           {pages.map((p, i) => (
@@ -352,13 +382,15 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
         </nav>
 
         <main className="flex min-w-0 flex-1 flex-col items-center gap-4 overflow-auto p-3 sm:p-6">
+          <div inert={frozen || undefined}>
           <InkToolbar pen={pen} onPen={setPen} canUndo={history.canUndo} canRedo={history.canRedo} onUndo={() => controls.current?.undo()} onRedo={() => controls.current?.redo()} selected={selected} onDeleteSelection={() => controls.current?.deleteSelection()} onAddText={addText} onAddPicture={(f) => void addPicture(f)} />
-          <div className={cn('flex w-full flex-wrap items-center gap-2', maxWidth)} role="toolbar" aria-label="Page actions">
+          </div>
+          <div inert={readOnly || undefined} className={cn('flex w-full flex-wrap items-center gap-2', maxWidth)} role="toolbar" aria-label="Page actions">
             <Button size="sm" variant="primary" onClick={() => void add()}>
               <Plus className="size-4" aria-hidden="true" />
               Add page
             </Button>
-            <Button size="sm" onClick={() => void duplicate()}>
+            <Button size="sm" disabled={!!page.locked} onClick={() => void duplicate()}>
               <Copy className="size-4" aria-hidden="true" />
               Duplicate
             </Button>
@@ -388,7 +420,7 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
               aria-label="Paper"
               className="h-8 w-36 text-[13px]"
               value={page.template}
-              disabled={!!page.background}
+              disabled={!!page.background || !!page.locked}
               onChange={(e) => void setTemplate(e.target.value as Template)}
             >
               {TEMPLATES.map((t) => (
@@ -397,7 +429,7 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
                 </option>
               ))}
             </Select>
-            <Select aria-label="Line spacing" className="h-8 w-32 text-[13px]" value={page.spacing ?? 'normal'} disabled={!!page.background} onChange={(e) => void setPaper({ spacing: e.target.value as Spacing })}>
+            <Select aria-label="Line spacing" className="h-8 w-32 text-[13px]" value={page.spacing ?? 'normal'} disabled={!!page.background || !!page.locked} onChange={(e) => void setPaper({ spacing: e.target.value as Spacing })}>
               {SPACINGS.map((sp) => (
                 <option key={sp} value={sp}>
                   {SPACING_LABEL[sp]}
@@ -406,17 +438,17 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
             </Select>
             <Button
               size="sm"
-              disabled={page.strokes.length > 0 || !!page.background}
+              disabled={page.strokes.length > 0 || !!page.background || !!page.locked}
               title={page.background ? 'A PDF page keeps its own shape' : page.strokes.length ? 'Turn the page before writing on it: ink cannot be rotated with the paper' : undefined}
               onClick={() => void setPaper({ landscape: !page.landscape })}
             >
               {page.landscape ? 'Portrait' : 'Landscape'}
             </Button>
-            <IconButton label="Delete page" className="ml-auto" disabled={pages.length === 1} onClick={remove}>
+            <IconButton label="Delete page" className="ml-auto" disabled={pages.length === 1 || !!page.locked} title={page.locked ? 'This page is kept untouched' : undefined} onClick={remove}>
               <Trash2 className="size-4" aria-hidden="true" />
             </IconButton>
           </div>
-          <div className={cn('w-full overflow-hidden rounded-lg shadow-card ring-1 ring-line', maxWidth)}>
+          <div inert={frozen || undefined} className={cn('w-full overflow-hidden rounded-lg shadow-card ring-1 ring-line', maxWidth)}>
             <InkSurface key={page.id} db={db} page={page} history={history} pen={pen} onCommit={onInk} controls={controls} onSelect={setSelected} />
           </div>
         </main>

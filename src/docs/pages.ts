@@ -34,7 +34,15 @@ export async function loadDocument(db: Db, id: string): Promise<Loaded | null> {
   const rows = await tx.objectStore('pages').index('by-doc').getAll(id)
   await tx.done
   const byId = new Map(rows.map((r) => [r.pageId, r.data]))
-  const pages = meta.pageOrder.map((pid) => (byId.has(pid) ? decodePage(byId.get(pid)!) : newPage(pid)))
+  const pages = meta.pageOrder.map((pid): Page => {
+    if (!byId.has(pid)) return newPage(pid)
+    try {
+      return decodePage(byId.get(pid)!)
+    } catch {
+      // One unreadable page must not make the whole notebook unreadable, and must never be overwritten.
+      return { ...newPage(pid), locked: true }
+    }
+  })
   return { meta, pages }
 }
 
@@ -59,6 +67,8 @@ async function atomic<T>(db: Db, work: (tx: ReturnType<typeof begin>) => Promise
 const begin = (db: Db) => db.transaction(['docs', 'pages', 'outbox'], 'readwrite')
 
 async function writePage(tx: ReturnType<typeof begin>, docId: string, page: Page, now: number): Promise<void> {
+  // Never write a page this version could not read: that would replace it with an empty one.
+  if (page.locked) throw new Error('This page was made by a newer version of College Hub and is kept untouched.')
   await tx.objectStore('pages').put({ docId, pageId: page.id, data: encodePage(page), updatedAt: now })
   await tx.objectStore('outbox').put({ opId: opId(), docId, pageId: page.id, rev: page.rev, createdAt: now })
 }
@@ -71,6 +81,7 @@ async function getMeta(tx: ReturnType<typeof begin>, docId: string): Promise<Doc
 
 /** Saves one page (strokes or template changed). Resolves only after the transaction completed. */
 export function savePage(db: Db, docId: string, page: Page, now = Date.now()): Promise<void> {
+  if (page.locked) return Promise.reject(new Error('This page was made by a newer version of College Hub and is kept untouched.'))
   return atomic(db, async (tx) => {
     const meta = await getMeta(tx, docId)
     if (!meta.pageOrder.includes(page.id)) throw new Error('That page is no longer in this notebook.')
@@ -134,6 +145,8 @@ export function addPage(db: Db, docId: string, index: number, paper: Template | 
 
 /** A copy with fresh stroke ids, placed right after the original. */
 export function duplicatePage(db: Db, docId: string, source: Page, index: number, now = Date.now()): Promise<{ meta: DocMeta; page: Page }> {
+  // A copy of an unreadable page would be an empty page that looks like a real one.
+  if (source.locked) return Promise.reject(new Error('This page was made by a newer version of College Hub and is kept untouched.'))
   const page: Page = {
     id: uid(),
     template: source.template,

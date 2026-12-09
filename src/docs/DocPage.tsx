@@ -18,9 +18,13 @@ export default function DocPage({ id }: { id: string }) {
   const open = useDocsStore((s) => s.open)
   const account = useAuthStore((s) => s.account)
   const guest = useAuthStore((s) => s.guest)
-  const [loaded, setLoaded] = useState<{ id: string; doc: Loaded | null } | null>(null)
+  const owner = useDocsStore((s) => s.owner)
+  const [loaded, setLoaded] = useState<{ id: string; owner: string | null; doc: Loaded | null; failed?: boolean } | null>(null)
   // Undefined while the document for this id is still being read, so a new id never shows the previous one.
-  const doc = loaded?.id === id ? loaded.doc : undefined
+  const mine = loaded?.id === id ? loaded : null
+  const doc = mine ? mine.doc : undefined
+  // The account changed (in this tab or another) after this notebook opened: it belongs to the other account.
+  const switched = !!mine && mine.owner !== owner
 
   useEffect(() => {
     const owner = currentOwner()
@@ -33,10 +37,10 @@ export default function DocPage({ id }: { id: string }) {
     loadDocument(db, id).then(
       (d) => {
         if (!live) return
-        setLoaded({ id, doc: d ?? null })
+        setLoaded({ id, owner: useDocsStore.getState().owner, doc: d })
         if (d) void markOpened(db, id)
       },
-      () => live && setLoaded({ id, doc: null }),
+      () => live && setLoaded({ id, owner: useDocsStore.getState().owner, doc: null, failed: true }),
     )
     return () => {
       live = false
@@ -44,7 +48,7 @@ export default function DocPage({ id }: { id: string }) {
   }, [db, id])
 
   // The editor owns the whole screen. Everything else (opening, failing, not found) sits in a plain page.
-  if (status !== 'failed' && doc) return <Editor key={doc.meta.id} db={db!} initialMeta={doc.meta} initialPages={doc.pages} />
+  if (status !== 'failed' && doc && !switched) return <Editor key={doc.meta.id} db={db!} owner={owner!} initialMeta={doc.meta} initialPages={doc.pages} />
 
   return (
     <div className="mx-auto flex min-h-svh max-w-[1180px] flex-col gap-4 px-4 py-4 sm:px-6">
@@ -60,6 +64,16 @@ export default function DocPage({ id }: { id: string }) {
         <p role="status" className="text-muted">
           Opening…
         </p>
+      ) : switched ? (
+        <div role="alert">
+          <h1 className="text-2xl font-semibold">The account changed</h1>
+          <p className="mt-1 text-muted">This notebook belongs to the account you were using. Everything you wrote was saved to it. Open your library to see the notebooks for this account.</p>
+        </div>
+      ) : mine?.failed ? (
+        <div role="alert">
+          <h1 className="text-2xl font-semibold">This notebook could not be read</h1>
+          <p className="mt-1 text-muted">Nothing was deleted. Reload the page to try again; if it keeps happening, your browser may be low on space or blocking storage.</p>
+        </div>
       ) : (
         <div role="alert">
           <h1 className="text-2xl font-semibold">This notebook is not on this device</h1>

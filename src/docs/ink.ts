@@ -38,6 +38,11 @@ export interface Page {
   objects?: PageObject[]
   /** Counts accepted local changes. */
   rev: number
+  /**
+   * Set only on a page this version could not read (made by a newer version, or damaged). It is shown as untouched and
+   * is never written, so opening a notebook here cannot destroy it. Never stored.
+   */
+  locked?: boolean
 }
 
 export const newPage = (id: string, template: Template = 'lined'): Page => ({ id, template, strokes: [], rev: 0 })

@@ -169,3 +169,38 @@ describe('insertPages', () => {
     expect(await order()).toHaveLength(1)
   })
 })
+
+describe('a page this version cannot read', () => {
+  async function plant() {
+    const a = await addPage(db, docId, 1, 'grid')
+    await savePage(db, docId, { ...a.page, strokes: [stroke('keep')], rev: 1 })
+    const row = (await db.get('pages', [docId, a.page.id]))!
+    // As if a newer version had written it.
+    await db.put('pages', { ...row, data: { ...row.data, schema: 99 as never } })
+    return { id: a.page.id, original: (await db.get('pages', [docId, a.page.id]))! }
+  }
+
+  it('opens the notebook anyway, with that page held as locked', async () => {
+    const { id } = await plant()
+    const l = (await loadDocument(db, docId))!
+    expect(l.pages).toHaveLength(2)
+    expect(l.pages[1]).toMatchObject({ id, locked: true, strokes: [] })
+    expect(l.pages[0]!.locked).toBeUndefined()
+  })
+
+  it('refuses every write of it, so its stored data stays exactly as it was', async () => {
+    const { id, original } = await plant()
+    const locked = (await loadDocument(db, docId))!.pages[1]!
+    await expect(savePage(db, docId, locked)).rejects.toThrow(/newer version/)
+    await expect(duplicatePage(db, docId, locked, 2)).rejects.toThrow(/newer version/)
+    await expect(insertPage(db, docId, 0, { ...locked, id: 'z' })).rejects.toThrow(/newer version/)
+    expect(await db.get('pages', [docId, id])).toEqual(original)
+  })
+
+  it('can still be reordered without touching its contents', async () => {
+    const { id, original } = await plant()
+    await movePage(db, docId, 1, 0)
+    expect((await order())[0]).toBe(id)
+    expect(await db.get('pages', [docId, id])).toEqual(original)
+  })
+})

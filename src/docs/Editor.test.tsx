@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDocsDb, type Db } from './db'
 import { Editor } from './Editor'
 import * as pages from './pages'
@@ -41,7 +41,7 @@ beforeEach(async () => {
 
 async function mount() {
   const loaded = (await pages.loadDocument(db, docId))!
-  return render(<Editor db={db} initialMeta={loaded.meta} initialPages={loaded.pages} />)
+  return render(<Editor db={db} owner="test-owner" initialMeta={loaded.meta} initialPages={loaded.pages} />)
 }
 
 describe('Editor shell', () => {
@@ -251,5 +251,61 @@ describe('Editor shell', () => {
     expect(names).toEqual(['Bio.pdf', 'Bio.chdoc'])
     // The stroke drawn just before exporting is in what was exported.
     expect((await pages.loadDocument(db, docId))!.pages[0]!.strokes).toHaveLength(1)
+  })
+
+  describe('reliability', () => {
+    afterEach(() => {
+      delete (navigator as unknown as Record<string, unknown>).locks
+      delete (navigator as unknown as Record<string, unknown>).storage
+    })
+
+    it('is read-only when another tab is the writer: nothing can be changed and page turns are not saved', async () => {
+      const user = userEvent.setup()
+      Object.defineProperty(navigator, 'locks', {
+        configurable: true,
+        value: { request: (_n: string, o: { ifAvailable?: boolean }, cb: (l: unknown) => Promise<void>) => (o.ifAvailable ? cb(null) : new Promise(() => {})) },
+      })
+      await pages.addPage(db, docId, 1, 'grid')
+      await mount()
+      expect(await screen.findByText(/open in another tab, so it is read-only/)).toBeInTheDocument()
+      expect(screen.getByRole('toolbar', { name: 'Page actions' })).toHaveAttribute('inert')
+      expect(document.querySelector('[inert] [role="toolbar"][aria-label="Drawing tools"]')).not.toBeNull()
+      await user.click(screen.getByRole('button', { name: /Page 1,/ }))
+      expect(screen.getByText('Page 1 of 2')).toBeInTheDocument()
+      expect((await pages.loadDocument(db, docId))!.meta.current).toBe(1) // the other tab's choice stands
+    })
+
+    it('says it cannot tell when the browser has no tab locks, and still lets you write', async () => {
+      await mount()
+      expect(screen.getByText(/cannot tell whether this notebook is open in another tab/)).toBeInTheDocument()
+      expect(screen.getByRole('toolbar', { name: 'Page actions' })).not.toHaveAttribute('inert')
+    })
+
+    it('shows a page from a newer version as untouched and cannot be edited, duplicated or deleted', async () => {
+      const loaded = (await pages.loadDocument(db, docId))!
+      const locked = { ...loaded.pages[0]!, locked: true as const }
+      const extra = await pages.addPage(db, docId, 1, 'lined')
+      render(<Editor db={db} owner="o" initialMeta={extra.meta} initialPages={[locked, extra.page]} />)
+      await userEvent.setup().click(screen.getByRole('button', { name: /Page 1,/ }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('newer version of College Hub')
+      expect(screen.getByRole('button', { name: 'Duplicate' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Delete page' })).toBeDisabled()
+      expect(screen.getByRole('img', { name: /Draw here/ }).closest('[inert]')).not.toBeNull()
+    })
+
+    it('explains a full device in words, and keeps the page list as it was', async () => {
+      const user = userEvent.setup()
+      vi.mocked(pages.addPage).mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'))
+      await mount()
+      await user.click(screen.getByRole('button', { name: 'Add page' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('out of storage space')
+      expect(screen.getByText('Page 1 of 1')).toBeInTheDocument()
+    })
+
+    it('warns before the device is full', async () => {
+      Object.defineProperty(navigator, 'storage', { configurable: true, value: { persist: async () => false, estimate: async () => ({ usage: 90, quota: 100 }) } })
+      await mount()
+      expect(await screen.findByText(/almost out of space for notebooks/)).toBeInTheDocument()
+    })
   })
 })
