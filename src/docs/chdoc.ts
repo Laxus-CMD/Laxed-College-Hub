@@ -21,7 +21,9 @@ const MAX_UNZIPPED_BYTES = 400 * 1024 * 1024
 const MAX_MANIFEST_BYTES = 2 * 1024 * 1024
 const MAX_ENTRIES = MAX_PAGES + 1200
 
-export class ChdocError extends Error {}
+export class ChdocError extends Error {
+  override name = 'ChdocError'
+}
 
 interface Manifest {
   format: typeof CHDOC_FORMAT

@@ -13,10 +13,9 @@ import { DEFAULT_PEN } from './penDefaults'
 import { PaperCanvas } from './PaperCanvas'
 import { addPage, duplicatePage, insertPage, insertPages, uid, movePage, removePage, savePage, setCurrentPage } from './pages'
 import { ImageRefused, prepareImage, putAsset } from './assets'
-import { ChdocError, exportChdoc } from './chdoc'
+import type { ChdocError as ChdocErrorType } from './chdoc'
 import { downloadBlob, fileNameFor } from './download'
 import { PdfRefused, readPdf } from './pdf'
-import { exportPdf } from './pdfExport'
 import { releasePdf } from './pdfCache'
 import { renameDoc } from './registry'
 
@@ -165,15 +164,18 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
     try {
       await chain.current
       if (kind === 'pdf') {
+        // Loaded only now: the PDF writer and the zip library are not needed to open or write in a notebook.
+        const { exportPdf } = await import('./pdfExport')
         const r = await exportPdf(db, meta.id)
         downloadBlob(r.blob, fileNameFor(meta.title, 'pdf'))
         showToast({ message: r.warnings.length ? `PDF downloaded. ${r.warnings.join(' ')}` : 'PDF downloaded.' })
       } else {
+        const { exportChdoc } = await import('./chdoc')
         downloadBlob(await exportChdoc(db, meta.id, __APP_VERSION__), fileNameFor(meta.title, 'chdoc'))
         showToast({ message: 'Backup downloaded. Keep it somewhere safe: it holds the whole notebook.' })
       }
     } catch (err) {
-      showToast({ message: err instanceof ChdocError ? err.message : 'The file could not be made. Nothing was changed.' })
+      showToast({ message: (err as ChdocErrorType)?.name === 'ChdocError' ? (err as Error).message : 'The file could not be made. Nothing was changed.' })
     } finally {
       setExporting(null)
     }

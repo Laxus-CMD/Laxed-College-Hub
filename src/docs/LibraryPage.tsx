@@ -9,7 +9,6 @@ import { cn } from '@/lib/cn'
 import { openDocument } from '@/lib/route'
 import { useAuthStore } from '@/store/useAuthStore'
 import type { DocMeta } from './db'
-import { ChdocError, importChdoc } from './chdoc'
 import { gcAssets } from './assets'
 import { COVERS, archiveDoc, createDoc, deleteDoc, renameDoc, setFavourite, type Cover } from './registry'
 import { currentOwner, useDocsStore } from './useDocsStore'
@@ -159,11 +158,12 @@ export default function LibraryPage() {
     setNotice(null)
     setBusy(true)
     try {
+      const { importChdoc } = await import('./chdoc')
       const doc = await importChdoc(db!, file)
       await refresh()
       setNotice(`Added "${doc.title}" from the backup. Nothing that was already here changed.`)
     } catch (err) {
-      setFailure(err instanceof ChdocError ? err.message : 'That file could not be added. Nothing was changed.')
+      setFailure((err as Error)?.name === 'ChdocError' ? (err as Error).message : 'That file could not be added. Nothing was changed.')
     } finally {
       setBusy(false)
     }
