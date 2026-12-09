@@ -1,4 +1,4 @@
-import { Eraser, Highlighter, Hand, PenLine, Redo2, Undo2 } from 'lucide-react'
+import { Eraser, Hand, Highlighter, LassoSelect, PenLine, Redo2, Trash2, Undo2 } from 'lucide-react'
 import { IconButton } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
 import type { Tool } from './ink'
@@ -9,6 +9,7 @@ const TOOLS: { tool: Tool; label: string; icon: typeof PenLine }[] = [
   { tool: 'pen', label: 'Pen', icon: PenLine },
   { tool: 'highlighter', label: 'Highlighter', icon: Highlighter },
   { tool: 'eraser', label: 'Eraser', icon: Eraser },
+  { tool: 'lasso', label: 'Select', icon: LassoSelect },
 ]
 
 export function InkToolbar({
@@ -18,6 +19,8 @@ export function InkToolbar({
   canRedo,
   onUndo,
   onRedo,
+  selected,
+  onDeleteSelection,
 }: {
   pen: Pen
   onPen: (next: Pen) => void
@@ -25,6 +28,9 @@ export function InkToolbar({
   canRedo: boolean
   onUndo: () => void
   onRedo: () => void
+  /** How many strokes the lasso holds. */
+  selected: number
+  onDeleteSelection: () => void
 }) {
   const set = (patch: Partial<Pen>) => onPen({ ...pen, ...patch })
   return (
@@ -41,7 +47,7 @@ export function InkToolbar({
         </IconButton>
       ))}
       <span className="mx-1 h-5 w-px bg-line" aria-hidden="true" />
-      {pen.tool !== 'eraser' ? (
+      {pen.tool === 'pen' || pen.tool === 'highlighter' ? (
         <>
           <div role="group" aria-label="Colour" className="flex items-center gap-1">
             {COLORS.map((c) => (
@@ -73,6 +79,11 @@ export function InkToolbar({
         </>
       ) : null}
       <span className="mx-1 h-5 w-px bg-line" aria-hidden="true" />
+      {pen.tool === 'lasso' ? (
+        <IconButton label="Delete selection" disabled={selected === 0} onClick={onDeleteSelection}>
+          <Trash2 className="size-4" aria-hidden="true" />
+        </IconButton>
+      ) : null}
       <IconButton label="Undo" disabled={!canUndo} onClick={onUndo}>
         <Undo2 className="size-4" aria-hidden="true" />
       </IconButton>

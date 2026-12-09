@@ -116,4 +116,102 @@ describe('InkSurface', () => {
     stroke(canvas(), [10, 50], [100, 50])
     expect(commits[1]!.strokes).toHaveLength(2)
   })
+
+  describe('selection', () => {
+    const lassoAround = (t: ReturnType<typeof setup>) => {
+      const c = t.canvas()
+      fireEvent.pointerDown(c, { pointerId: 9, pointerType: 'mouse', clientX: 50, clientY: 50, button: 0 })
+      for (const [x, y] of [[400, 50], [400, 300], [50, 300]]) fireEvent.pointerMove(c, { pointerId: 9, pointerType: 'mouse', clientX: x, clientY: y })
+      fireEvent.pointerUp(c, { pointerId: 9, pointerType: 'mouse', clientX: 50, clientY: 300 })
+    }
+    const withStroke = () => {
+      const t = setup()
+      stroke(t.canvas(), [100, 100], [300, 200])
+      t.usePen({ ...pen, tool: 'lasso' })
+      return t
+    }
+
+    it('a lasso around a stroke selects it and shows handles', () => {
+      const t = withStroke()
+      lassoAround(t)
+      expect(screen.getByRole('group', { name: /1 stroke selected/ })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Rotate selection' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Resize selection' })).toBeInTheDocument()
+    })
+
+    it('a lasso around nothing selects nothing, and the selection only shows with the lasso tool', () => {
+      const t = withStroke()
+      const c = t.canvas()
+      fireEvent.pointerDown(c, { pointerId: 9, pointerType: 'mouse', clientX: 600, clientY: 600, button: 0 })
+      for (const [x, y] of [[700, 600], [700, 700], [600, 700]]) fireEvent.pointerMove(c, { pointerId: 9, pointerType: 'mouse', clientX: x, clientY: y })
+      fireEvent.pointerUp(c, { pointerId: 9, pointerType: 'mouse', clientX: 600, clientY: 700 })
+      expect(screen.queryByRole('group', { name: /selected/ })).not.toBeInTheDocument()
+      lassoAround(t)
+      expect(screen.getByRole('group', { name: /selected/ })).toBeInTheDocument()
+      t.usePen(pen)
+      expect(screen.queryByRole('group', { name: /selected/ })).not.toBeInTheDocument()
+    })
+
+    it('dragging the selection moves the stroke as one undoable step', () => {
+      const t = withStroke()
+      lassoAround(t)
+      const before = t.commits.at(-1)!.strokes[0]!.pts.slice(0, 2)
+      const body = screen.getByRole('group', { name: /selected/ })
+      fireEvent.pointerDown(body, { pointerId: 3, pointerType: 'mouse', clientX: 150, clientY: 150, button: 0 })
+      fireEvent.pointerMove(body, { pointerId: 3, pointerType: 'mouse', clientX: 200, clientY: 180 })
+      expect(t.commits).toHaveLength(1) // nothing committed until the pen lifts
+      fireEvent.pointerUp(body, { pointerId: 3, pointerType: 'mouse', clientX: 250, clientY: 200 })
+      expect(t.commits).toHaveLength(2)
+      const after = t.commits.at(-1)!.strokes[0]!.pts
+      expect(after[0]! - before[0]!).toBeCloseTo(100, 0)
+      expect(after[1]! - before[1]!).toBeCloseTo(50, 0)
+      t.controls.current!.undo()
+      expect(t.commits.at(-1)!.strokes[0]!.pts.slice(0, 2)).toEqual(before)
+    })
+
+    it('resizing about the top-left corner and rotating both commit one step', () => {
+      const t = withStroke()
+      lassoAround(t)
+      const grow = screen.getByRole('button', { name: 'Resize selection' })
+      fireEvent.pointerDown(grow, { pointerId: 4, pointerType: 'mouse', clientX: 300, clientY: 200, button: 0 })
+      fireEvent.pointerMove(grow, { pointerId: 4, pointerType: 'mouse', clientX: 500, clientY: 300 })
+      fireEvent.pointerUp(grow, { pointerId: 4, pointerType: 'mouse', clientX: 500, clientY: 300 })
+      expect(t.commits).toHaveLength(2)
+      expect(t.commits[1]!.strokes[0]!.size).toBeGreaterThan(3)
+      const turn = screen.getByRole('button', { name: 'Rotate selection' })
+      fireEvent.pointerDown(turn, { pointerId: 5, pointerType: 'mouse', clientX: 300, clientY: 80, button: 0 })
+      fireEvent.pointerMove(turn, { pointerId: 5, pointerType: 'mouse', clientX: 600, clientY: 200 })
+      fireEvent.pointerUp(turn, { pointerId: 5, pointerType: 'mouse', clientX: 600, clientY: 200 })
+      expect(t.commits).toHaveLength(3)
+    })
+
+    it('a drag that does not move commits nothing', () => {
+      const t = withStroke()
+      lassoAround(t)
+      const body = screen.getByRole('group', { name: /selected/ })
+      fireEvent.pointerDown(body, { pointerId: 3, pointerType: 'mouse', clientX: 150, clientY: 150, button: 0 })
+      fireEvent.pointerUp(body, { pointerId: 3, pointerType: 'mouse', clientX: 150, clientY: 150 })
+      expect(t.commits).toHaveLength(1)
+    })
+
+    it('delete removes the selection as one undo step, and it can be undone', () => {
+      const t = withStroke()
+      lassoAround(t)
+      t.controls.current!.deleteSelection()
+      expect(t.commits.at(-1)!.strokes).toHaveLength(0)
+      t.controls.current!.undo()
+      expect(t.commits.at(-1)!.strokes).toHaveLength(1)
+    })
+
+    it('a stroke dropped far off the page is brought back so it can still be grabbed', () => {
+      const t = withStroke()
+      lassoAround(t)
+      const body = screen.getByRole('group', { name: /selected/ })
+      fireEvent.pointerDown(body, { pointerId: 3, pointerType: 'mouse', clientX: 150, clientY: 150, button: 0 })
+      fireEvent.pointerMove(body, { pointerId: 3, pointerType: 'mouse', clientX: 150, clientY: 5000 })
+      fireEvent.pointerUp(body, { pointerId: 3, pointerType: 'mouse', clientX: 150, clientY: 5000 })
+      const y = t.commits.at(-1)!.strokes[0]!.pts[1]!
+      expect(y).toBeLessThanOrEqual(1060 + 60)
+    })
+  })
 })

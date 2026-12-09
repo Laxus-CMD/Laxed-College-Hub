@@ -79,3 +79,91 @@ describe('notebook model', () => {
     expect(enc.template).toBe('dotted')
   })
 })
+
+import { boundsOf, compose, keepCentreOn, move, polygonContains, rotateAbout, scaleAbout, strokesInPolygon, transformStroke, type Affine } from './ink'
+
+const mk = (id: string, pts: number[], size = 2): Stroke => ({ id, tool: 'pen', color: '#000', size, pts })
+const near = (a: number[], b: number[]) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i]!, 6))
+
+describe('selection and transforms', () => {
+  it('moves, scales and rotates points; pressure and id stay', () => {
+    const s = mk('a', [10, 20, 0.7, 30, 20, 0.9])
+    near(transformStroke(s, move(5, -5)).pts, [15, 15, 0.7, 35, 15, 0.9])
+    near(transformStroke(s, scaleAbout(2, 10, 20)).pts, [10, 20, 0.7, 50, 20, 0.9])
+    near(transformStroke(s, rotateAbout(Math.PI / 2, 10, 20)).pts, [10, 20, 0.7, 10, 40, 0.9])
+    expect(transformStroke(s, move(1, 1)).id).toBe('a')
+    expect(transformStroke(s, scaleAbout(3, 0, 0)).size).toBeCloseTo(6)
+  })
+
+  it('composes in order: first the left transform, then the right', () => {
+    const m: Affine = compose(move(10, 0), scaleAbout(2, 0, 0))
+    near(transformStroke(mk('a', [1, 1, 0.5]), m).pts, [22, 2, 0.5])
+  })
+
+  it('keeps pen size inside sane limits', () => {
+    expect(transformStroke(mk('a', [0, 0, 1], 2), scaleAbout(0.0001, 0, 0)).size).toBe(0.5)
+    expect(transformStroke(mk('a', [0, 0, 1], 100), scaleAbout(100, 0, 0)).size).toBe(200)
+  })
+
+  it('tests a point against a polygon', () => {
+    const sq = [0, 0, 10, 0, 10, 10, 0, 10]
+    expect(polygonContains(sq, 5, 5)).toBe(true)
+    expect(polygonContains(sq, 15, 5)).toBe(false)
+    expect(polygonContains(sq, -1, 5)).toBe(false)
+  })
+
+  it('selects strokes mostly inside the lasso, ignores a lasso that is not a shape', () => {
+    const inside = mk('in', [1, 1, 1, 2, 2, 1, 3, 3, 1])
+    const out = mk('out', [50, 50, 1, 60, 60, 1])
+    const half = mk('half', [5, 5, 1, 6, 6, 1, 50, 50, 1, 60, 60, 1])
+    const sq = [0, 0, 10, 0, 10, 10, 0, 10]
+    expect([...strokesInPolygon([inside, out, half], sq)]).toEqual(['in', 'half'])
+    expect([...strokesInPolygon([inside], sq, 0.9)]).toEqual(['in'])
+    expect(strokesInPolygon([inside], [0, 0, 10, 10]).size).toBe(0)
+  })
+
+  it('bounds include thickness; nothing has no bounds', () => {
+    expect(boundsOf([])).toBeNull()
+    expect(boundsOf([mk('a', [10, 10, 1, 30, 20, 1], 4)])).toEqual({ x: 8, y: 8, w: 24, h: 14 })
+  })
+
+  it('transform is one undo step and redo brings it back; other strokes are untouched', () => {
+    const page = newPage('p')
+    const h = new History()
+    h.add(page, mk('a', [0, 0, 1, 10, 0, 1]))
+    h.add(page, mk('b', [0, 50, 1, 10, 50, 1]))
+    expect(h.transform(page, new Set(['a']), move(100, 0))).toBe(1)
+    expect(page.strokes[0]!.pts[0]).toBe(100)
+    expect(page.strokes[1]!.pts[0]).toBe(0)
+    h.undo(page)
+    expect(page.strokes[0]!.pts[0]).toBe(0)
+    h.redo(page)
+    expect(page.strokes[0]!.pts[0]).toBe(100)
+    expect(h.transform(page, new Set(['nope']), move(1, 1))).toBe(0)
+  })
+
+  it('undo goes back through add, transform and erase in order', () => {
+    const page = newPage('p')
+    const h = new History()
+    h.add(page, mk('a', [0, 0, 1, 10, 0, 1]))
+    h.transform(page, new Set(['a']), move(5, 5))
+    h.erase(page, new Set(['a']))
+    expect(page.strokes).toHaveLength(0)
+    h.undo(page)
+    expect(page.strokes[0]!.pts[0]).toBe(5)
+    h.undo(page)
+    expect(page.strokes[0]!.pts[0]).toBe(0)
+    h.undo(page)
+    expect(page.strokes).toHaveLength(0)
+  })
+})
+
+describe('keepCentreOn', () => {
+  it('leaves a box whose centre is on the page', () => {
+    expect(keepCentreOn({ x: -50, y: 10, w: 100, h: 20 }, 820, 1060)).toEqual([1, 0, 0, 1, 0, 0])
+  })
+  it('pulls a box lost off an edge back so its centre is on the page', () => {
+    expect(keepCentreOn({ x: -200, y: 10, w: 100, h: 20 }, 820, 1060)).toEqual([1, 0, 0, 1, 150, 0])
+    expect(keepCentreOn({ x: 900, y: 1200, w: 100, h: 100 }, 820, 1060)).toEqual([1, 0, 0, 1, -130, -190])
+  })
+})

@@ -1,5 +1,21 @@
-import { useCallback, useEffect, useImperativeHandle, useRef, type Ref } from 'react'
-import { History, simplify, strokesHit, type Page, type Stroke, type Tool } from './ink'
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
+import {
+  History,
+  boundsOf,
+  compose,
+  keepCentreOn,
+  move,
+  rotateAbout,
+  scaleAbout,
+  simplify,
+  strokesHit,
+  strokesInPolygon,
+  transformStroke,
+  type Affine,
+  type Page,
+  type Stroke,
+  type Tool,
+} from './ink'
 import { PAGE_H, PAGE_W, PaperCanvas } from './PaperCanvas'
 import { paintAll, paintStroke, strokePath } from './render'
 
@@ -14,48 +30,71 @@ export interface Pen {
 export interface InkControls {
   undo: () => void
   redo: () => void
+  /** Removes the selected strokes as one undo step. */
+  deleteSelection: () => void
+  clearSelection: () => void
 }
 
 const ERASER_RADIUS = 10
 const HIGHLIGHTER_FACTOR = 4
+const MIN_SCALE = 0.1
+const MAX_SCALE = 10
 
 const uid = () => `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`
+const EMPTY: ReadonlySet<string> = new Set()
+
+type Gesture =
+  | { kind: 'draw'; pointer: number; stroke: Stroke; tool: Tool }
+  | { kind: 'transform'; pointer: number; mode: 'move' | 'scale' | 'rotate'; from: [number, number]; matrix: Affine | null }
 
 /**
- * One page you can write on. Three layers: paper (never touched by ink), committed ink (redrawn only when the page
- * changes) and the live stroke. While a stroke is being drawn nothing in React changes: points go into a plain array
- * and a requestAnimationFrame paints them. `onCommit` runs once, when the pen lifts.
+ * One page you can write on. Layers: paper (never touched by ink), committed ink (redrawn only when the page changes)
+ * and the live layer for the stroke or transform in progress. While a gesture is running nothing in React changes:
+ * points go into a plain array and a requestAnimationFrame paints them. `onCommit` runs once, when the pen lifts.
  */
 export function InkSurface({
   page,
   history,
   pen,
   onCommit,
+  onSelect,
   controls,
 }: {
   page: Page
   history: History
   pen: Pen
-  /** Receives a new page object after a stroke, an erase, an undo or a redo. */
+  /** Receives a new page object after a stroke, an erase, a transform, an undo or a redo. */
   onCommit: (page: Page) => void
-  /** Filled with undo and redo for this page, so the toolbar and the keyboard share one path. */
+  /** How many strokes are selected, whenever that changes. */
+  onSelect?: (count: number) => void
+  /** Filled with the page's actions, so the toolbar and the keyboard share one path. */
   controls?: Ref<InkControls>
 }) {
   const ink = useRef<HTMLCanvasElement>(null)
   const live = useRef<HTMLCanvasElement>(null)
   const latest = useRef(page)
-  const drawing = useRef<{ pointer: number; stroke: Stroke; tool: Tool } | null>(null)
-  const erasing = useRef(new Set<string>())
+  const gesture = useRef<Gesture | null>(null)
+  const hidden = useRef(new Set<string>())
   const frame = useRef(0)
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(EMPTY)
+  const [dragging, setDragging] = useState(false)
 
-  // The page prop is the truth between strokes. A commit updates `latest` at once so two quick strokes never clash.
+  // The page prop is the truth between gestures. A commit updates `latest` at once so two quick strokes never clash.
   useEffect(() => {
     latest.current = page
   }, [page])
 
+  // Only the lasso shows a selection, and only strokes still on the page can be in it.
+  const selection = useMemo(
+    () => (pen.tool === 'lasso' ? page.strokes.filter((s) => chosen.has(s.id)) : []),
+    [pen.tool, page.strokes, chosen],
+  )
+  const box = useMemo(() => boundsOf(selection), [selection])
+  useEffect(() => onSelect?.(selection.length), [selection.length, onSelect])
+
   const redraw = useCallback(() => {
     const ctx = ink.current?.getContext('2d')
-    if (ctx) paintAll(ctx, latest.current.strokes, PAGE_W, PAGE_H, erasing.current)
+    if (ctx) paintAll(ctx, latest.current.strokes, PAGE_W, PAGE_H, hidden.current)
   }, [])
 
   // Backing store at device pixel ratio, drawing in page units.
@@ -80,15 +119,29 @@ export function InkSurface({
 
   const paintLive = useCallback(() => {
     frame.current = 0
-    const d = drawing.current
+    const g = gesture.current
     const c = live.current
     const ctx = c?.getContext('2d')
-    if (!c || !ctx || !d) return
+    if (!c || !ctx || !g) return
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, c.width, c.height)
-    if (d.tool !== 'eraser') {
-      ctx.setTransform(c.width / PAGE_W, 0, 0, c.height / PAGE_H, 0, 0)
-      paintStroke(ctx, d.stroke, strokePath(d.stroke))
+    ctx.setTransform(c.width / PAGE_W, 0, 0, c.height / PAGE_H, 0, 0)
+    if (g.kind === 'draw') {
+      if (g.tool === 'lasso') {
+        ctx.save()
+        ctx.setLineDash([6, 5])
+        ctx.lineWidth = 1.5
+        ctx.strokeStyle = '#2563eb'
+        ctx.fillStyle = 'rgba(37,99,235,0.08)'
+        ctx.beginPath()
+        for (let i = 0; i < g.stroke.pts.length; i += 3) (i ? ctx.lineTo : ctx.moveTo).call(ctx, g.stroke.pts[i]!, g.stroke.pts[i + 1]!)
+        ctx.closePath()
+        ctx.fill()
+        ctx.stroke()
+        ctx.restore()
+      } else if (g.tool !== 'eraser') paintStroke(ctx, g.stroke, strokePath(g.stroke))
+    } else if (g.matrix) {
+      for (const s of latest.current.strokes) if (hidden.current.has(s.id)) paintStroke(ctx, transformStroke(s, g.matrix), strokePath(transformStroke(s, g.matrix)))
     }
   }, [])
 
@@ -96,11 +149,18 @@ export function InkSurface({
     if (!frame.current) frame.current = requestAnimationFrame(paintLive)
   }
 
+  const clearLive = () => {
+    cancelAnimationFrame(frame.current)
+    frame.current = 0
+    const lc = live.current
+    lc?.getContext('2d')?.clearRect(0, 0, lc.width, lc.height)
+  }
+
   const erase = (x: number, y: number) => {
     let changed = false
     for (const id of strokesHit(latest.current.strokes, x, y, ERASER_RADIUS)) {
-      if (!erasing.current.has(id)) {
-        erasing.current.add(id)
+      if (!hidden.current.has(id)) {
+        hidden.current.add(id)
         changed = true
       }
     }
@@ -110,21 +170,23 @@ export function InkSurface({
   const commit = (change: (draft: Page) => boolean) => {
     // Work on a copy: the page in React state is never edited in place.
     const draft: Page = { ...latest.current, strokes: latest.current.strokes.slice() }
-    if (!change(draft)) return
+    if (!change(draft)) return false
     latest.current = draft
     redraw()
     onCommit(draft)
+    return true
   }
 
   const down = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (drawing.current) return
+    if (gesture.current) return
     if (pen.stylusOnly && e.pointerType === 'touch') return
     if (e.pointerType === 'mouse' && e.button !== 0) return
     const rect = e.currentTarget.getBoundingClientRect()
     e.currentTarget.setPointerCapture?.(e.pointerId)
     const [x, y, p] = point(e, rect)
     const highlighter = pen.tool === 'highlighter'
-    drawing.current = {
+    gesture.current = {
+      kind: 'draw',
       pointer: e.pointerId,
       tool: pen.tool,
       stroke: { id: uid(), tool: highlighter ? 'highlighter' : 'pen', color: pen.color, size: highlighter ? pen.size * HIGHLIGHTER_FACTOR : pen.size, pts: [x, y, p] },
@@ -133,47 +195,105 @@ export function InkSurface({
     schedule()
   }
 
-  const move = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const d = drawing.current
-    if (!d || e.pointerId !== d.pointer) return
+  const move_ = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const g = gesture.current
+    if (!g || g.kind !== 'draw' || e.pointerId !== g.pointer) return
     const rect = e.currentTarget.getBoundingClientRect()
     // A fast pen reports several points per event; skipping them would make strokes polygonal.
     const events = e.nativeEvent.getCoalescedEvents?.() ?? []
     for (const ev of events.length ? events : [e.nativeEvent]) {
       const [x, y, p] = point(ev, rect)
-      if (d.tool === 'eraser') erase(x, y)
-      else d.stroke.pts.push(x, y, p)
+      if (g.tool === 'eraser') erase(x, y)
+      else g.stroke.pts.push(x, y, p)
     }
     schedule()
   }
 
-  const finish = (e: React.PointerEvent<HTMLCanvasElement>, cancelled: boolean) => {
-    const d = drawing.current
-    if (!d || e.pointerId !== d.pointer) return
-    drawing.current = null
-    cancelAnimationFrame(frame.current)
-    frame.current = 0
-    const lc = live.current
-    lc?.getContext('2d')?.clearRect(0, 0, lc.width, lc.height)
-    const hidden = new Set(erasing.current)
-    erasing.current.clear()
+  const up = (e: React.PointerEvent<HTMLCanvasElement>, cancelled: boolean) => {
+    const g = gesture.current
+    if (!g || g.kind !== 'draw' || e.pointerId !== g.pointer) return
+    gesture.current = null
+    clearLive()
+    const touched = new Set(hidden.current)
+    hidden.current.clear()
     if (cancelled) return redraw()
-    if (d.tool === 'eraser') {
-      commit((p) => history.erase(p, hidden) > 0)
+    if (g.tool === 'lasso') {
+      const xy: number[] = []
+      for (let i = 0; i < g.stroke.pts.length; i += 3) xy.push(g.stroke.pts[i]!, g.stroke.pts[i + 1]!)
+      // A tap, or a lasso too small to be a shape, clears the selection.
+      setChosen(strokesInPolygon(latest.current.strokes, xy))
+      return
+    }
+    if (g.tool === 'eraser') {
+      commit((p) => history.erase(p, touched) > 0)
       return redraw()
     }
     // Fewer points to store and draw, with no visible change at this tolerance.
-    d.stroke.pts = simplify(d.stroke.pts, 0.25)
+    g.stroke.pts = simplify(g.stroke.pts, 0.25)
     commit((p) => {
-      history.add(p, d.stroke)
+      history.add(p, g.stroke)
       return true
     })
+  }
+
+  // --- moving, scaling and rotating the selection ---------------------------------------------
+  const grab = (mode: 'move' | 'scale' | 'rotate') => (e: React.PointerEvent<HTMLElement>) => {
+    if (gesture.current || !box) return
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    const rect = live.current!.getBoundingClientRect()
+    e.currentTarget.setPointerCapture?.(e.pointerId)
+    e.stopPropagation()
+    const [x, y] = point(e, rect)
+    gesture.current = { kind: 'transform', pointer: e.pointerId, mode, from: [x, y], matrix: null }
+    hidden.current = new Set(selection.map((s) => s.id))
+    setDragging(true)
+    redraw()
+  }
+
+  const drag = (e: React.PointerEvent<HTMLElement>) => {
+    const g = gesture.current
+    if (!g || g.kind !== 'transform' || e.pointerId !== g.pointer || !box) return
+    const [x, y] = point(e, live.current!.getBoundingClientRect())
+    const cx = box.x + box.w / 2
+    const cy = box.y + box.h / 2
+    if (g.mode === 'move') g.matrix = move(x - g.from[0], y - g.from[1])
+    else if (g.mode === 'scale') {
+      // About the opposite (top-left) corner, so the picture grows away from where you started.
+      const k = Math.hypot(x - box.x, y - box.y) / Math.max(1, Math.hypot(g.from[0] - box.x, g.from[1] - box.y))
+      g.matrix = scaleAbout(Math.max(MIN_SCALE, Math.min(MAX_SCALE, k)), box.x, box.y)
+    } else g.matrix = rotateAbout(Math.atan2(y - cy, x - cx) - Math.atan2(g.from[1] - cy, g.from[0] - cx), cx, cy)
+    schedule()
+  }
+
+  const drop = (cancelled: boolean) => (e: React.PointerEvent<HTMLElement>) => {
+    const g = gesture.current
+    if (!g || g.kind !== 'transform' || e.pointerId !== g.pointer) return
+    if (!cancelled) drag(e) // the lift position counts, not only the last move
+    gesture.current = null
+    clearLive()
+    const ids = hidden.current
+    hidden.current = new Set()
+    setDragging(false)
+    const m = g.matrix
+    if (cancelled || !m || m.every((v, i) => Math.abs(v - [1, 0, 0, 1, 0, 0][i]!) < 1e-9)) return redraw()
+    // The picture can be dropped partly off the page, but its centre stays on it.
+    const moved = selection.map((s) => transformStroke(s, m))
+    const b = boundsOf(moved)
+    const fixed = b ? compose(m, keepCentreOn(b, PAGE_W, PAGE_H)) : m
+    if (!commit((p) => history.transform(p, ids, fixed) > 0)) redraw()
   }
 
   useImperativeHandle(controls, () => ({
     undo: () => commit((p) => history.undo(p)),
     redo: () => commit((p) => history.redo(p)),
+    deleteSelection: () => {
+      const ids = new Set(selection.map((s) => s.id))
+      if (ids.size && commit((p) => history.erase(p, ids) > 0)) setChosen(EMPTY)
+    },
+    clearSelection: () => setChosen(EMPTY),
   }))
+
+  const pct = (v: number, of: number) => `${(v / of) * 100}%`
 
   return (
     <div className="relative w-full" style={{ aspectRatio: `${PAGE_W} / ${PAGE_H}` }}>
@@ -183,15 +303,48 @@ export function InkSurface({
         ref={live}
         role="img"
         aria-label={`Page ${page.strokes.length ? `with ${page.strokes.length} strokes` : 'is empty'}. Draw here with a pen, finger or mouse.`}
-       
         className="absolute inset-0 h-full w-full"
         style={{ touchAction: pen.stylusOnly ? 'pan-y pinch-zoom' : 'none', cursor: pen.tool === 'eraser' ? 'cell' : 'crosshair' }}
         onPointerDown={down}
-        onPointerMove={move}
-        onPointerUp={(e) => finish(e, false)}
-        onPointerCancel={(e) => finish(e, true)}
+        onPointerMove={move_}
+        onPointerUp={(e) => up(e, false)}
+        onPointerCancel={(e) => up(e, true)}
       />
+      {box && selection.length ? (
+        <div
+          data-selection
+          className="absolute"
+          style={{ left: pct(box.x, PAGE_W), top: pct(box.y, PAGE_H), width: pct(box.w, PAGE_W), height: pct(box.h, PAGE_H), opacity: dragging ? 0 : 1 }}
+        >
+          <div
+            role="group"
+            aria-label={`${selection.length} ${selection.length === 1 ? 'stroke' : 'strokes'} selected. Drag to move.`}
+            className="absolute inset-0 cursor-move touch-none border-[1.5px] border-dashed border-accent-fill bg-accent-fill/5"
+            onPointerDown={grab('move')}
+            onPointerMove={drag}
+            onPointerUp={drop(false)}
+            onPointerCancel={drop(true)}
+          />
+          <button
+            type="button"
+            aria-label="Rotate selection"
+            className="absolute -top-8 left-1/2 size-5 -translate-x-1/2 cursor-grab touch-none rounded-full border-2 border-accent-fill bg-surface pointer-coarse:size-8"
+            onPointerDown={grab('rotate')}
+            onPointerMove={drag}
+            onPointerUp={drop(false)}
+            onPointerCancel={drop(true)}
+          />
+          <button
+            type="button"
+            aria-label="Resize selection"
+            className="absolute -right-2.5 -bottom-2.5 size-5 cursor-nwse-resize touch-none rounded-[4px] border-2 border-accent-fill bg-surface pointer-coarse:size-8"
+            onPointerDown={grab('scale')}
+            onPointerMove={drag}
+            onPointerUp={drop(false)}
+            onPointerCancel={drop(true)}
+          />
+        </div>
+      ) : null}
     </div>
   )
 }
-

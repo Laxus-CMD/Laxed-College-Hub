@@ -60,6 +60,7 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
   // One undo history per page, kept for as long as the notebook is open. `tick` re-renders when one changes.
   const [histories] = useState(() => new Map<string, History>())
   const [, tick] = useState(0)
+  const [selected, setSelected] = useState(0)
   const controls = useRef<InkControls>(null)
   const latest = useRef(new Map<string, Page>())
   const queued = useRef(new Set<string>())
@@ -189,6 +190,8 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
       }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') controls.current?.redo()
       else if (e.altKey || e.metaKey || e.ctrlKey) return
+      else if (e.key === 'Delete' || e.key === 'Backspace') controls.current?.deleteSelection()
+      else if (e.key === 'Escape') controls.current?.clearSelection()
       else if (e.key === 'PageDown') goTo(index + 1)
       else if (e.key === 'PageUp') goTo(index - 1)
       else return
@@ -261,7 +264,7 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
         </nav>
 
         <main className="flex min-w-0 flex-1 flex-col items-center gap-4 overflow-auto p-3 sm:p-6">
-          <InkToolbar pen={pen} onPen={setPen} canUndo={history.canUndo} canRedo={history.canRedo} onUndo={() => controls.current?.undo()} onRedo={() => controls.current?.redo()} />
+          <InkToolbar pen={pen} onPen={setPen} canUndo={history.canUndo} canRedo={history.canRedo} onUndo={() => controls.current?.undo()} onRedo={() => controls.current?.redo()} selected={selected} onDeleteSelection={() => controls.current?.deleteSelection()} />
           <div className="flex w-full max-w-[820px] flex-wrap items-center gap-2" role="toolbar" aria-label="Page actions">
             <Button size="sm" variant="primary" onClick={() => void add()}>
               <Plus className="size-4" aria-hidden="true" />
@@ -294,7 +297,7 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
             </IconButton>
           </div>
           <div className="w-full max-w-[820px] overflow-hidden rounded-lg shadow-card ring-1 ring-line">
-            <InkSurface key={page.id} page={page} history={history} pen={pen} onCommit={onInk} controls={controls} />
+            <InkSurface key={page.id} page={page} history={history} pen={pen} onCommit={onInk} controls={controls} onSelect={setSelected} />
           </div>
         </main>
       </div>

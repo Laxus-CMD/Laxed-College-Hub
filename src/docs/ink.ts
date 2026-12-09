@@ -3,7 +3,7 @@
  * templates that stay independent of the ink. Pure: no DOM, no storage.
  */
 
-export type Tool = 'pen' | 'highlighter' | 'eraser'
+export type Tool = 'pen' | 'highlighter' | 'eraser' | 'lasso'
 export type Template = 'blank' | 'lined' | 'grid' | 'dotted' | 'engineering' | 'cornell'
 export const TEMPLATES: Template[] = ['blank', 'lined', 'grid', 'dotted', 'engineering', 'cornell']
 
@@ -26,7 +26,11 @@ export interface Page {
 
 export const newPage = (id: string, template: Template = 'lined'): Page => ({ id, template, strokes: [], rev: 0 })
 
-type Op = { t: 'add'; stroke: Stroke } | { t: 'erase'; removed: { stroke: Stroke; index: number }[] }
+type Op =
+  | { t: 'add'; stroke: Stroke }
+  | { t: 'erase'; removed: { stroke: Stroke; index: number }[] }
+  /** Strokes replaced by id: `before` and `after` hold the same ids in the same order. */
+  | { t: 'xform'; before: Stroke[]; after: Stroke[] }
 
 /** Operation based undo and redo for one page. No snapshots, so a long page costs nothing extra. */
 export class History {
@@ -52,10 +56,21 @@ export class History {
     return removed.length
   }
 
+  /** Moves, scales or rotates the given strokes as one undo step. Returns how many changed. */
+  transform(page: Page, ids: ReadonlySet<string>, m: Affine): number {
+    const before = page.strokes.filter((s) => ids.has(s.id))
+    if (!before.length) return 0
+    const after = before.map((s) => transformStroke(s, m))
+    replaceById(page, after)
+    this.record(page, { t: 'xform', before, after })
+    return after.length
+  }
+
   undo(page: Page): boolean {
     const op = this.undoStack.pop()
     if (!op) return false
     if (op.t === 'add') page.strokes = page.strokes.filter((s) => s.id !== op.stroke.id)
+    else if (op.t === 'xform') replaceById(page, op.before)
     else for (const { stroke, index } of [...op.removed].sort((a, b) => a.index - b.index)) page.strokes.splice(Math.min(index, page.strokes.length), 0, stroke)
     this.redoStack.push(op)
     page.rev++
@@ -66,6 +81,7 @@ export class History {
     const op = this.redoStack.pop()
     if (!op) return false
     if (op.t === 'add') page.strokes.push(op.stroke)
+    else if (op.t === 'xform') replaceById(page, op.after)
     else page.strokes = page.strokes.filter((s) => !op.removed.some((r) => r.stroke.id === s.id))
     this.undoStack.push(op)
     page.rev++
@@ -85,6 +101,106 @@ export class History {
     this.redoStack = []
     page.rev++
   }
+}
+
+/** An affine transform [a, b, c, d, e, f]: x' = a x + c y + e, y' = b x + d y + f. */
+export type Affine = [number, number, number, number, number, number]
+
+export const move = (dx: number, dy: number): Affine => [1, 0, 0, 1, dx, dy]
+/** Uniform scale about a point. */
+export const scaleAbout = (k: number, cx: number, cy: number): Affine => [k, 0, 0, k, cx - k * cx, cy - k * cy]
+/** Rotation (radians) about a point. */
+export function rotateAbout(rad: number, cx: number, cy: number): Affine {
+  const c = Math.cos(rad)
+  const s = Math.sin(rad)
+  return [c, s, -s, c, cx - c * cx + s * cy, cy - s * cx - c * cy]
+}
+/** First `a`, then `b`. */
+export const compose = (a: Affine, b: Affine): Affine => [
+  b[0] * a[0] + b[2] * a[1],
+  b[1] * a[0] + b[3] * a[1],
+  b[0] * a[2] + b[2] * a[3],
+  b[1] * a[2] + b[3] * a[3],
+  b[0] * a[4] + b[2] * a[5] + b[4],
+  b[1] * a[4] + b[3] * a[5] + b[5],
+]
+
+/** The same stroke (same id) under a transform. Pen size follows the scale; pressure is untouched. */
+export function transformStroke(s: Stroke, m: Affine): Stroke {
+  const pts = new Array<number>(s.pts.length)
+  for (let i = 0; i < s.pts.length; i += 3) {
+    const x = s.pts[i]!
+    const y = s.pts[i + 1]!
+    pts[i] = m[0] * x + m[2] * y + m[4]
+    pts[i + 1] = m[1] * x + m[3] * y + m[5]
+    pts[i + 2] = s.pts[i + 2]!
+  }
+  const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]))
+  return { ...s, size: Math.max(0.5, Math.min(200, s.size * k)), pts }
+}
+
+function replaceById(page: Page, next: Stroke[]): void {
+  const by = new Map(next.map((s) => [s.id, s]))
+  page.strokes = page.strokes.map((s) => by.get(s.id) ?? s)
+  page.rev++
+}
+
+/** Ray casting. `poly` is a flat x, y list. */
+export function polygonContains(poly: number[], x: number, y: number): boolean {
+  let inside = false
+  for (let i = 0, j = poly.length - 2; i < poly.length; j = i, i += 2) {
+    const xi = poly[i]!
+    const yi = poly[i + 1]!
+    const xj = poly[j]!
+    const yj = poly[j + 1]!
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside
+  }
+  return inside
+}
+
+/** Strokes with at least `fraction` of their points inside the lasso. */
+export function strokesInPolygon(strokes: Stroke[], poly: number[], fraction = 0.5): Set<string> {
+  const out = new Set<string>()
+  if (poly.length < 6) return out
+  for (const s of strokes) {
+    let inside = 0
+    const n = s.pts.length / 3
+    for (let i = 0; i < s.pts.length; i += 3) if (polygonContains(poly, s.pts[i]!, s.pts[i + 1]!)) inside++
+    if (n > 0 && inside / n >= fraction) out.add(s.id)
+  }
+  return out
+}
+
+export interface Box {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** The box around some strokes, including their thickness. Null when there are none. */
+export function boundsOf(strokes: Stroke[]): Box | null {
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  for (const s of strokes) {
+    const r = s.size / 2
+    for (let i = 0; i < s.pts.length; i += 3) {
+      x0 = Math.min(x0, s.pts[i]! - r)
+      x1 = Math.max(x1, s.pts[i]! + r)
+      y0 = Math.min(y0, s.pts[i + 1]! - r)
+      y1 = Math.max(y1, s.pts[i + 1]! + r)
+    }
+  }
+  return x0 === Infinity ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+}
+
+/** A move that brings the box's centre back onto the page, or no move at all when it is already there. */
+export function keepCentreOn(b: Box, w: number, h: number): Affine {
+  const cx = b.x + b.w / 2
+  const cy = b.y + b.h / 2
+  return move(Math.max(0, -cx) - Math.max(0, cx - w), Math.max(0, -cy) - Math.max(0, cy - h))
 }
 
 /** Distance from (px, py) to the segment (ax, ay)-(bx, by). */
