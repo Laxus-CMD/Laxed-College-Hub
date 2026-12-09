@@ -98,7 +98,7 @@ function RailTip({ children }: { children: string }) {
  * menu becomes a bottom tab bar with the less-used pages under "More".
  * It is one tree on purpose, so search and links exist once in the page.
  */
-export function Sidebar({ route }: { route: Route }) {
+export function Sidebar({ route }: { route: Route | null }) {
   const courses = useScheduleStore((s) => s.courses)
   const openDialog = useUiStore((s) => s.openDialog)
   const taskCourse = useUiStore((s) => s.taskCourse)
@@ -115,16 +115,19 @@ export function Sidebar({ route }: { route: Route }) {
   // The saved choice only shapes the desktop sidebar. Phones always get the bottom bar.
   const rail = desktop && collapsed
 
-  const activeIndex = Math.max(0, menu.findIndex((m) => m.route === route))
+  // No page is current on the "not found" screen: the marker hides instead of pointing at the wrong one.
+  const found = menu.findIndex((m) => m.route === route)
+  const activeIndex = Math.max(0, found)
   const bar = menu.filter((m) => !m.more)
   const moreItems = menu.filter((m) => m.more)
   const inMore = moreItems.some((m) => m.route === route)
   const barIndex = inMore ? bar.length : Math.max(0, bar.findIndex((m) => m.route === route))
+  const marker = found >= 0
 
   // Open for one page only: moving to another page (a link, back or forward) closes it without an effect.
   const [moreAt, setMoreAt] = useState<Route | null>(null)
-  const moreOpen = moreAt === route
-  const setMoreOpen = (open: boolean) => setMoreAt(open ? route : null)
+  const moreOpen = route !== null && moreAt === route
+  const setMoreOpen = (open: boolean) => setMoreAt(open && route !== null ? route : null)
   const moreButton = useRef<HTMLButtonElement>(null)
   const moreSheet = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -195,7 +198,7 @@ export function Sidebar({ route }: { route: Route }) {
           {/* The active marker slides between pages: a bar over the tab on a phone, a soft highlight in the sidebar. */}
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute transition-transform duration-[290ms] ease-(--ease-apple) max-lg:top-0 max-lg:left-0 max-lg:flex max-lg:h-0.5 max-lg:w-[calc(100%/var(--n))] max-lg:justify-center max-lg:translate-x-[calc(var(--b)*100%)] lg:inset-x-0 lg:top-0 lg:h-8 lg:translate-y-[calc(var(--i)*33px)]"
+            className={cn('pointer-events-none absolute transition-[transform,opacity] duration-[290ms] ease-(--ease-apple) max-lg:top-0 max-lg:left-0 max-lg:flex max-lg:h-0.5 max-lg:w-[calc(100%/var(--n))] max-lg:justify-center max-lg:translate-x-[calc(var(--b)*100%)] lg:inset-x-0 lg:top-0 lg:h-8 lg:translate-y-[calc(var(--i)*33px)]', !marker && 'opacity-0')}
           >
             <i className="block max-lg:h-full max-lg:w-9 max-lg:rounded-full max-lg:bg-accent-fill lg:size-full lg:rounded-xl lg:bg-fill-strong" />
           </span>

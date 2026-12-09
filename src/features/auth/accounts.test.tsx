@@ -1,9 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/app/App'
 import type { Account } from '@/features/auth/api'
 import { resetStores } from '@/test/seed'
+import { useStorageHealth } from '@/lib/storage'
 import { useAuthStore } from '@/store/useAuthStore'
 import { useTaskStore } from '@/store/useTaskStore'
 import { listPending, savePending } from '@/sync/pending'
@@ -213,22 +214,22 @@ describe('data in the account', () => {
     let fail = true
     const ok = emptyAccount(STUDENT)['GET /api/data']!
     signedIn({ 'GET /api/data': (b) => (fail ? [503, { error: 'College Hub is temporarily unavailable.' }] : ok(b)) })
-    expect(await screen.findByRole('heading', { name: 'Could not load your data' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: "We couldn't load this section" })).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('temporarily unavailable')
     fail = false
     await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('navigation', { name: 'Main menu' })).toBeInTheDocument()
   })
 
-  it('warns when a save fails, and saves with Try now', async () => {
+  it('warns when a save fails, and saves with Retry sync', async () => {
     let fail = true
     signedIn({ 'POST /api/data/sync': () => (fail ? [500, { error: 'x' }] : [200, { revision: 2, data: null, noteCopies: {} }]) })
     const u = userEvent.setup()
     await screen.findByRole('navigation', { name: 'Main menu' })
     useTaskStore.getState().addTask({ kind: 'todo', title: 'Read chapter 6' })
-    expect(await screen.findByRole('alert', {}, { timeout: 4000 })).toHaveTextContent(/kept on this device but are not in your account yet/)
+    expect(await screen.findByRole('alert', {}, { timeout: 4000 })).toHaveTextContent(/saved on this device. We couldn't sync them to your account/)
     fail = false
-    await u.click(screen.getByRole('button', { name: 'Try now' }))
+    await u.click(screen.getByRole('button', { name: 'Retry sync' }))
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
     expect(screen.getAllByText('Saved').length).toBeGreaterThan(0)
   })
@@ -289,8 +290,8 @@ describe('data in the account', () => {
   it('keeps changes from before a reload while the server cannot be reached', async () => {
     keptTask('Typed offline')
     signedIn({ 'GET /api/data': () => [503, { error: 'College Hub is temporarily unavailable.' }] })
-    expect(await screen.findByRole('heading', { name: 'Could not load your data' })).toBeInTheDocument()
-    expect(screen.getByRole('note')).toHaveTextContent('kept on this device')
+    expect(await screen.findByRole('heading', { name: "We couldn't load this section" })).toBeInTheDocument()
+    expect(screen.getByRole('note')).toHaveTextContent('saved on this device')
     expect(listPending(STUDENT.id)).toHaveLength(1)
   })
 
@@ -503,5 +504,91 @@ describe('Sign out on all devices', () => {
     render(<App />)
     await u.click(screen.getAllByRole('button', { name: 'Your data' })[0]!)
     expect(screen.queryByRole('button', { name: 'Sign out on all devices' })).toBeNull()
+  })
+})
+
+describe('recovery states', () => {
+  const goodData = (name: string) => ({
+    accountId: STUDENT.id,
+    revision: 1,
+    data: {
+      revision: 1,
+      profile: { name, isDemo: false, bannerDismissed: false, scale: null, prior: { cgpa: null, units: null } },
+      courses: [], sessions: [], tasks: [], notes: [], components: [],
+    },
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('says it took longer than expected, and a late answer cannot replace the retry', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    mockApi({ ...options, ...emptyAccount(STUDENT) })
+    const base = fetch as unknown as (url: string, init?: RequestInit) => Promise<Response>
+    const answers: ((r: Response) => void)[] = []
+    let loads = 0
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      if (url.split('?')[0] !== '/api/data' || (init?.method ?? 'GET') !== 'GET') return base(url, init)
+      loads++
+      // The first load never answers in time; the second is quick.
+      if (loads === 1) return new Promise<Response>((resolve) => answers.push(resolve))
+      return Promise.resolve(new Response(JSON.stringify(goodData('Fresh')), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    })
+    useAuthStore.setState({ account: STUDENT, guest: false })
+    render(<App />)
+
+    // Waiting is quiet, and the menu is already usable.
+    expect(await screen.findByRole('navigation', { name: 'Main menu' })).toBeInTheDocument()
+    expect(screen.queryByText('That took longer than expected')).not.toBeInTheDocument()
+    await act(async () => {
+      vi.advanceTimersByTime(8100)
+    })
+    expect(await screen.findByRole('heading', { name: 'That took longer than expected' })).toBeInTheDocument()
+
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('heading', { level: 1, name: /good .*, Fresh/i })).toBeInTheDocument()
+
+    // The first try finally answers, with older data. It is ignored.
+    await act(async () => {
+      answers[0]!(new Response(JSON.stringify(goodData('Stale')), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    })
+    expect(screen.getByRole('heading', { level: 1, name: /good .*, Fresh/i })).toBeInTheDocument()
+    expect(screen.queryByText(/Stale/)).not.toBeInTheDocument()
+  })
+
+  it('tells someone offline with nothing saved what is missing, and what to do', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    mockApi({ ...options, ...emptyAccount(STUDENT), 'GET /api/data': () => [503, { error: 'x' }] })
+    useAuthStore.setState({ account: STUDENT, guest: false })
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: "You're offline" })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled()
+    // The rest of the app is still reachable.
+    expect(screen.getByRole('navigation', { name: 'Main menu' })).toBeInTheDocument()
+  })
+
+  it('keeps the page usable and says what still works when the connection drops', async () => {
+    mockApi({ ...options, ...emptyAccount(STUDENT) })
+    useAuthStore.setState({ account: STUDENT, guest: false })
+    render(<App />)
+    expect(await screen.findByRole('heading', { level: 1, name: /good .*, Test/i })).toBeInTheDocument()
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    act(() => void window.dispatchEvent(new Event('offline')))
+    expect(await screen.findByRole('alert')).toHaveTextContent("You're offline. You can still use what's saved on this device.")
+    expect(screen.getByRole('heading', { level: 1, name: /good .*, Test/i })).toBeInTheDocument()
+  })
+
+  it('does not claim a save that did not happen, and retrying the save clears the warning', async () => {
+    useAuthStore.setState({ account: null, guest: true })
+    useStorageHealth.setState({ ok: false })
+    render(<App />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent("Your latest changes haven't been saved on this device")
+    expect(alert).not.toHaveTextContent(/are saved on this device/)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry save' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    expect(useStorageHealth.getState().ok).toBe(true)
   })
 })

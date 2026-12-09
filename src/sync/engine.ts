@@ -244,9 +244,11 @@ export class SyncEngine {
   // --- Signing in and out ---------------------------------------------------
 
   /** Shows this account's data, loading it first, and saves what an earlier visit left unsaved. */
-  async open(account: Account): Promise<void> {
+  async open(account: Account, { again = false } = {}): Promise<void> {
     const sync = useSyncStore.getState()
-    if (sync.accountId === account.id && sync.phase !== 'load-error') {
+    // `again` is a deliberate retry: it starts a new try even while the last one is still waiting.
+    // The earlier try's epoch is out of date from then on, so its late answer is ignored.
+    if (!again && sync.accountId === account.id && sync.phase !== 'load-error') {
       if (this.open_) this.open_.account = account
       return
     }
@@ -261,6 +263,7 @@ export class SyncEngine {
       message: null,
       heldFor: this.heldFor(account.id),
       features: [],
+      refreshing: false,
     })
 
     try {
@@ -477,6 +480,16 @@ export class SyncEngine {
     return { error: message ?? 'Your account could not take this.' }
   }
 
+  /**
+   * Tries again to keep the unsaved changes on this device. It only writes what is already on screen,
+   * so it can never lose an edit. Whether it worked shows in `local`.
+   */
+  retryLocalSave(): void {
+    if (this.open_) return this.keepNow()
+    // A guest: set each store to itself, which makes its persistence write the current state again.
+    for (const store of STORES) (store.setState as (s: unknown) => void)({ ...store.getState() })
+  }
+
   retryNow(): Promise<void> {
     this.retryDelay = 0
     return this.save()
@@ -565,6 +578,7 @@ export class SyncEngine {
     const epoch = this.epoch
     const { base, revision } = open
     this.lastChecked = Date.now()
+    useSyncStore.setState({ refreshing: true })
     try {
       const res = await withTimeout(request<LoadResponse>('GET', `/data?since=${revision}`))
       // A save that finished meanwhile knows more than this answer.
@@ -594,6 +608,9 @@ export class SyncEngine {
       if (useSyncStore.getState().status === 'unsaved') this.schedule(SAVE_DELAY)
     } catch (err) {
       if (epoch === this.epoch && isStatus(err, 401)) useAuthStore.getState().sessionEnded()
+    } finally {
+      // The page kept showing what it had the whole time; this only turns the small indicator off.
+      if (useSyncStore.getState().refreshing) useSyncStore.setState({ refreshing: false })
     }
   }
 
