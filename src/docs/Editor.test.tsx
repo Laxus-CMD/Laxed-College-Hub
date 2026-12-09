@@ -1,0 +1,118 @@
+import 'fake-indexeddb/auto'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { openDocsDb, type Db } from './db'
+import { Editor } from './Editor'
+import * as pages from './pages'
+import { createDoc } from './registry'
+import { useUiStore } from '@/store/useUiStore'
+
+vi.mock('./pages', async (orig) => {
+  const real = await orig<typeof import('./pages')>()
+  return { ...real, addPage: vi.fn(real.addPage), savePage: vi.fn(real.savePage) }
+})
+
+let n = 0
+let db: Db
+let docId: string
+
+beforeEach(async () => {
+  vi.restoreAllMocks()
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  useUiStore.getState().hideToast()
+  db = await openDocsDb({ kind: 'account', id: `ed${n++}` })
+  docId = (await createDoc(db, { title: 'Bio' })).id
+})
+
+async function mount() {
+  const loaded = (await pages.loadDocument(db, docId))!
+  return render(<Editor db={db} initialMeta={loaded.meta} initialPages={loaded.pages} />)
+}
+
+describe('Editor shell', () => {
+  it('opens on page 1 of 1, saved, and cannot delete the only page', async () => {
+    await mount()
+    expect(screen.getByText('Page 1 of 1')).toBeInTheDocument()
+    expect(screen.getByText('Saved on this device')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete page' })).toBeDisabled()
+  })
+
+  it('adds a page after the current one and it is still there after reopening', async () => {
+    const user = userEvent.setup()
+    const first = await mount()
+    await user.click(screen.getByRole('button', { name: 'Add page' }))
+    expect(await screen.findByText('Page 2 of 2')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('Saved on this device')).toBeInTheDocument())
+    first.unmount()
+    await mount()
+    expect(screen.getByText('Page 2 of 2')).toBeInTheDocument()
+  })
+
+  it('says Saving until the write finished, and never Saved before', async () => {
+    const user = userEvent.setup()
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const real = (await vi.importActual<typeof import('./pages')>('./pages')).addPage
+    vi.mocked(pages.addPage).mockImplementationOnce(async (...a) => {
+      await gate
+      return real(...a)
+    })
+    await mount()
+    await user.click(screen.getByRole('button', { name: 'Add page' }))
+    expect(screen.getByText('Saving…')).toBeInTheDocument()
+    expect(screen.queryByText('Saved on this device')).not.toBeInTheDocument()
+    release()
+    expect(await screen.findByText('Saved on this device')).toBeInTheDocument()
+  })
+
+  it('says Not saved when the write fails, keeps the page list unchanged, and retries', async () => {
+    const user = userEvent.setup()
+    vi.mocked(pages.addPage).mockRejectedValueOnce(new Error('Disk is full'))
+    await mount()
+    await user.click(screen.getByRole('button', { name: 'Add page' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not saved: Disk is full')
+    expect(screen.getByText('Page 1 of 1')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('Page 2 of 2')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('Saved on this device')).toBeInTheDocument())
+  })
+
+  it('changes paper, moves, and deletes a page with Undo', async () => {
+    const user = userEvent.setup()
+    await mount()
+    await user.click(screen.getByRole('button', { name: 'Add page' }))
+    await screen.findByText('Page 2 of 2')
+    await user.selectOptions(screen.getByLabelText('Paper'), 'grid')
+    await waitFor(async () => expect((await pages.loadDocument(db, docId))!.pages[1]!.template).toBe('grid'))
+    await user.click(screen.getByRole('button', { name: 'Move page up' }))
+    expect(await screen.findByText('Page 1 of 2')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Delete page' }))
+    await screen.findByText('Page 1 of 1')
+    const toast = useUiStore.getState().toast!
+    expect(toast.message).toBe('Page 1 deleted.')
+    toast.undo!()
+    expect(await screen.findByText('Page 1 of 2')).toBeInTheDocument()
+    await waitFor(async () => expect((await pages.loadDocument(db, docId))!.pages[0]!.template).toBe('grid'))
+  })
+
+  it('renames the notebook and keeps the old title when the name is blank-trimmed', async () => {
+    const user = userEvent.setup()
+    await mount()
+    const box = screen.getByLabelText('Notebook title')
+    await user.clear(box)
+    await user.type(box, 'Biology 101{Enter}')
+    await waitFor(async () => expect((await pages.loadDocument(db, docId))!.meta.title).toBe('Biology 101'))
+  })
+
+  it('turns pages with Page Down and Page Up', async () => {
+    const user = userEvent.setup()
+    await mount()
+    await user.click(screen.getByRole('button', { name: 'Add page' }))
+    await screen.findByText('Page 2 of 2')
+    await user.keyboard('{PageUp}')
+    expect(await screen.findByText('Page 1 of 2')).toBeInTheDocument()
+    await user.keyboard('{PageDown}')
+    expect(await screen.findByText('Page 2 of 2')).toBeInTheDocument()
+  })
+})

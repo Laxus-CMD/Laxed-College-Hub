@@ -3,8 +3,9 @@ import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { navigate } from '@/lib/route'
 import { useAuthStore } from '@/store/useAuthStore'
-import type { DocMeta } from './db'
-import { getDoc, markOpened } from './registry'
+import { Editor } from './Editor'
+import { loadDocument, type Loaded } from './pages'
+import { markOpened } from './registry'
 import { currentOwner, useDocsStore } from './useDocsStore'
 
 /**
@@ -17,7 +18,7 @@ export default function DocPage({ id }: { id: string }) {
   const open = useDocsStore((s) => s.open)
   const account = useAuthStore((s) => s.account)
   const guest = useAuthStore((s) => s.guest)
-  const [loaded, setLoaded] = useState<{ id: string; doc: DocMeta | null } | null>(null)
+  const [loaded, setLoaded] = useState<{ id: string; doc: Loaded | null } | null>(null)
   // Undefined while the document for this id is still being read, so a new id never shows the previous one.
   const doc = loaded?.id === id ? loaded.doc : undefined
 
@@ -29,7 +30,7 @@ export default function DocPage({ id }: { id: string }) {
   useEffect(() => {
     if (!db) return
     let live = true
-    getDoc(db, id).then(
+    loadDocument(db, id).then(
       (d) => {
         if (!live) return
         setLoaded({ id, doc: d ?? null })
@@ -41,6 +42,9 @@ export default function DocPage({ id }: { id: string }) {
       live = false
     }
   }, [db, id])
+
+  // The editor owns the whole screen. Everything else (opening, failing, not found) sits in a plain page.
+  if (status !== 'failed' && doc) return <Editor key={doc.meta.id} db={db!} initialMeta={doc.meta} initialPages={doc.pages} />
 
   return (
     <div className="mx-auto flex min-h-svh max-w-[1180px] flex-col gap-4 px-4 py-4 sm:px-6">
@@ -56,13 +60,11 @@ export default function DocPage({ id }: { id: string }) {
         <p role="status" className="text-muted">
           Opening…
         </p>
-      ) : doc === null ? (
+      ) : (
         <div role="alert">
           <h1 className="text-2xl font-semibold">This notebook is not on this device</h1>
           <p className="mt-1 text-muted">It may have been deleted, or it belongs to another account.</p>
         </div>
-      ) : (
-        <h1 className="text-2xl font-semibold tracking-[-0.02em]">{doc.title}</h1>
       )}
     </div>
   )

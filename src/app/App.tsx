@@ -111,6 +111,7 @@ export default function App() {
         <ErrorBoundary key={docId} fallback={(reset) => <SectionFallback onRetry={reset} />}>
           <DocPage id={docId} />
         </ErrorBoundary>
+        <ToastHost />
         <AppearanceHost />
       </>
     )
