@@ -64,9 +64,5 @@ export function openDocsDb(owner: Owner): Promise<Db> {
       db.createObjectStore('pages', { keyPath: ['docId', 'pageId'] }).createIndex('by-doc', 'docId')
       db.createObjectStore('outbox', { keyPath: 'opId' }).createIndex('by-doc', 'docId')
     },
-    blocking() {
-      // Another tab wants to upgrade or delete this database. Let go so it can.
-      // The open connection is closed by the caller through the returned handle's own lifecycle.
-    },
   })
 }
