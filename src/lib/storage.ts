@@ -54,12 +54,30 @@ const safeStorage: Storage = {
     try {
       localStorage.setItem(key, value)
       memory.delete(key)
-      healthy(true)
+      // Healthy only when nothing is still held in memory: one key getting through must not hide another that did not.
+      healthy(memory.size === 0)
     } catch {
       memory.set(key, value)
       healthy(false)
     }
   },
+}
+
+/**
+ * Tries again to write everything the browser refused, whichever store it belongs to (the theme and
+ * layout included, which no store re-writes by itself). Returns whether nothing is left in memory.
+ */
+export function retryDeviceWrites(): boolean {
+  for (const [key, value] of [...memory]) {
+    try {
+      localStorage.setItem(key, value)
+      memory.delete(key)
+    } catch {
+      /* still refused: it stays in memory and the warning stays */
+    }
+  }
+  healthy(memory.size === 0)
+  return memory.size === 0
 }
 
 /** Always kept in this browser: the theme and who is signed in. */

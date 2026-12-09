@@ -6,6 +6,7 @@ import type { Account } from '@/features/auth/api'
 import { resetStores } from '@/test/seed'
 import { useStorageHealth } from '@/lib/storage'
 import { useAuthStore } from '@/store/useAuthStore'
+import { THEME_STORAGE_KEY, useThemeStore } from '@/store/useThemeStore'
 import { useTaskStore } from '@/store/useTaskStore'
 import { listPending, savePending } from '@/sync/pending'
 import { useSyncStore } from '@/sync/useSyncStore'
@@ -590,5 +591,27 @@ describe('recovery states', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Retry save' }))
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
     expect(useStorageHealth.getState().ok).toBe(true)
+  })
+
+  it('retrying the save also rewrites a theme write the browser refused, and keeps the warning while it is still refused', async () => {
+    useAuthStore.setState({ account: null, guest: true })
+    const real = Storage.prototype.setItem
+    let full = true
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (full && key === THEME_STORAGE_KEY) throw new DOMException('full', 'QuotaExceededError')
+      return real.call(this, key, value)
+    })
+    useThemeStore.getState().setTheme('dark')
+    render(<App />)
+    const user = userEvent.setup()
+    expect(await screen.findByRole('alert')).toHaveTextContent("Your latest changes haven't been saved on this device")
+    // Storage still refuses the theme: the warning must stay.
+    await user.click(screen.getByRole('button', { name: 'Retry save' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent("Your latest changes haven't been saved on this device")
+    full = false
+    await user.click(screen.getByRole('button', { name: 'Retry save' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    expect(useStorageHealth.getState().ok).toBe(true)
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toContain('dark')
   })
 })

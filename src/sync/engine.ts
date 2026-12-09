@@ -1,7 +1,7 @@
 import { accountsApi, ApiError, request, type Account } from '@/features/auth/api'
 import { API_FEATURES, type ApiFeature } from '@/types'
 import { uid } from '@/lib/cn'
-import { setDeviceStorage } from '@/lib/storage'
+import { retryDeviceWrites, setDeviceStorage } from '@/lib/storage'
 import { useAuthStore } from '@/store/useAuthStore'
 import { useGradeStore } from '@/store/useGradeStore'
 import { useNoteStore } from '@/store/useNoteStore'
@@ -485,6 +485,8 @@ export class SyncEngine {
    * so it can never lose an edit. Whether it worked shows in `local`.
    */
   retryLocalSave(): void {
+    // First everything the browser refused, whichever key: the theme and layout belong to no store below.
+    retryDeviceWrites()
     if (this.open_) return this.keepNow()
     // A guest: set each store to itself, which makes its persistence write the current state again.
     for (const store of STORES) (store.setState as (s: unknown) => void)({ ...store.getState() })
