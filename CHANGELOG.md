@@ -10,9 +10,9 @@ Patch release: compatible fixes (PR #28). Written from the PR description and me
 
 ### Fixed
 
-- **A delayed or duplicate save from one browser tab can no longer overwrite newer edits (PR #28).** Each tab numbers its saves and the server skips an older or repeated one. A final edit that reverses a save whose outcome was unknown is kept and sent, including after the tab closes and recovery.
+- **The server tracks each tab's save order and skips delayed or duplicate saves while it retains that tab's sequence record (PR #28).** Each tab numbers its saves. Older apps can omit the number, and the server forgets records for tabs inactive for 30 days and limits how many it keeps per student, so this is not a guarantee in every case. A final edit that reverses a save whose outcome was unknown is kept and sent, including after the tab closes and recovery.
 - Concurrent admin changes can no longer remove the last admin (PR #28).
-- Saves now time out per transaction (PR #28).
+- Database saves now limit how long they can wait for a lock, run a statement, or sit idle in a transaction (PR #28).
 
 ### For operators
 
