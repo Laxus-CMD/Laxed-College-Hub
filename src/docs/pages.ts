@@ -17,7 +17,7 @@ export interface Paper {
 
 export const MAX_PAGES = 500
 
-const uid = (): string => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+export const uid = (): string => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 
 let ops = 0
 const opId = (): string => `op-${Date.now().toString(36)}-${(ops++).toString(36)}-${Math.random().toString(36).slice(2, 6)}`
@@ -96,6 +96,26 @@ export function insertPage(db: Db, docId: string, index: number, page: Page, now
     const at = Math.max(0, Math.min(index, meta.pageOrder.length))
     const pageOrder = [...meta.pageOrder.slice(0, at), page.id, ...meta.pageOrder.slice(at)]
     await writePage(tx, docId, page, now)
+    const next = { ...meta, pageOrder, current: at, updatedAt: now }
+    await tx.objectStore('docs').put(next)
+    return next
+  })
+}
+
+/** Inserts several pages in one transaction (a PDF import): all of them or none. The first becomes current. */
+export function insertPages(db: Db, docId: string, index: number, list: Page[], now = Date.now()): Promise<DocMeta> {
+  return atomic(db, async (tx) => {
+    const meta = await getMeta(tx, docId)
+    if (!list.length) return meta
+    if (meta.pageOrder.length + list.length > MAX_PAGES) throw new Error(`A notebook holds up to ${MAX_PAGES} pages. This would make ${meta.pageOrder.length + list.length}.`)
+    const at = Math.max(0, Math.min(index, meta.pageOrder.length))
+    const seen = new Set(meta.pageOrder)
+    for (const page of list) {
+      if (seen.has(page.id)) throw new Error('That page is already in this notebook.')
+      seen.add(page.id)
+      await writePage(tx, docId, page, now)
+    }
+    const pageOrder = [...meta.pageOrder.slice(0, at), ...list.map((x) => x.id), ...meta.pageOrder.slice(at)]
     const next = { ...meta, pageOrder, current: at, updatedAt: now }
     await tx.objectStore('docs').put(next)
     return next

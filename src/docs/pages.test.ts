@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { openDocsDb, type Db } from './db'
 import { newPage, type Stroke } from './ink'
-import { addPage, duplicatePage, insertPage, loadDocument, movePage, removePage, savePage, setCurrentPage } from './pages'
+import { MAX_PAGES, addPage, duplicatePage, insertPage, insertPages, loadDocument, movePage, removePage, savePage, setCurrentPage } from './pages'
 import { createDoc } from './registry'
 
 let n = 0
@@ -140,5 +140,32 @@ describe('paper carries over', () => {
     await savePage(db, docId, { ...d.page, rev: 1 })
     const l = (await loadDocument(db, docId))!
     expect(l.pages[2]).toMatchObject({ spacing: 'wide', landscape: true })
+  })
+})
+
+describe('insertPages', () => {
+  const pdfPage = (id: string) => ({ id, template: 'blank' as const, strokes: [], rev: 0, background: { asset: 'e'.repeat(64), page: 1, w: 820, h: 1060 } })
+
+  it('adds several pages after a position in one step, and the first becomes current', async () => {
+    const first = (await order())[0]!
+    const meta = await insertPages(db, docId, 1, [pdfPage('a'), pdfPage('b'), pdfPage('c')])
+    expect(meta.pageOrder).toEqual([first, 'a', 'b', 'c'])
+    expect(meta.current).toBe(1)
+    const loaded = (await loadDocument(db, docId))!
+    expect(loaded.pages[2]!.background).toMatchObject({ page: 1 })
+    expect(await db.count('pages')).toBe(3)
+  })
+
+  it('adds all of them or none: a failure part way leaves the notebook as it was', async () => {
+    await expect(insertPages(db, docId, 1, [pdfPage('a'), pdfPage('a')])).rejects.toThrow(/already in this notebook/)
+    expect(await order()).toHaveLength(1)
+    expect(await db.count('pages')).toBe(0)
+    expect(await db.count('outbox')).toBe(0)
+  })
+
+  it('refuses to go past the page limit', async () => {
+    const many = Array.from({ length: MAX_PAGES }, (_, i) => pdfPage(`m${i}`))
+    await expect(insertPages(db, docId, 1, many)).rejects.toThrow(/up to 500 pages/)
+    expect(await order()).toHaveLength(1)
   })
 })

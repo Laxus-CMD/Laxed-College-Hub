@@ -30,6 +30,28 @@ export interface ImageObject {
 
 export type PageObject = TextObject | ImageObject
 
+/** A page that shows one page of an imported PDF underneath its ink. The PDF itself is never modified. */
+export interface PdfBackground {
+  /** SHA-256 of the stored PDF bytes. */
+  asset: string
+  /** 1-based page number inside that PDF. */
+  page: number
+  /** Page size in page units: the PDF page fitted to the notebook's width. */
+  w: number
+  h: number
+}
+
+export const MAX_PDF_PAGES = 200
+
+export function cleanBackground(raw: unknown): PdfBackground | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const b = raw as Record<string, unknown>
+  if (typeof b.asset !== 'string' || !SHA256.test(b.asset)) return null
+  if (!Number.isInteger(b.page) || (b.page as number) < 1 || (b.page as number) > MAX_PDF_PAGES) return null
+  if (!num(b.w, 100, 4000) || !num(b.h, 100, 8000)) return null
+  return { asset: b.asset, page: b.page as number, w: b.w, h: b.h }
+}
+
 export const MAX_OBJECTS = 200
 export const MAX_TEXT = 5000
 export const MIN_TEXT_SIZE = 8
@@ -76,6 +98,10 @@ export function cleanObjects(raw: unknown): PageObject[] {
 /** Asset hashes a page's pictures need. */
 export const assetsOf = (objects: readonly PageObject[] | undefined): string[] =>
   [...new Set((objects ?? []).flatMap((o) => (o.kind === 'image' ? [o.asset] : [])))]
+
+/** Every stored file a page needs: its pictures and its PDF. */
+export const pageAssets = (page: { objects?: readonly PageObject[]; background?: PdfBackground }): string[] =>
+  [...new Set([...assetsOf(page.objects), ...(page.background ? [page.background.asset] : [])])]
 
 /** Fits a picture of the given pixel size into a box of at most `maxW` x `maxH`, never enlarging it. */
 export function fitImage(pxW: number, pxH: number, maxW: number, maxH: number): { w: number; h: number } {

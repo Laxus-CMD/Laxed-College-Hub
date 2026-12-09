@@ -8,6 +8,18 @@ import * as pages from './pages'
 import { createDoc } from './registry'
 import { useUiStore } from '@/store/useUiStore'
 
+const fakePdf = (pages: number) => async () => ({
+  numPages: pages,
+  sizes: Array.from({ length: pages }, (_, i) => ({ w: 612, h: i === 1 ? 612 : 792 })),
+  render: () => ({ done: Promise.resolve(), cancel() {} }),
+  destroy() {},
+})
+let pdfPages = 3
+vi.mock('./pdf', async (orig) => {
+  const real = await orig<typeof import('./pdf')>()
+  return { ...real, loadWithPdfJs: () => fakePdf(pdfPages)(), readPdf: (f: Blob) => real.readPdf(f, () => fakePdf(pdfPages)()) }
+})
+
 vi.mock('./pages', async (orig) => {
   const real = await orig<typeof import('./pages')>()
   return { ...real, addPage: vi.fn(real.addPage), savePage: vi.fn(real.savePage) }
@@ -187,5 +199,36 @@ describe('Editor shell', () => {
     await waitFor(() => expect(useUiStore.getState().toast?.message).toMatch(/Only PNG, JPEG, WebP and GIF/))
     expect(await db.count('assets')).toBe(1)
     vi.unstubAllGlobals()
+  })
+
+  it('imports a PDF as one page per PDF page, keeps the original bytes, and ink goes on top', async () => {
+    const user = userEvent.setup()
+    pdfPages = 3
+    const first = await mount()
+    const file = new File(['%PDF-1.7 fake body'], 'lecture.pdf', { type: 'application/pdf' })
+    await user.upload(screen.getByLabelText('Import PDF'), file)
+    expect(await screen.findByText('Page 2 of 4')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('Saved on this device')).toBeInTheDocument())
+    const loaded = (await pages.loadDocument(db, docId))!
+    expect(loaded.pages.map((p) => p.background?.page)).toEqual([undefined, 1, 2, 3])
+    // A square PDF page keeps its square shape; the notebook width stays fixed.
+    expect(loaded.pages[2]!.background).toMatchObject({ w: 820, h: 820 })
+    const stored = await db.get('assets', loaded.pages[1]!.background!.asset)
+    expect(stored!.mime).toBe('application/pdf')
+    expect(new TextDecoder().decode(stored!.bytes)).toBe('%PDF-1.7 fake body')
+    expect(screen.getByRole('combobox', { name: 'Paper' })).toBeDisabled()
+    expect(useUiStore.getState().toast?.message).toBe('Added 3 PDF pages.')
+    first.unmount()
+    await mount()
+    expect(screen.getByText('Page 2 of 4')).toBeInTheDocument()
+  })
+
+  it('says why a file that is not a PDF was refused and changes nothing', async () => {
+    const user = userEvent.setup()
+    await mount()
+    await user.upload(screen.getByLabelText('Import PDF'), new File(['<html>'], 'x.pdf', { type: 'application/pdf' }))
+    await waitFor(() => expect(useUiStore.getState().toast?.message).toBe('That file is not a PDF.'))
+    expect(screen.getByText('Page 1 of 1')).toBeInTheDocument()
+    expect(await db.count('assets')).toBe(0)
   })
 })

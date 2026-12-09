@@ -2,10 +2,12 @@ import { useEffect, useRef } from 'react'
 import { drawTemplate, pageSize, type Page } from './ink'
 
 /** Paper only: lines, grid or dots. It is never part of the ink data, so changing it cannot touch a stroke. */
-export function PaperCanvas({ page, dark, width, className }: { page: Pick<Page, 'template' | 'spacing' | 'landscape'>; dark: boolean; width?: number; className?: string }) {
+export function PaperCanvas({ page, dark, width, className }: { page: Pick<Page, 'template' | 'spacing' | 'landscape' | 'background'>; dark: boolean; width?: number; className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const { w, h } = pageSize(page)
-  const { template, spacing } = page
+  // A PDF page brings its own paper: only a white sheet of its size is drawn here (thumbnails use this).
+  const template = page.background ? 'blank' : page.template
+  const { spacing } = page
   useEffect(() => {
     const c = ref.current
     const ctx = c?.getContext('2d')

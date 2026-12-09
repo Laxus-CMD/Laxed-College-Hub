@@ -3,7 +3,7 @@
  * templates that stay independent of the ink. Pure: no DOM, no storage.
  */
 
-import { cleanObjects, type PageObject } from './objects'
+import { cleanBackground, cleanObjects, type PageObject, type PdfBackground } from './objects'
 
 export type Tool = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'objects'
 export type Template = 'blank' | 'lined' | 'grid' | 'dotted' | 'engineering' | 'cornell'
@@ -33,6 +33,8 @@ export interface Page {
   /** Absent means portrait. Only changed while the page is empty, so no ink can fall off the page. */
   landscape?: boolean
   strokes: Stroke[]
+  /** A PDF page shown under the ink. When present it decides the page size and the paper is not drawn. */
+  background?: PdfBackground
   /** Text boxes and pictures. Absent means none. */
   objects?: PageObject[]
   /** Counts accepted local changes. */
@@ -342,7 +344,8 @@ export function simplify(pts: number[], tolerance: number): number[] {
   return out
 }
 
-export const pageSize = (p: Pick<Page, 'landscape'>): { w: number; h: number } => (p.landscape ? { w: PORTRAIT.h, h: PORTRAIT.w } : PORTRAIT)
+export const pageSize = (p: Pick<Page, 'landscape' | 'background'>): { w: number; h: number } =>
+  p.background ? { w: p.background.w, h: p.background.h } : p.landscape ? { w: PORTRAIT.h, h: PORTRAIT.w } : PORTRAIT
 
 /** Quantised, versioned form for storage: 0.1 px positions and 1/100 pressure. */
 export interface EncodedPage {
@@ -351,6 +354,7 @@ export interface EncodedPage {
   template: Template
   spacing?: Spacing
   landscape?: boolean
+  background?: PdfBackground
   objects?: PageObject[]
   rev: number
   strokes: { id: string; tool: 'pen' | 'highlighter'; color: string; size: number; pts: number[] }[]
@@ -364,6 +368,7 @@ export function encodePage(page: Page): EncodedPage {
     // Only written when they differ from the default, so a plain page encodes exactly as before.
     ...(page.spacing && page.spacing !== 'normal' ? { spacing: page.spacing } : {}),
     ...(page.landscape ? { landscape: true } : {}),
+    ...(page.background ? { background: page.background } : {}),
     ...(page.objects?.length ? { objects: page.objects } : {}),
     rev: page.rev,
     strokes: page.strokes.map((s) => ({ ...s, pts: s.pts.map((v, i) => (i % 3 === 2 ? Math.round(v * 100) / 100 : Math.round(v * 10) / 10)) })),
@@ -373,11 +378,13 @@ export function encodePage(page: Page): EncodedPage {
 export function decodePage(e: EncodedPage): Page {
   if (e.schema !== 1) throw new Error(`Unsupported page schema ${String(e.schema)}`)
   const objects = cleanObjects(e.objects)
+  const background = cleanBackground(e.background)
   return {
     id: e.id,
     template: e.template,
     ...(e.spacing && SPACINGS.includes(e.spacing) ? { spacing: e.spacing } : {}),
     ...(e.landscape === true ? { landscape: true } : {}),
+    ...(background ? { background } : {}),
     ...(objects.length ? { objects } : {}),
     rev: e.rev,
     strokes: e.strokes,

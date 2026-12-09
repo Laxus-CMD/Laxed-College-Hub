@@ -22,6 +22,7 @@ import { MAX_OBJECTS, MAX_TEXT_SIZE, fitImage, type ImageObject, type TextObject
 import { ObjectLayer } from './ObjectLayer'
 import { useAssetUrls } from './useAssetUrls'
 import { PaperCanvas } from './PaperCanvas'
+import { PdfPageCanvas } from './PdfPageCanvas'
 import { paintAll, paintStroke, strokePath } from './render'
 
 export interface Pen {
@@ -351,7 +352,11 @@ export function InkSurface({
 
   return (
     <div className="relative w-full" style={{ aspectRatio: `${PAGE_W} / ${PAGE_H}` }}>
-      <PaperCanvas page={page} dark={false} className="absolute inset-0 block h-full w-full" />
+      {page.background ? (
+        <PdfPageCanvas db={db} bg={page.background} className="absolute inset-0 block h-full w-full" />
+      ) : (
+        <PaperCanvas page={page} dark={false} className="absolute inset-0 block h-full w-full" />
+      )}
       {objectsOn ? null : objectLayer(false)}
       <canvas ref={ink} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />
       <canvas

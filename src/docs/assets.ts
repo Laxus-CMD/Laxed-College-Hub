@@ -1,5 +1,5 @@
 import type { Db } from './db'
-import { assetsOf } from './objects'
+import { pageAssets } from './objects'
 import { decodePage } from './ink'
 
 /**
@@ -43,7 +43,7 @@ export async function gcAssets(db: Db): Promise<number> {
   const used = new Set<string>()
   for (const row of await db.getAll('pages')) {
     try {
-      for (const h of assetsOf(decodePage(row.data).objects)) used.add(h)
+      for (const h of pageAssets(decodePage(row.data))) used.add(h)
     } catch {
       // A page from a newer app version cannot be read here; keep everything rather than risk deleting its pictures.
       return 0

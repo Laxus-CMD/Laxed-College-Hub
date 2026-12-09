@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronDown, ChevronUp, Copy, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronUp, Copy, FileText, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Input, Select } from '@/components/ui/Field'
@@ -11,8 +11,10 @@ import { InkSurface, type InkControls, type Pen } from './InkSurface'
 import { InkToolbar } from './InkToolbar'
 import { DEFAULT_PEN } from './penDefaults'
 import { PaperCanvas } from './PaperCanvas'
-import { addPage, duplicatePage, insertPage, movePage, removePage, savePage, setCurrentPage } from './pages'
+import { addPage, duplicatePage, insertPage, insertPages, uid, movePage, removePage, savePage, setCurrentPage } from './pages'
 import { ImageRefused, prepareImage, putAsset } from './assets'
+import { PdfRefused, readPdf } from './pdf'
+import { releasePdf } from './pdfCache'
 import { renameDoc } from './registry'
 
 type Status = 'saved' | 'saving' | 'failed'
@@ -64,6 +66,7 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
   const [histories] = useState(() => new Map<string, History>())
   const [, tick] = useState(0)
   const [selected, setSelected] = useState(0)
+  const [importing, setImporting] = useState(false)
   const controls = useRef<InkControls>(null)
   const latest = useRef(new Map<string, Page>())
   const queued = useRef(new Set<string>())
@@ -129,6 +132,26 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
       if (!controls.current?.addImage({ asset, width: img.width, height: img.height, alt })) showToast({ message: 'This page already holds the most text boxes and pictures it can.' })
     } catch (err) {
       showToast({ message: err instanceof ImageRefused ? err.message : 'That picture could not be added. Nothing was changed.' })
+    }
+  }
+
+  /** A PDF becomes one notebook page per PDF page, inserted after the current page. */
+  const importPdf = async (file: File) => {
+    setImporting(true)
+    try {
+      const pdf = await readPdf(file)
+      const asset = await putAsset(db, pdf.bytes, 'application/pdf')
+      const added: Page[] = pdf.pages.map((bg) => ({ id: uid(), template: 'blank', strokes: [], rev: 0, background: { asset, ...bg } }))
+      const at = index + 1
+      await commit(async () => {
+        setMeta(await insertPages(db, meta.id, at, added))
+        setPages((p) => [...p.slice(0, at), ...added, ...p.slice(at)])
+      })
+      showToast({ message: `Added ${added.length} PDF ${added.length === 1 ? 'page' : 'pages'}.` })
+    } catch (err) {
+      showToast({ message: err instanceof PdfRefused ? err.message : 'That PDF could not be added. Nothing was changed.' })
+    } finally {
+      setImporting(false)
     }
   }
 
@@ -228,6 +251,9 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
     return () => window.removeEventListener('keydown', onKey)
   })
 
+  // The open PDF is released when the notebook closes.
+  useEffect(() => releasePdf, [])
+
   // Closing the tab while a change is being written is the one thing a student can do to lose it.
   useEffect(() => {
     if (status !== 'saving') return
@@ -301,6 +327,22 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
               <Copy className="size-4" aria-hidden="true" />
               Duplicate
             </Button>
+            <label className="motion-press inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-fill px-3 text-[13px] font-medium text-ink hover:bg-fill-strong pointer-coarse:h-9 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent-fill">
+              <FileText className="size-4" aria-hidden="true" />
+              {importing ? 'Importing…' : 'Import PDF'}
+              <input
+                type="file"
+                accept="application/pdf"
+                className="sr-only"
+                aria-label="Import PDF"
+                disabled={importing}
+                onChange={(e) => {
+                  const f = e.target.files?.[0]
+                  e.target.value = ''
+                  if (f) void importPdf(f)
+                }}
+              />
+            </label>
             <IconButton label="Move page up" disabled={index === 0} onClick={() => void move(index - 1)}>
               <ChevronUp className="size-4" aria-hidden="true" />
             </IconButton>
@@ -311,6 +353,7 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
               aria-label="Paper"
               className="h-8 w-36 text-[13px]"
               value={page.template}
+              disabled={!!page.background}
               onChange={(e) => void setTemplate(e.target.value as Template)}
             >
               {TEMPLATES.map((t) => (
@@ -319,7 +362,7 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
                 </option>
               ))}
             </Select>
-            <Select aria-label="Line spacing" className="h-8 w-32 text-[13px]" value={page.spacing ?? 'normal'} onChange={(e) => void setPaper({ spacing: e.target.value as Spacing })}>
+            <Select aria-label="Line spacing" className="h-8 w-32 text-[13px]" value={page.spacing ?? 'normal'} disabled={!!page.background} onChange={(e) => void setPaper({ spacing: e.target.value as Spacing })}>
               {SPACINGS.map((sp) => (
                 <option key={sp} value={sp}>
                   {SPACING_LABEL[sp]}
@@ -328,8 +371,8 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
             </Select>
             <Button
               size="sm"
-              disabled={page.strokes.length > 0}
-              title={page.strokes.length ? 'Turn the page before writing on it: ink cannot be rotated with the paper' : undefined}
+              disabled={page.strokes.length > 0 || !!page.background}
+              title={page.background ? 'A PDF page keeps its own shape' : page.strokes.length ? 'Turn the page before writing on it: ink cannot be rotated with the paper' : undefined}
               onClick={() => void setPaper({ landscape: !page.landscape })}
             >
               {page.landscape ? 'Portrait' : 'Landscape'}

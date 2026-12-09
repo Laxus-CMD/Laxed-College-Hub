@@ -30,6 +30,7 @@
     "idb": "^8.0.4",
     "jose": "^6.2.18",
     "lucide-react": "^1.63.0",
+    "pdfjs-dist": "^6.5.438",
     "perfect-freehand": "^1.2.3",
     "pg": "^8.23.1",
     "react": "^19.3.1",
