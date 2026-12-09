@@ -25,6 +25,15 @@ export interface Pending {
   email: string
   /** The tab that made these changes. Sent as `clientId`. */
   clientId: string
+  /** Original writer's order, retained when another tab recovers this snapshot. */
+  sequence?: number
+  /**
+   * These changes include records put back to a confirmed state after a save whose outcome was unknown
+   * (see SyncEngine.touched). Sending them also records `sequence` on the server, which is what makes a
+   * delayed copy of that earlier save be skipped. So recovery must send an entry like this and get the
+   * server's answer before deleting it, even when the server already holds every value in it.
+   */
+  settles?: boolean
   /** The account revision the changes were made on. Sent as `baseRevision`. */
   revision: number
   changes: Changes
@@ -39,6 +48,12 @@ export interface Pending {
 
 /** Where unconfirmed changes are: nowhere, on this device, or only in this tab's memory. */
 export type Where = 'device' | 'memory'
+
+/**
+ * The largest order number the server accepts (15 decimal digits, see server/dataSchema.ts and
+ * tests/contract.test.ts, which keeps the two equal). A larger stored number would be refused every time.
+ */
+export const MAX_SYNC_SEQUENCE = 999_999_999_999_999
 
 const PREFIX = 'college-hub.pending.'
 const keyFor = (accountId: string, clientId: string) => `${PREFIX}${accountId}.${clientId}`
@@ -85,7 +100,9 @@ function parse(text: string | null): Pending | null {
   if (!ok) return null
   // Only feature names this app knows; anything else counts as not listed.
   const features = Array.isArray(p.features) ? API_FEATURES.filter((f) => (p.features as unknown[]).includes(f)) : undefined
-  return { ...(p as Pending), features }
+  // A damaged order number would be refused by the server every time, so send it as an older build did.
+  const sequence = Number.isSafeInteger(p.sequence) && p.sequence! >= 1 && p.sequence! <= MAX_SYNC_SEQUENCE ? p.sequence : undefined
+  return { ...(p as Pending), features, sequence, settles: p.settles === true ? true : undefined }
 }
 
 /**

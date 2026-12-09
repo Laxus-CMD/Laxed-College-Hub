@@ -40,6 +40,9 @@ export const QUOTAS = {
 
 export const MAX_NOTE_CHARS = 100_000
 
+/** The largest per-tab save order number: 15 decimal digits, equal to the app's MAX_SYNC_SEQUENCE (tests/contract.test.ts). */
+export const MAX_SYNC_SEQUENCE = 999_999_999_999_999
+
 /** Postgres cannot store NUL characters or half of an emoji, and both can come from pasted or cut-off text. */
 const clean = (s: string) => s.replaceAll('\0', '').replace(/\p{Surrogate}/gu, '�')
 

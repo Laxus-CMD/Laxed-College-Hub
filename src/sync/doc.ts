@@ -254,6 +254,58 @@ export function diff(from: Doc, to: Doc): Changes {
   return changes
 }
 
+/**
+ * Which records and profile fields a save touched. Kept while that save's outcome is unknown (it is
+ * on its way, or its answer was lost), so that an edit which later puts them back the way they were
+ * confirmed is still sent: the save may have been applied, and nothing else would undo it.
+ */
+export interface Touched {
+  ids: Record<Kind, string[]>
+  profile: (keyof DocProfile)[]
+}
+
+export function touchedBy(c: Changes): Touched {
+  const ids = {} as Record<Kind, string[]>
+  for (const k of KINDS) ids[k] = [...c.upsert[k].map((r) => r.id), ...c.remove[k]]
+  return { ids, profile: Object.keys(c.profile ?? {}) as (keyof DocProfile)[] }
+}
+
+export function joinTouched(a: Touched | null, b: Touched): Touched {
+  if (!a) return b
+  const ids = {} as Record<Kind, string[]>
+  for (const k of KINDS) ids[k] = [...new Set([...a.ids[k], ...b.ids[k]])]
+  return { ids, profile: [...new Set([...a.profile, ...b.profile])] }
+}
+
+/**
+ * `changes` plus the current state of everything in `touched` that they do not already cover: the
+ * record as it is now, or its removal when it is gone. Sending that settles what the account holds
+ * whether or not the earlier save was applied.
+ */
+export function reassert(changes: Changes, now: Doc, touched: Touched | null): Changes {
+  if (!touched) return changes
+  const out: Changes = {
+    upsert: { courses: [...changes.upsert.courses], sessions: [...changes.upsert.sessions], tasks: [...changes.upsert.tasks], notes: [...changes.upsert.notes], components: [...changes.upsert.components] },
+    remove: { courses: [...changes.remove.courses], sessions: [...changes.remove.sessions], tasks: [...changes.remove.tasks], notes: [...changes.remove.notes], components: [...changes.remove.components] },
+    ...(changes.profile ? { profile: { ...changes.profile } } : {}),
+  }
+  for (const kind of KINDS) {
+    const covered = new Set([...changes.upsert[kind].map((r) => r.id), ...changes.remove[kind]])
+    const current = new Map<string, Doc[Kind][number]>(now[kind].map((r) => [r.id, r]))
+    for (const id of touched.ids[kind]) {
+      if (covered.has(id)) continue
+      const record = current.get(id)
+      if (record) (out.upsert[kind] as object[]).push(record)
+      else out.remove[kind].push(id)
+    }
+  }
+  for (const key of touched.profile) {
+    if (out.profile && key in out.profile) continue
+    out.profile = { ...out.profile, [key]: now.profile[key] }
+  }
+  return out
+}
+
 export function isEmpty(c: Changes): boolean {
   return !c.profile && KINDS.every((k) => c.upsert[k].length === 0 && c.remove[k].length === 0)
 }

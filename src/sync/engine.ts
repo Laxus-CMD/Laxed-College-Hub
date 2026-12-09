@@ -9,7 +9,7 @@ import { useScheduleStore } from '@/store/useScheduleStore'
 import { useSettingsStore } from '@/store/useSettingsStore'
 import { useTaskStore } from '@/store/useTaskStore'
 import { useUiStore } from '@/store/useUiStore'
-import { apply, cleanDoc, diff, docsEqual, isEmpty, KINDS, readStores, writeStores, type Changes, type Doc, type DocProfile, type Kind } from '@/sync/doc'
+import { apply, cleanDoc, diff, docsEqual, isEmpty, joinTouched, KINDS, readStores, reassert, touchedBy, writeStores, type Changes, type Doc, type DocProfile, type Kind, type Touched } from '@/sync/doc'
 import { dropAllPending, dropPending, dropPendingIfSame, hasMemoryOnly, listPending, savePending, type Pending } from '@/sync/pending'
 import { CLOSED, useSyncStore, type LocalCopy } from '@/sync/useSyncStore'
 
@@ -165,11 +165,23 @@ export function notYetApplied(changes: Changes, server: Doc): Changes {
 export class SyncEngine {
   /** Tells the server which tab a save came from, so a retry is not mistaken for another device. */
   private readonly clientId = newClientId()
+  /**
+   * Order of this tab's saves. Snapshots, live saves and close-time saves share it.
+   * A kept snapshot can be numbered below a save that already applied a superset of it, because
+   * later saves always carry the earlier unconfirmed edits. The server then skips it, which is correct.
+   */
+  private sequence = 0
   private open_: Open | null = null
   /** Goes up on every sign-in and sign-out, so late answers for an earlier account are ignored. */
   private epoch = 0
   private applying = false
   private saving: Promise<void> | null = null
+  /**
+   * What a save touched while its outcome is unknown: it is on its way, or its answer was lost. The
+   * server may have applied it, so putting those records back the way the account last confirmed them
+   * is not 'no change': it has to be sent, and kept in this browser, until a later save is confirmed.
+   */
+  private touched: Touched | null = null
   private timer: ReturnType<typeof setTimeout> | undefined
   private keepTimer: ReturnType<typeof setTimeout> | undefined
   private firstUnsavedAt = 0
@@ -232,13 +244,14 @@ export class SyncEngine {
     clearTimeout(this.keepTimer)
     this.epoch++
     this.open_ = null
+    this.touched = null
     this.saving = null
     this.started = false
   }
 
   hasUnsaved(): boolean {
     if (hasMemoryOnly()) return true
-    return this.open_ !== null && (this.saving !== null || !docsEqual(this.open_.base, readStores()))
+    return this.open_ !== null && (this.saving !== null || this.touched !== null || !docsEqual(this.open_.base, readStores()))
   }
 
   // --- Signing in and out ---------------------------------------------------
@@ -304,13 +317,19 @@ export class SyncEngine {
    * Throws when the server cannot be reached, and then every entry stays for next time.
    */
   private async recover(open: Open, epoch: number): Promise<{ saved: number; refused: { entry: Pending; changes: Changes }[] }> {
-    const live = await liveTabs()
     let saved = 0
     const refused: { entry: Pending; changes: Changes }[] = []
+    if (!listPending(open.account.id).length) return { saved, refused }
+    const live = await withTimeout(liveTabs())
     for (const p of listPending(open.account.id)) {
+      if (epoch !== this.epoch) break
       if (p.clientId !== this.clientId && live.has(p.clientId)) continue
+      // An entry that settles a save of unknown outcome is sent whole: the values it holds may match what
+      // was just read, but the delayed original can still be applied before this request, and only the
+      // reversal itself (applied in the same transaction that records its number) puts them right.
+      const settling = p.settles === true && p.sequence !== undefined
       const changes = withoutTaskFields(
-        notYetApplied(p.changes, open.base),
+        settling ? p.changes : notYetApplied(p.changes, open.base),
         TASK_FIELDS.filter((f) => !(p.features ?? []).includes(f)),
       )
       // From here on, only this exact entry may be deleted. Anything written under the same key
@@ -321,13 +340,14 @@ export class SyncEngine {
       }
       try {
         const body = { accountId: p.accountId, clientId: p.clientId, baseRevision: p.revision, ...forApi(changes) }
-        const res = await withTimeout(request<SaveResponse>('POST', '/data/sync', body))
+        const res = await withTimeout(request<SaveResponse>('POST', '/data/sync', body, { sequence: p.sequence }))
         if (epoch !== this.epoch) return { saved, refused }
         open.base = res.data ? this.fromServer(res.data) : apply(open.base, changes)
         open.revision = res.revision
         dropPendingIfSame(p)
         saved++
       } catch (err) {
+        if (epoch !== this.epoch) break
         // Sending it again would not help. Show it instead, so the student can make room or fix it.
         if (isStatus(err, 400, 413, 422)) refused.push({ entry: p, changes })
         else throw err
@@ -358,6 +378,7 @@ export class SyncEngine {
     clearTimeout(this.keepTimer)
     if (this.open_) dropAllPending(this.open_.account.id)
     this.open_ = null
+    this.touched = null
     this.epoch++
     useSyncStore.setState({ local: 'none', heldFor: this.heldFor(useSyncStore.getState().accountId) })
   }
@@ -374,6 +395,7 @@ export class SyncEngine {
     clearTimeout(this.timer)
     this.keepNow()
     this.open_ = null
+    this.touched = null
     this.saving = null
     this.retryDelay = 0
     this.firstUnsavedAt = 0
@@ -384,25 +406,30 @@ export class SyncEngine {
   /** The session cookie belongs to someone else now. Show that account instead. */
   private async followSession(epoch: number): Promise<void> {
     try {
-      const account = await accountsApi.me()
+      const account = await withTimeout(accountsApi.me())
       if (epoch !== this.epoch) return
       if (account.id === useSyncStore.getState().accountId) throw new Error('The session changed back meanwhile.')
       useAuthStore.getState().signInAccount(account)
     } catch (err) {
       if (epoch !== this.epoch) return
       if (isStatus(err, 401)) useAuthStore.getState().sessionEnded()
-      else if (!this.open_) useSyncStore.setState({ phase: 'load-error', message: 'You signed in to another account in this browser.' })
+      else if (!this.open_) useSyncStore.setState({ phase: 'load-error', message: isStatus(err, 0) && err instanceof Error ? err.message : 'You signed in to another account in this browser.' })
     }
   }
 
   // --- Keeping unsaved changes in this browser ------------------------------
+
+  /** What still has to reach the server: everything that differs from the confirmed state, and anything a save of unknown outcome touched. */
+  private outstanding(open: Open, now: Doc = readStores()): Changes {
+    return reassert(diff(open.base, now), now, this.touched)
+  }
 
   /** Writes down what the server has not confirmed yet, or deletes the entry when that is nothing. */
   keepNow(): void {
     clearTimeout(this.keepTimer)
     const open = this.open_
     if (!open) return
-    const changes = diff(open.base, readStores())
+    const changes = this.outstanding(open)
     let local: LocalCopy = 'none'
     if (isEmpty(changes)) dropPending(open.account.id, this.clientId)
     else {
@@ -410,6 +437,8 @@ export class SyncEngine {
         accountId: open.account.id,
         email: open.account.email,
         clientId: this.clientId,
+        sequence: ++this.sequence,
+        ...(this.touched ? { settles: true } : {}),
         revision: open.revision,
         changes,
         features: [...useSyncStore.getState().features],
@@ -452,7 +481,7 @@ export class SyncEngine {
     // A save that was already on its way may not have the latest edits, so go around once more.
     for (let i = 0; i < 2 && this.open_ === open; i++) await this.save()
     // If the session ended meanwhile, nothing was confirmed.
-    return this.open_ === open && this.saving === null && docsEqual(open.base, readStores())
+    return this.open_ === open && this.saving === null && this.touched === null && docsEqual(open.base, readStores())
   }
 
   /**
@@ -504,7 +533,7 @@ export class SyncEngine {
     clearTimeout(this.timer)
     const open = this.open_
     const sent = readStores()
-    const changes = diff(open.base, sent)
+    const changes = this.outstanding(open, sent)
     if (isEmpty(changes)) {
       this.settled()
       return
@@ -524,9 +553,13 @@ export class SyncEngine {
     const keepalive = closing && JSON.stringify(body).length < KEEPALIVE_LIMIT
     if (!this.retryDelay) useSyncStore.setState({ status: 'saving', message: null })
     this.firstUnsavedAt = 0
+    // From here its outcome is unknown. A refusal below takes this back; a lost answer does not.
+    const before = this.touched
+    this.touched = joinTouched(before, touchedBy(changes))
     try {
-      const res = await withTimeout(request<SaveResponse>('POST', '/data/sync', body, { keepalive }))
+      const res = await withTimeout(request<SaveResponse>('POST', '/data/sync', body, { keepalive, sequence: ++this.sequence }))
       if (epoch !== this.epoch) return
+      this.touched = null
       this.retryDelay = 0
       this.lastChecked = Date.now()
       if (res.data) this.rebase(open, sent, res.data, res.noteCopies)
@@ -535,12 +568,14 @@ export class SyncEngine {
       this.settled()
     } catch (err) {
       if (epoch !== this.epoch) return
+      // The server answered that it did not apply this (or never saw it): nothing to undo for it.
+      if (isStatus(err, 400, 401, 409, 413, 422, 429)) this.touched = before
       this.failed(err)
     }
   }
 
   private settled(): void {
-    const clean = this.open_ !== null && docsEqual(this.open_.base, readStores())
+    const clean = this.open_ !== null && this.touched === null && docsEqual(this.open_.base, readStores())
     if (clean) this.firstUnsavedAt = 0
     this.keepNow()
     useSyncStore.setState({ status: clean ? 'saved' : 'unsaved', message: null })
@@ -576,7 +611,7 @@ export class SyncEngine {
     const open = this.open_
     if (!open || this.saving || Date.now() - this.lastChecked < RECHECK_AFTER) return
     // Unsaved edits: saving also brings back what changed elsewhere.
-    if (!docsEqual(open.base, readStores())) return this.save()
+    if (this.touched || !docsEqual(open.base, readStores())) return this.save()
     const epoch = this.epoch
     const { base, revision } = open
     this.lastChecked = Date.now()
