@@ -9,7 +9,7 @@ Release target proposed by the version log maintainer: **1.10.0** (minor, compat
 ### New
 
 - **Tasks workspace (PR #17).** The Tasks page has three ways to work on one task list: **Classic** (grouped by urgency), **Flow** (Not started, In progress, Completed; drag cards or use their buttons) and **Workload** (open tasks per day and course, with a table view). A change in one shows in the others, on the calendar and on the dashboard. Your chosen mode is saved with your account. Tasks can have an optional time estimate, and Workload shows time only from estimates you set.
-- **Motion polish and a new look for navigation (merged without a PR number).** Floating sidebar, mobile navigation, a redesigned sign-in page, a smoother theme change, a day picker in the calendar, and skeleton placeholders that appear only if loading takes a moment.
+- **Motion polish and a new look for navigation (merged without a PR number; merge `ce8fdd7`, commit `95bd577`).** Floating sidebar, mobile navigation, a redesigned sign-in page, a smoother theme change, a day picker in the calendar, and skeleton placeholders that appear only if loading takes a moment.
 - **Loading and recovery states (PR #24).** The skeleton stays as the first thing you see. If a section takes more than 8 seconds, it says so and offers **Try again** (and **Refresh page** after a retry, only when nothing could be lost). A small "Checking for updates" shows while the app refreshes in the background.
 - **Recovery pages (PR #24).** A page that does not exist, a section that hit an error, and a last-resort screen each say what happened and how to get back, with the menu still available where it can be.
 - **Chime when a Pomodoro interval ends (PR #22),** with a mute button.
@@ -21,6 +21,7 @@ Release target proposed by the version log maintainer: **1.10.0** (minor, compat
 
 ### Fixed
 
+- **Recovery states, follow-up to PR #24 (PR #25).** Retry save now retries every write the browser refused, including the theme and layout, which no store rewrites by itself, and keeps the warning while any of them is still refused. The slow-load card no longer takes keyboard focus on its own, focus stays on it across Try again, and the spoken retry update goes quiet once it says synced.
 - A dragged card no longer sits away from the cursor in Flow or when customizing the dashboard (PR #23).
 
 ### For operators
