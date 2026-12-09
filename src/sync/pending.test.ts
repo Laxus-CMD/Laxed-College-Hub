@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Changes } from '@/sync/doc'
-import { dropAllPending, dropPending, dropPendingIfSame, hasMemoryOnly, listPending, resetPendingMemory, savePending } from '@/sync/pending'
+import { dropAllPending, dropPending, dropPendingIfSame, hasMemoryOnly, listPending, MAX_SYNC_SEQUENCE, resetPendingMemory, savePending } from '@/sync/pending'
 
 const NONE = { courses: [], sessions: [], tasks: [], notes: [], components: [] }
 const task = (title: string): Changes => ({
@@ -24,12 +24,19 @@ afterEach(() => vi.restoreAllMocks())
 describe('pending changes', () => {
   it('keeps a valid save order, and drops a damaged one so the server is not sent a header it refuses', () => {
     savePending({ ...entry('acc-a', 'tab-1'), sequence: 7 })
-    for (const [i, bad] of [0, -2, 1.5, '3', Number.MAX_SAFE_INTEGER + 2].entries()) savePending({ ...entry('acc-b', `tab-${i}`), sequence: bad as number })
+    for (const [i, bad] of [0, -2, 1.5, '3', MAX_SYNC_SEQUENCE + 1, Number.MAX_SAFE_INTEGER + 2].entries()) savePending({ ...entry('acc-b', `tab-${i}`), sequence: bad as number })
     savePending(entry('acc-c', 'tab-old'))
     expect(listPending('acc-a')[0]!.sequence).toBe(7)
-    expect(listPending('acc-b')).toHaveLength(5)
+    expect(listPending('acc-b')).toHaveLength(6)
     expect(listPending('acc-b').every((p) => p.sequence === undefined)).toBe(true)
     expect(listPending('acc-c')[0]!.sequence).toBeUndefined()
+  })
+
+  it('accepts the largest order number the server accepts, and nothing above it', () => {
+    savePending({ ...entry('acc-d', 'tab-max'), sequence: MAX_SYNC_SEQUENCE })
+    savePending({ ...entry('acc-d', 'tab-over'), sequence: MAX_SYNC_SEQUENCE + 1 })
+    const kept = Object.fromEntries(listPending('acc-d').map((p) => [p.clientId, p.sequence]))
+    expect(kept).toEqual({ 'tab-max': MAX_SYNC_SEQUENCE, 'tab-over': undefined })
   })
 
   it('keeps one entry per account and tab, and lists them by account', () => {

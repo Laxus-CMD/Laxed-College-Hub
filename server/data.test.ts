@@ -317,6 +317,9 @@ describe('two devices', () => {
     expect((await s.load()).tasks).toEqual([])
     const ok = await send(undefined, 't1'); expect(ok.status, JSON.stringify(ok.json)).toBe(200)
     expect((await s.load()).tasks).toHaveLength(1)
+    // The boundary the app also uses: 15 digits are accepted, 1 followed by 15 zeros is not.
+    expect((await send('1000000000000000', 'x2')).status).toBe(400)
+    const top = await send('999999999999999', 't2'); expect(top.status, JSON.stringify(top.json)).toBe(200)
   })
 
   it('does not use up a sequence when the save is rolled back, and keeps clients apart', async () => {

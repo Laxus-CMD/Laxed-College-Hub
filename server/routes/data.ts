@@ -1,5 +1,5 @@
 import express, { Router } from 'express'
-import { FEATURES, loadQuery, saveBody } from '../dataSchema.ts'
+import { FEATURES, loadQuery, MAX_SYNC_SEQUENCE, saveBody } from '../dataSchema.ts'
 import type { Db } from '../db.ts'
 import { HttpError, parse, requireAuth } from '../http.ts'
 import { RateLimiter } from '../rateLimit.ts'
@@ -51,7 +51,7 @@ export function dataRoutes(db: Db, limits: DataLimits = DEFAULT_DATA_LIMITS): Ro
       const body = parse(saveBody, req.body)
       if (body.accountId !== req.user!.id) throw new HttpError(409, 'You are signed in to another account in this browser.')
       const header = req.get('X-Sync-Sequence')
-      const sequence = header === undefined ? undefined : /^\d{1,15}$/.test(header) ? Number(header) : 0
+      const sequence = header === undefined ? undefined : /^\d{1,15}$/.test(header) && Number(header) <= MAX_SYNC_SEQUENCE ? Number(header) : 0
       if (sequence !== undefined && sequence < 1) throw new HttpError(400, 'Invalid sync sequence.')
       res.json(await saveData(db, req.user!.id, body, sequence))
     },

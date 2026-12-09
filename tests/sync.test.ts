@@ -584,6 +584,94 @@ describe('when saving fails', () => {
     expect((await stored()).tasks).toHaveLength(1)
   })
 
+  it('keeps a final edit that reverses a save still on its way when the tab closes', async () => {
+    const a = await signUp()
+    const first = await openApp(a)
+    addTask('revert me')
+    await first.flush()
+    const id = useTaskStore.getState().tasks[0]!.id
+    expect((await stored()).tasks[0].done).toBe(false)
+
+    // The student checks it. The server applies that save, but the answer is held back.
+    let release!: () => void
+    const held = new Promise<void>((r) => (release = r))
+    let reached!: () => void
+    const atServer = new Promise<void>((r) => (reached = r))
+    afterServer = async (_method, url) => {
+      if (!url.includes('/data/sync')) return
+      afterServer = null
+      reached()
+      await held
+    }
+    useTaskStore.getState().toggleTask(id)
+    const inFlight = first.save()
+    await atServer
+    expect((await stored()).tasks[0].done).toBe(true)
+
+    // Before the answer arrives they uncheck it and close the tab.
+    useTaskStore.getState().toggleTask(id)
+    expect(useTaskStore.getState().tasks[0]!.done).toBe(false)
+    first.keepNow()
+    void first.save({ closing: true })
+    // The reversal is kept in this browser even though it equals the last confirmed state, and it
+    // is numbered after the save that may be applied.
+    const kept = listPending(a.id)
+    expect(kept).toHaveLength(1)
+    expect(kept[0]!.changes.upsert.tasks.map((t) => [t.id, t.done])).toEqual([[id, false]])
+    expect(kept[0]!.sequence).toBeGreaterThan(1)
+
+    // Reopen: a new tab sends it. The account ends up with their final choice.
+    first.close()
+    const second = newEngine()
+    useAuthStore.setState({ account: a, guest: false })
+    await second.open(a)
+    await vi.waitFor(async () => expect((await stored()).tasks[0].done).toBe(false))
+    expect(useTaskStore.getState().tasks[0]!.done).toBe(false)
+    release()
+    await inFlight.catch(() => {})
+    expect((await stored()).tasks[0].done).toBe(false)
+  })
+
+  it('sends the reversal of a save whose answer was lost, even though nothing differs from the confirmed state', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    addTask('flip')
+    await e.flush()
+    const id = useTaskStore.getState().tasks[0]!.id
+    useTaskStore.getState().toggleTask(id)
+    afterServer = () => {
+      afterServer = null
+      throw new TypeError('connection reset')
+    }
+    await e.save()
+    expect(status()).toBe('retrying')
+    expect((await stored()).tasks[0].done).toBe(true)
+    // They put it back before the retry runs.
+    useTaskStore.getState().toggleTask(id)
+    expect(e.hasUnsaved()).toBe(true)
+    await e.retryNow()
+    expect(status()).toBe('saved')
+    expect((await stored()).tasks[0].done).toBe(false)
+    expect(e.hasUnsaved()).toBe(false)
+  })
+
+  it('does not keep or resend a record for a save the server refused', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    addTask('refused')
+    await e.flush()
+    const id = useTaskStore.getState().tasks[0]!.id
+    useTaskStore.getState().toggleTask(id)
+    network = (_m, url) => (url.includes('/data/sync') ? new Response(JSON.stringify({ error: 'no' }), { status: 422, headers: { 'content-type': 'application/json' } }) : undefined)
+    await e.save()
+    expect(status()).toBe('blocked')
+    useTaskStore.getState().toggleTask(id)
+    network = null
+    e.keepNow()
+    expect(e.hasUnsaved()).toBe(false)
+    expect(listPending(a.id)).toEqual([])
+  })
+
   it('is not confused when the server saved but the answer got lost', async () => {
     const a = await signUp()
     const e = await openApp(a)

@@ -42,6 +42,12 @@ export interface Pending {
 /** Where unconfirmed changes are: nowhere, on this device, or only in this tab's memory. */
 export type Where = 'device' | 'memory'
 
+/**
+ * The largest order number the server accepts (15 decimal digits, see server/dataSchema.ts and
+ * tests/contract.test.ts, which keeps the two equal). A larger stored number would be refused every time.
+ */
+export const MAX_SYNC_SEQUENCE = 999_999_999_999_999
+
 const PREFIX = 'college-hub.pending.'
 const keyFor = (accountId: string, clientId: string) => `${PREFIX}${accountId}.${clientId}`
 
@@ -88,7 +94,7 @@ function parse(text: string | null): Pending | null {
   // Only feature names this app knows; anything else counts as not listed.
   const features = Array.isArray(p.features) ? API_FEATURES.filter((f) => (p.features as unknown[]).includes(f)) : undefined
   // A damaged order number would be refused by the server every time, so send it as an older build did.
-  const sequence = Number.isSafeInteger(p.sequence) && p.sequence! >= 1 ? p.sequence : undefined
+  const sequence = Number.isSafeInteger(p.sequence) && p.sequence! >= 1 && p.sequence! <= MAX_SYNC_SEQUENCE ? p.sequence : undefined
   return { ...(p as Pending), features, sequence }
 }
 
