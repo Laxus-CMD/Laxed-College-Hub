@@ -330,7 +330,9 @@ export class SyncEngine {
       )
       // From here on, only this exact entry may be deleted. Anything written under the same key
       // while a request is out, for example by the tab that made it, is newer and stays.
-      if (isEmpty(changes)) {
+      // Even when the server already holds everything in it, an entry that settles a save of unknown
+      // outcome must reach the server: that records its higher number, so the delayed original is skipped.
+      if (isEmpty(changes) && !(p.settles && p.sequence !== undefined)) {
         dropPendingIfSame(p)
         continue
       }
@@ -434,6 +436,7 @@ export class SyncEngine {
         email: open.account.email,
         clientId: this.clientId,
         sequence: ++this.sequence,
+        ...(this.touched ? { settles: true } : {}),
         revision: open.revision,
         changes,
         features: [...useSyncStore.getState().features],

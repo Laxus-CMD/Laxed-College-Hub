@@ -32,7 +32,7 @@ let stop: () => Promise<void>
 /** The browser's one cookie, shared by every tab. */
 let cookie = ''
 /** Set to make the network misbehave: throw, or answer instead of the server. */
-let network: ((method: string, path: string) => Response | Promise<Response> | undefined) | null = null
+let network: ((method: string, path: string, init?: RequestInit) => Response | Promise<Response> | undefined) | null = null
 /** Runs after the server has answered, before the app hears about it. */
 let afterServer: ((method: string, path: string) => void | Promise<void>) | null = null
 let saves: { body: any; keepalive: boolean }[] = []
@@ -142,7 +142,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? 'GET'
     if (url.includes('/data/sync')) saves.push({ body: JSON.parse(String(init.body)), keepalive: Boolean(init.keepalive) })
-    const fake = await network?.(method, url)
+    const fake = await network?.(method, url, init)
     if (fake) return fake
     const res = await realFetch(base + url, { method, headers: { ...(init.headers as object), origin: ORIGIN, cookie }, body: init.body })
     if (url.endsWith('/auth/logout')) cookie = ''
@@ -630,6 +630,56 @@ describe('when saving fails', () => {
     release()
     await inFlight.catch(() => {})
     expect((await stored()).tasks[0].done).toBe(false)
+  })
+
+  it('records the reversal on the server during recovery, so a delayed original request cannot undo it', async () => {
+    const a = await signUp()
+    const first = await openApp(a)
+    addTask('delayed')
+    await first.flush()
+    const id = useTaskStore.getState().tasks[0]!.id
+
+    // The student checks it. That request is held up before it reaches the server.
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    let held = false
+    let late!: () => Promise<Response>
+    network = (method, url, init) => {
+      if (held || !url.includes('/data/sync')) return undefined
+      held = true
+      late = async () => {
+        await gate
+        return realFetch(base + url, { method, headers: { ...(init!.headers as object), origin: ORIGIN, cookie }, body: init!.body })
+      }
+      return late()
+    }
+    useTaskStore.getState().toggleTask(id)
+    const inFlight = first.save()
+    await vi.waitFor(() => expect(held).toBe(true))
+    expect((await stored()).tasks[0].done).toBe(false)
+
+    // They uncheck it and close the tab. The reversal is kept, numbered after the held request.
+    useTaskStore.getState().toggleTask(id)
+    first.keepNow()
+    void first.save({ closing: true })
+    expect(listPending(a.id)).toHaveLength(1)
+    expect(listPending(a.id)[0]!.settles).toBe(true)
+    first.close()
+
+    // The next tab opens while the server still shows it unchecked. Recovery must not just drop the
+    // entry because the value already matches: it has to reach the server and be confirmed first.
+    saves = []
+    const second = newEngine()
+    useAuthStore.setState({ account: a, guest: false })
+    await second.open(a)
+    expect(saves).toHaveLength(1)
+    expect(listPending(a.id)).toEqual([])
+
+    // Now the held request arrives. The server has already seen a higher number from that tab.
+    release()
+    await inFlight.catch(() => {})
+    expect((await stored()).tasks[0].done).toBe(false)
+    expect(useTaskStore.getState().tasks[0]!.done).toBe(false)
   })
 
   it('sends the reversal of a save whose answer was lost, even though nothing differs from the confirmed state', async () => {
