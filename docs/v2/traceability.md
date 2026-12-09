@@ -1,0 +1,64 @@
+# V2 traceability matrix
+
+Rule: **no condition is downgraded, bypassed or closed because a mitigation is described.** "Closed" requires the verification evidence named in the row. Statuses: Open, Proposed (design written, not accepted), Accepted (agent approved the design), Verified (evidence exists), Deferred (scheduled to a later phase, still binding).
+Agents: ASA, ARA, CRA, VLM, Codex, CI, Owner. Phases refer to the proposal roadmap (P2 prototype to P6 hardening).
+Last updated 2026-12-09 (end of the Phase 1 ARA cycle). The design lives in `sync-spec.md` (revision 8). ARA reviewed it six times: CHANGES REQUIRED five times, then **APPROVED WITH CHANGES** on revision 7; revision 8 applies those changes and has not been re-reviewed. "Accepted in design" means ARA accepted the specification; **nothing is Verified until its evidence exists** (Phase 2 simulation, Phase 5 tests and gates). ID note: section D lists the findings from the second ARA review (N1 to N14); the fifth review reused N1 to N12 for different items, which are tracked inside `sync-spec.md` revision history only.
+
+## A. ASA binding conditions (verdict PROCEED WITH CONDITIONS)
+
+| ID | Sev | Condition (short) | Proposed resolution | Verification evidence required | Agent | Phase | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| ASA-1 | High | Phase 2 isolated: dev-only, no schema/server/production routing/new dependency on main; Phase 3 needs measured go/no-go incl. iPad and Android tablet | phase2-prototype.md sections 2-5 | Prototype report, device matrix filled, test that prototype is excluded from production build | ASA, Owner | P2 | Proposed (design accepted by ARA; evidence pending) |
+| ASA-2 | High | ADR approved before any code stores signed-in V2 docs on device (opt-in, wipe incl. unsynced, sign-in-page deletion) | ADR 1 + proposal sync-spec | Owner-approved ADR; S8 simulation passes | ARA, Owner | before P3 | ADR 1 drafted (`adr-001-...`); not reviewed, not approved |
+| ASA-3 | High | No caching service worker without a separate ADR superseding the 2026-12-06 no-cache decision; offline = already-loaded tab until then | ADR 2 | Owner-approved ADR; UI copy audit | ARA, Owner | before any SW change | ADR 2 drafted (`adr-002-...`); not reviewed, not approved |
+| ASA-4 | High | No storage provider/plan/quota assumption until owner confirms real limits and costs with sources; no page payload in Postgres until bytea cap and pool impact tested | r2-object-storage-assessment.md; caps in sync-spec 6 | Owner confirmation of plan limits; load test of capped bytea writes against `DB_POOL_MAX` | ASA, Owner | P2 gate for caps; P5 for provider | Proposed (R2 facts verified, billing/spend-cap facts **not found**) |
+| ASA-5 | High | Isolated sync lane: own routes, rate keys, body limits, status store; user_id from session; cross-account authorization tests | sync-spec 1, 6 | Tests extending `tests/security.test.ts` and `tests/contract.test.ts` | CRA, CI | P5 | Proposed (design accepted by ARA; evidence pending) |
+| ASA-6 | High | Page-level baseRev conflicts create recoverable copies; no silent LWW; test that "Saved" follows transaction completion | sync-spec 3, 4 | S7 simulation; unit test for G6 | CRA | P2 (simulation), P3/P5 (real) | Proposed (design accepted by ARA; evidence pending) |
+| ASA-7 | Medium | Dependencies: licence incl. transitive, npm audit, measured bundle behind dynamic import, owner approval; tldraw excluded until licence read; CI/measurement that dashboard bundle does not grow | proposal 4; Phase 2 gate G12/G13 | Recorded scans and measurement | CRA, CI, Owner | P2 | Open |
+| ASA-8 | High | Uploads validated by content, parsed in worker only, size/page capped, SVG cannot execute; SPA CSP gap resolved or explicitly accepted | sync-spec; risk 14 | Tests per file type; CSP decision recorded | CRA, Owner | P3 (PDF), P5 | Proposed (design accepted by ARA; evidence pending) |
+| ASA-9 | Medium | Migration numbers assigned only at implementation, after 011/012/reserved_times land; additive, nullable, deploy-order safe, feature-gated through `features` | proposal 14, ARA 8 | Contract test; migration review at merge | CRA, VLM | P5 | Open |
+| ASA-10 | Low | Correct the proposal: re-pin notifications SHA, cite backend.md 4.5 MB, plan tier unverified, registry data unverified | Done in proposal (sections 4, 8.3, risk 7, header) | Diff of proposal | Claude | P1 | **Verified** (see proposal; notifications head `c2987e7` should be re-checked at submission) |
+| ASA-11 | Medium | Owner confirms decisions 1, 5, 8; ARA reviews data model/API before any schema/API work; 1.10.0 ships first | Your replies on decisions; this ARA cycle | Decision record; ARA approval | Owner, ARA, VLM | before P2 | Partly (decisions confirmed in chat; ARA pending; 1.10.0 not shipped; PR #26 unmerged) |
+
+## B. ARA first-review blocking findings (verdict CHANGES REQUIRED)
+
+| ID | Sev | Finding | Proposed resolution | Verification evidence required | Agent | Phase | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| ARA-1 | Blocking | Idempotent sync not designed | sync-spec (opId, persistent duplicate detection, lock order, retention) | S7: lost response, purged op row, concurrent retries; server tests | ARA, CRA | P2 sim, P5 | Accepted in design (ARA sixth review APPROVED WITH CHANGES on rev 7; rev 8 edits not re-reviewed). Verification pending |
+| ARA-2 | Blocking | Conflict-copy storage/sync model | sync-spec | S7: copy of copy, same-baseRev double edit, cap reached, reorder vs ink, delete vs edit | ARA, CRA | P2 sim, P5 | Accepted in design (ARA sixth review APPROVED WITH CHANGES on rev 7; rev 8 edits not re-reviewed). Verification pending |
+| ARA-3 | Blocking | Wipe on every exit path contradicts V1 behaviour | sync-spec | S8: expired session, blocked deleteDatabase, unsynced parked | ARA, CRA | P2 sim, P5.7 | Accepted in design (ARA sixth review APPROVED WITH CHANGES on rev 7; rev 8 edits not re-reviewed). Verification pending |
+| ARA-4 | Blocking | Owner isolation, account pinning | sync-spec 3, 4 | S8: switch account in tab 2; cross-account server tests | ARA, CRA | P2 sim, P5 | Accepted in design (ARA sixth review APPROVED WITH CHANGES on rev 7; rev 8 edits not re-reviewed). Verification pending |
+| ARA-5 | Blocking | Transport conflicts with csrfGuard and mount order | sync-spec | Server test with 1 MB cap, bomb test, 413/422 | CRA, CI | P2 measure, P5 | Accepted in design (ARA sixth review APPROVED WITH CHANGES on rev 7; rev 8 edits not re-reviewed). Verification pending |
+| ARA-6 | Blocking | Structural ownership, asset verification | sync-spec 1, 7 | Cross-account tests; upload abuse tests; R2 flow in a **test** bucket if authorized | ARA, CRA | P5 | Accepted in design (ARA sixth review APPROVED WITH CHANGES on rev 7; rev 8 edits not re-reviewed). Verification pending |
+
+## C. ARA first-review secondary findings (7 to 14)
+
+| ID | Sev | Finding | Proposed resolution | Verification evidence | Agent | Phase | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| ARA-7 | Should-fix | Rate limiter counts requests; per-page PUT starves | Batch endpoint up to 20 pages; own limiter keys; 429 consumes no ops (sync-spec 3, 4) | Load test with a 200-page dirty notebook | CRA | P5 | Proposed (design accepted by ARA; evidence pending) |
+| ARA-8 | Should-fix | Migration numbering, bytea storage, indexes, per-user cursor | sync-spec cursor; numbers at merge; `SET STORAGE EXTERNAL`; indexes (user_id, seq), (user_id, doc_id, pos) | Migration review; query plans | CRA | P5 | Proposed (design accepted by ARA; evidence pending) |
+| ARA-9 | Should-fix | Tombstones, purge job, object orphans | sync-spec 3, 4, sync-spec | S7 resurrection scenarios; reaper test | ARA, CRA | P5 | Proposed (scheduler needs owner approval) |
+| ARA-10 | Should-fix | Old-client omission vs explicit null; unknown fields | Strict zod; newer client to older server gets 4xx; `features` gating | Contract test | CRA | P5 | Open |
+| ARA-11 | Should-fix | SW and caching of private data | ADR 2; `no-store` on docs routes; provider headers | Header tests | ARA | before any SW change | Open |
+| ARA-12 | Should-fix | Sign-out must aggregate both lanes | sync-spec one exit routine | UI test of aggregated warning | CRA | P5.7 | Proposed (design accepted by ARA; evidence pending) |
+| ARA-13 | Should-fix | Multi-tab single writer | sync-spec Web Locks + fallback + BroadcastChannel | S8 | CRA | P2 sim | Proposed (design accepted by ARA; evidence pending) |
+| ARA-14 | Should-fix | Quota/eviction/recovery; export streams; quota failure leaves page dirty | 9.6, sync-spec; ADR 1 | G15 | CRA | P2/P3 | Proposed (design accepted by ARA; evidence pending) |
+
+## D. New findings from the ARA re-review (IDs N1 to N14 in the re-review report)
+
+| ID | Sev | Finding | Proposed resolution | Agent | Phase | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| N1 | Blocking | Wipe on ended session destroys unsynced work V1 preserves | sync-spec park unsynced | ARA | P2 sim | Proposed (design accepted by ARA; evidence pending) |
+| N2 | Blocking | False claim "unreadable to anyone else" | Removed; honest guarantees in sync-spec and ADR 1 | ARA | P1 | Proposed (design accepted by ARA; evidence pending) |
+| N3 | Blocking | Tombstone purge resurrection; cursor | sync-spec 3, 4 | ARA | P2 sim | Proposed (design accepted by ARA; evidence pending) |
+| N4 | Blocking | Upload abuse, unverified-object cleanup, pending quota | sync-spec | ARA | P5 | Proposed (design accepted by ARA; evidence pending) |
+| N5 | Should-fix | No real scheduler on Vercel | sync-spec; owner approval | Owner, VLM | P5 | Open |
+| N6 | Should-fix | documents.rev hot row, lock order | sync-spec 3, 4, sync-spec | ARA | P2 sim | Proposed (design accepted by ARA; evidence pending) |
+| N7 | Should-fix | Deterministic copy ids collide | opId-derived ids (sync-spec) | ARA | P2 sim | Proposed (design accepted by ARA; evidence pending) |
+| N8 | Should-fix | Fixed-window limiter | Batching mandatory | CRA | P5 | Proposed (design accepted by ARA; evidence pending) |
+| N9 | Should-fix | No per-user server quota | sync-spec | CRA | P5 | Proposed (design accepted by ARA; evidence pending) |
+| N10 | Should-fix | bytea cap before schema accepted | sync-spec caps; Phase 2 measure | ARA | P2 | Proposed (design accepted by ARA; evidence pending) |
+| N11 | Note | Wording "resolved" before re-review | Corrected in proposal | Claude | P1 | Verified |
+| N12 | Note | 8.2 inconsistent with 19 | `sync-spec.md` supersedes both | Claude | P1 | Verified |
+| N13 | Note | Orphaned clientIds of closed tabs | liveTabs reuse (sync-spec) | CRA | P5 | Proposed (design accepted by ARA; evidence pending) |
+| N14 | Note | Three separate exit setters | sync-spec single `endLocalSession` | CRA | P5.7 | Proposed (design accepted by ARA; evidence pending) |
