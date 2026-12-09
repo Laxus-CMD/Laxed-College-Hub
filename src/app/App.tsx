@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect } from 'react'
 import { AppearanceHost } from '@/app/AppearanceWindow'
 import { DialogHost } from '@/app/DialogHost'
 import { ErrorBoundary, NotFoundPage, SectionFallback } from '@/app/ErrorScreens'
 import OverviewPage from '@/app/OverviewPage'
+import { PageSkeleton } from '@/app/PageSkeletons'
 import { SEARCH_INPUT_ID } from '@/app/SearchBox'
 import { Sidebar } from '@/app/Sidebar'
 import { ToastHost } from '@/app/ToastHost'
@@ -14,8 +15,6 @@ import AdminPage from '@/features/admin/AdminPage'
 import { accountsApi, ApiError } from '@/features/auth/api'
 import LoginPage from '@/features/auth/LoginPage'
 import GradesPage from '@/features/grades/GradesPage'
-import DocPage from '@/docs/DocPage'
-import LibraryPage from '@/docs/LibraryPage'
 import NotesPage from '@/features/notes/NotesPage'
 import SchedulePage from '@/features/schedule/SchedulePage'
 import { useAuthStore, useIsAdmin, useIsSignedIn } from '@/store/useAuthStore'
@@ -26,7 +25,11 @@ import { ImportOffer } from '@/sync/ImportDialog'
 import { AccountLoading, SyncAlert } from '@/sync/SyncGate'
 import { useSyncStore } from '@/sync/useSyncStore'
 
-const PAGES: Record<Route, () => React.JSX.Element> = {
+// The notebook code loads only when a student opens the library or a notebook, so the dashboard's first load is unchanged.
+const DocPage = lazy(() => import('@/docs/DocPage'))
+const LibraryPage = lazy(() => import('@/docs/LibraryPage'))
+
+const PAGES: Record<Route, React.ComponentType> = {
   overview: OverviewPage,
   schedule: SchedulePage,
   assignments: AssignmentsPage,
@@ -109,7 +112,9 @@ export default function App() {
     return (
       <>
         <ErrorBoundary key={docId} fallback={(reset) => <SectionFallback onRetry={reset} />}>
-          <DocPage id={docId} />
+          <Suspense fallback={<p role="status" className="p-6 text-muted">Opening…</p>}>
+            <DocPage id={docId} />
+          </Suspense>
         </ErrorBoundary>
         <ToastHost />
         <AppearanceHost />
@@ -136,7 +141,9 @@ export default function App() {
           ) : (
             // One page failing never takes the menu with it; leaving the page or retrying starts it fresh.
             <ErrorBoundary key={route} fallback={(reset) => <SectionFallback onRetry={reset} />}>
-              <Page />
+              <Suspense fallback={<PageSkeleton route={route} />}>
+                <Page />
+              </Suspense>
             </ErrorBoundary>
           )}
         </div>
