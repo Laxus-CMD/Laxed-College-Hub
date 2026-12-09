@@ -48,7 +48,7 @@ Challenges to the specification:
 | Account sync | One document: `GET /api/data` and `POST /api/data/sync`, one revision per account, last-write-wins per record, notes keep both versions, 4 MB body, 120 saves/min | `server/routes/data.ts`, `docs/backend.md` |
 | Account data on the device | Decision 2026-11-22: account data is **never written to the browser**. Amended 2026-11-23: only the unconfirmed difference is kept, per account and tab, and deleted on confirmation. Reason: shared and library computers. | `docs/decisions.md`, `src/sync/pending.ts` |
 | Server | Express 5 on a Vercel function (`server/vercel.ts`), PostgreSQL (Neon in production, PGlite locally and in tests), zod strict schemas, session cookies, per-user rate limiter in the database | `docs/backend.md`, `server/` |
-| Migrations | `001` to `010` on `main`. `011`, `012` are claimed by notifications and `reserved_times` takes the next free number. V2 numbers must be assigned at implementation time. | `server/migrations`, `docs/decisions.md` (2026-12-06 rows) |
+| Migrations | `001` to `010` on `main`. `011` to `013` exist on `origin/feat/notifications` (verified by VLM; an earlier version of this line said only 011 and 012) and `reserved_times` takes the next free number. V2 numbers must be assigned at implementation time. | `server/migrations`, `docs/decisions.md` (2026-12-06 rows) |
 | Object storage | None exists. No blob/S3 dependency. | `package.json` |
 | Hosting | Vercel production (app and API) and a GitHub Pages demo with **no API**. Guests only on Pages. | `.claude/agents/version-log-maintainer.md`, `vercel.json` |
 | Service worker | Exists only on `origin/feat/notifications`: **no fetch handler and no cache, by recorded decision**, so the app cannot load offline from a cold start. | `docs/decisions.md` 2026-12-06 |
@@ -528,3 +528,7 @@ ARA third review of revisions 3 and 4, 2026-12-09: **CHANGES REQUIRED**. Blockin
 ## 24. Review record, continued
 
 ARA fourth to sixth reviews: CHANGES REQUIRED, CHANGES REQUIRED, then **APPROVED WITH CHANGES** on `sync-spec.md` revision 7 (no blocking findings; F1 to F8 are text fixes). Revision 8 applies them; those edits have not been re-reviewed. See `traceability.md`.
+
+## 25. Final verification record
+
+ARA final verification, commit `d312023`: sync-spec rev 8 **APPROVED**, ADR 1 **APPROVED**, ADR 2 **APPROVED WITH CHANGES** (one text fix, applied afterwards, not re-reviewed), overall **APPROVED WITH CHANGES**, nothing blocking. Lines elsewhere in this proposal that still say "Phase 2 gate" for database or storage measurements are history: `sync-spec.md` section 9 applies. Design acceptance is not implementation, and neither is verified evidence.

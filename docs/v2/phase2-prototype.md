@@ -6,12 +6,12 @@ Status: **Scope approved in principle by the owner (2026-12-09). Phase 2 is stil
 
 | # | Criterion | Source | Status |
 | --- | --- | --- | --- |
-| E1 | ARA approves the revised design (`sync-spec.md`) | owner instruction, ARA | **Not met** (re-review in progress) |
-| E2 | ADR 1 (local persistence) and ADR 2 (service worker) reviewed and approved by you | ASA 2, 3 | Not met (drafted only after E1) |
+| E1 | ARA approves the revised design (`sync-spec.md`) | owner instruction, ARA | **Met for `d312023`** (APPROVED; ADR 1 APPROVED; ADR 2 APPROVED WITH CHANGES). Later text-only edits are not re-reviewed. |
+| E2 | ADR 1 (local persistence) and ADR 2 (service worker) reviewed and approved by you | ASA 2, 3 | **Approved in principle by the owner; final approval pending independent (Codex) review** |
 | E3 | The eleven ASA binding conditions are satisfied or explicitly scheduled to a later phase (see traceability.md) | ASA | Not met |
 | E4 | This scope and these acceptance criteria are reviewed by you | owner instruction | Not met |
 | E5 | You confirm decisions: governance files on `main` (PR #26 merged), Excalidraw prototype only, VLM standing request | ASA 11 | Partly: you answered yes; PR #26 not merged, Codex checkpoint pending |
-| E6 | 1.10.0 shipped first (recommended, not blocking Phase 2 by itself) | proposal 14 | Not met |
+| E6 | 1.10.0 shipped first | proposal 14; ASA-11 | **Not met. Treated as BLOCKING until the owner decides.** ASA advisory (2026-12-09): technically unnecessary for Phase 2; recommends decoupling it from Phase 2 entry (keeping it binding for Phase 3, any change to `main`, migrations, API and release classification) under eight conditions listed in `traceability.md`. This replaces the earlier contradiction between this row ("recommended") and ASA-11 ("binding"). **Not decoupled; owner approval required.** |
 | E7 | Prototype hosting plan: devices to be used, who tests, how builds reach devices without touching production | this doc | Not met |
 
 ## 1a. Owner-approved prototype scope (2026-12-09, in principle)
