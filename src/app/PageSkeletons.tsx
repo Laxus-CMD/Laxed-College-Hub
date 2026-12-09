@@ -226,6 +226,7 @@ const SKELETONS: Record<Route, () => React.JSX.Element> = {
   schedule: ScheduleSkeleton,
   assignments: TasksSkeleton,
   notes: NotesSkeleton,
+  library: NotesSkeleton,
   grades: GradesSkeleton,
   admin: NotesSkeleton,
 }

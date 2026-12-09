@@ -6,7 +6,7 @@ import OverviewPage from '@/app/OverviewPage'
 import { SEARCH_INPUT_ID } from '@/app/SearchBox'
 import { Sidebar } from '@/app/Sidebar'
 import { ToastHost } from '@/app/ToastHost'
-import { useNotFound, useRoute, type Route } from '@/lib/route'
+import { useDocId, useNotFound, useRoute, type Route } from '@/lib/route'
 import { useKeyboardOpen } from '@/lib/useKeyboardOpen'
 import { useIsDesktop } from '@/lib/useMediaQuery'
 import AssignmentsPage from '@/features/assignments/AssignmentsPage'
@@ -14,6 +14,8 @@ import AdminPage from '@/features/admin/AdminPage'
 import { accountsApi, ApiError } from '@/features/auth/api'
 import LoginPage from '@/features/auth/LoginPage'
 import GradesPage from '@/features/grades/GradesPage'
+import DocPage from '@/docs/DocPage'
+import LibraryPage from '@/docs/LibraryPage'
 import NotesPage from '@/features/notes/NotesPage'
 import SchedulePage from '@/features/schedule/SchedulePage'
 import { useAuthStore, useIsAdmin, useIsSignedIn } from '@/store/useAuthStore'
@@ -30,11 +32,13 @@ const PAGES: Record<Route, () => React.JSX.Element> = {
   assignments: AssignmentsPage,
   grades: GradesPage,
   notes: NotesPage,
+  library: LibraryPage,
   admin: AdminPage,
 }
 
 export default function App() {
   const route = useRoute()
+  const docId = useDocId()
   const notFound = useNotFound()
   useApplyTheme()
   useKeyboardOpen()
@@ -95,6 +99,18 @@ export default function App() {
     return (
       <>
         <LoginPage />
+        <AppearanceHost />
+      </>
+    )
+  }
+  // A document opens full screen, outside the menu. It reads the device's own database, so it never waits for the
+  // account's academic data to sync.
+  if (docId) {
+    return (
+      <>
+        <ErrorBoundary key={docId} fallback={(reset) => <SectionFallback onRetry={reset} />}>
+          <DocPage id={docId} />
+        </ErrorBoundary>
         <AppearanceHost />
       </>
     )

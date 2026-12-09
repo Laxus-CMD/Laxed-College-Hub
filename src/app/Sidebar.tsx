@@ -4,6 +4,7 @@ import {
   Ellipsis,
   GraduationCap,
   House,
+  Library,
   NotebookPen,
   Palette,
   Pencil,
@@ -46,6 +47,7 @@ const MENU: Item[] = [
   { route: 'assignments', label: 'Tasks & Assignments', short: 'Tasks', icon: PencilLine },
   { route: 'grades', label: 'Grade & GPA Calculator', short: 'Grades', icon: ChartColumn, more: true },
   { route: 'notes', label: 'Notes', short: 'Notes', icon: NotebookPen, more: true },
+  { route: 'library', label: 'Library', short: 'Library', icon: Library, more: true },
 ]
 
 /** Only shown to admins. The API enforces the role; this just hides a page others cannot use. */

@@ -6,6 +6,7 @@ export const LOADING_LABEL: Record<Route, string> = {
   schedule: 'Loading your schedule',
   assignments: 'Loading your tasks',
   notes: 'Loading your notes',
+  library: 'Loading your notebooks',
   grades: 'Loading your grades',
   admin: 'Loading',
 }
