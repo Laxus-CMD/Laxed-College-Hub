@@ -16,9 +16,20 @@ export interface Stroke {
   pts: number[]
 }
 
+export type Spacing = 'compact' | 'normal' | 'wide'
+export const SPACINGS: Spacing[] = ['compact', 'normal', 'wide']
+const SPACING_FACTOR: Record<Spacing, number> = { compact: 0.75, normal: 1, wide: 1.5 }
+
+/** Portrait is 820 x 1060 page units; landscape swaps them. Ink coordinates live in this space. */
+export const PORTRAIT = { w: 820, h: 1060 }
+
 export interface Page {
   id: string
   template: Template
+  /** Paper line spacing. Absent means normal. Never part of the ink. */
+  spacing?: Spacing
+  /** Absent means portrait. Only changed while the page is empty, so no ink can fall off the page. */
+  landscape?: boolean
   strokes: Stroke[]
   /** Counts accepted local changes. */
   rev: number
@@ -260,11 +271,15 @@ export function simplify(pts: number[], tolerance: number): number[] {
   return out
 }
 
+export const pageSize = (p: Pick<Page, 'landscape'>): { w: number; h: number } => (p.landscape ? { w: PORTRAIT.h, h: PORTRAIT.w } : PORTRAIT)
+
 /** Quantised, versioned form for storage: 0.1 px positions and 1/100 pressure. */
 export interface EncodedPage {
   schema: 1
   id: string
   template: Template
+  spacing?: Spacing
+  landscape?: boolean
   rev: number
   strokes: { id: string; tool: 'pen' | 'highlighter'; color: string; size: number; pts: number[] }[]
 }
@@ -274,6 +289,9 @@ export function encodePage(page: Page): EncodedPage {
     schema: 1,
     id: page.id,
     template: page.template,
+    // Only written when they differ from the default, so a plain page encodes exactly as before.
+    ...(page.spacing && page.spacing !== 'normal' ? { spacing: page.spacing } : {}),
+    ...(page.landscape ? { landscape: true } : {}),
     rev: page.rev,
     strokes: page.strokes.map((s) => ({ ...s, pts: s.pts.map((v, i) => (i % 3 === 2 ? Math.round(v * 100) / 100 : Math.round(v * 10) / 10)) })),
   }
@@ -281,7 +299,14 @@ export function encodePage(page: Page): EncodedPage {
 
 export function decodePage(e: EncodedPage): Page {
   if (e.schema !== 1) throw new Error(`Unsupported page schema ${String(e.schema)}`)
-  return { id: e.id, template: e.template, rev: e.rev, strokes: e.strokes }
+  return {
+    id: e.id,
+    template: e.template,
+    ...(e.spacing && SPACINGS.includes(e.spacing) ? { spacing: e.spacing } : {}),
+    ...(e.landscape === true ? { landscape: true } : {}),
+    rev: e.rev,
+    strokes: e.strokes,
+  }
 }
 
 /** Bytes per point of a page once encoded as JSON (an upper bound; a quantised binary form is a later option). */
@@ -290,8 +315,10 @@ export function bytesPerPoint(page: Page): number {
   return points === 0 ? 0 : JSON.stringify(encodePage(page)).length / points
 }
 
-/** Paper only. Never part of the ink data. */
-export function drawTemplate(ctx: CanvasRenderingContext2D, template: Template, w: number, h: number, dark: boolean): void {
+/** Paper only. Never part of the ink data. `spacing` stretches the rulings, not the page. */
+export function drawTemplate(ctx: CanvasRenderingContext2D, template: Template, w: number, h: number, dark: boolean, spacing: Spacing = 'normal'): void {
+  const f = SPACING_FACTOR[spacing]
+  const step = 32 * f
   const line = dark ? 'rgba(255,255,255,0.14)' : 'rgba(40,60,90,0.18)'
   const strong = dark ? 'rgba(255,255,255,0.28)' : 'rgba(40,60,90,0.35)'
   ctx.save()
@@ -312,24 +339,25 @@ export function drawTemplate(ctx: CanvasRenderingContext2D, template: Template, 
     ctx.lineTo(x + 0.5, h)
     ctx.stroke()
   }
-  if (template === 'lined') for (let y = 56; y < h; y += 32) hline(y)
+  if (template === 'lined') for (let y = 56 * f; y < h; y += step) hline(y)
   if (template === 'grid') {
-    for (let y = 32; y < h; y += 32) hline(y)
-    for (let x = 32; x < w; x += 32) vline(x)
+    for (let y = step; y < h; y += step) hline(y)
+    for (let x = step; x < w; x += step) vline(x)
   }
-  if (template === 'dotted') for (let y = 32; y < h; y += 32) for (let x = 32; x < w; x += 32) ctx.fillRect(x - 1, y - 1, 2, 2)
+  if (template === 'dotted') for (let y = step; y < h; y += step) for (let x = step; x < w; x += step) ctx.fillRect(x - 1, y - 1, 2, 2)
   if (template === 'engineering') {
-    for (let y = 8; y < h; y += 8) {
-      ctx.strokeStyle = y % 40 === 0 ? strong : line
-      hline(y)
+    const fine = 8 * f
+    for (let i = 1; i * fine < h; i++) {
+      ctx.strokeStyle = i % 5 === 0 ? strong : line
+      hline(i * fine)
     }
-    for (let x = 8; x < w; x += 8) {
-      ctx.strokeStyle = x % 40 === 0 ? strong : line
-      vline(x)
+    for (let i = 1; i * fine < w; i++) {
+      ctx.strokeStyle = i % 5 === 0 ? strong : line
+      vline(i * fine)
     }
   }
   if (template === 'cornell') {
-    for (let y = 80; y < h - 140; y += 32) hline(y)
+    for (let y = 80 * f; y < h - 140; y += step) hline(y)
     ctx.strokeStyle = strong
     hline(64)
     hline(h - 140)

@@ -1,5 +1,12 @@
 import type { Db, DocMeta } from './db'
-import { decodePage, encodePage, newPage, type Page, type Template } from './ink'
+import { decodePage, encodePage, newPage, type Page, type Spacing, type Template } from './ink'
+
+/** Everything about a page's paper. A new page takes this from the page it follows. */
+export interface Paper {
+  template: Template
+  spacing?: Spacing
+  landscape?: boolean
+}
 
 /**
  * Page persistence for a notebook. Rules from the design (docs/v2/sync-spec.md, Phase 2 findings):
@@ -95,8 +102,13 @@ export function insertPage(db: Db, docId: string, index: number, page: Page, now
   })
 }
 
-export function addPage(db: Db, docId: string, index: number, template: Template, now = Date.now()): Promise<{ meta: DocMeta; page: Page }> {
-  const page = newPage(uid(), template)
+export function addPage(db: Db, docId: string, index: number, paper: Template | Paper, now = Date.now()): Promise<{ meta: DocMeta; page: Page }> {
+  const spec = typeof paper === 'string' ? { template: paper } : paper
+  const page: Page = {
+    ...newPage(uid(), spec.template),
+    ...(spec.spacing && spec.spacing !== 'normal' ? { spacing: spec.spacing } : {}),
+    ...(spec.landscape ? { landscape: true } : {}),
+  }
   return insertPage(db, docId, index, page, now).then((meta) => ({ meta, page }))
 }
 
@@ -105,6 +117,8 @@ export function duplicatePage(db: Db, docId: string, source: Page, index: number
   const page: Page = {
     id: uid(),
     template: source.template,
+    ...(source.spacing ? { spacing: source.spacing } : {}),
+    ...(source.landscape ? { landscape: true } : {}),
     rev: 0,
     strokes: source.strokes.map((s) => ({ ...s, id: uid(), pts: s.pts.slice() })),
   }

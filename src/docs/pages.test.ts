@@ -130,3 +130,15 @@ describe('current page after removal', () => {
     expect(next.current).toBe(expected)
   })
 })
+
+describe('paper carries over', () => {
+  it('a new page and a duplicate keep spacing and orientation', async () => {
+    const a = await addPage(db, docId, 1, { template: 'grid', spacing: 'wide', landscape: true })
+    expect(a.page).toMatchObject({ template: 'grid', spacing: 'wide', landscape: true })
+    const d = await duplicatePage(db, docId, a.page, 2)
+    expect(d.page).toMatchObject({ template: 'grid', spacing: 'wide', landscape: true })
+    await savePage(db, docId, { ...d.page, rev: 1 })
+    const l = (await loadDocument(db, docId))!
+    expect(l.pages[2]).toMatchObject({ spacing: 'wide', landscape: true })
+  })
+})

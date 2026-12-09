@@ -167,3 +167,36 @@ describe('keepCentreOn', () => {
     expect(keepCentreOn({ x: 900, y: 1200, w: 100, h: 100 }, 820, 1060)).toEqual([1, 0, 0, 1, -130, -190])
   })
 })
+
+import { pageSize, SPACINGS } from './ink'
+
+describe('paper settings', () => {
+  it('encodes a plain page exactly as before, and only writes paper settings that differ', () => {
+    const plain = encodePage(newPage('p'))
+    expect(plain).not.toHaveProperty('spacing')
+    expect(plain).not.toHaveProperty('landscape')
+    const custom = encodePage({ ...newPage('p'), spacing: 'wide', landscape: true })
+    expect(custom).toMatchObject({ spacing: 'wide', landscape: true })
+  })
+
+  it('round trips spacing and orientation, and ignores values it does not know', () => {
+    const back = decodePage(encodePage({ ...newPage('p'), spacing: 'compact', landscape: true }))
+    expect(back).toMatchObject({ spacing: 'compact', landscape: true })
+    const odd = decodePage({ ...encodePage(newPage('p')), spacing: 'huge' as never, landscape: 'yes' as never })
+    expect(odd.spacing).toBeUndefined()
+    expect(odd.landscape).toBeUndefined()
+    expect(SPACINGS).toEqual(['compact', 'normal', 'wide'])
+  })
+
+  it('swaps the page size for landscape', () => {
+    expect(pageSize({})).toEqual({ w: 820, h: 1060 })
+    expect(pageSize({ landscape: true })).toEqual({ w: 1060, h: 820 })
+  })
+
+  it('keeps ink independent of the paper', () => {
+    const p = { ...newPage('p'), strokes: [stroke('a', [10, 10, 1, 20, 20, 1])] }
+    const a = encodePage(p).strokes
+    const b = encodePage({ ...p, template: 'grid', spacing: 'wide' }).strokes
+    expect(b).toEqual(a)
+  })
+})

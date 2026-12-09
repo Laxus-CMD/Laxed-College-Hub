@@ -2,6 +2,7 @@ import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState,
 import {
   History,
   boundsOf,
+  pageSize,
   compose,
   keepCentreOn,
   move,
@@ -16,7 +17,7 @@ import {
   type Stroke,
   type Tool,
 } from './ink'
-import { PAGE_H, PAGE_W, PaperCanvas } from './PaperCanvas'
+import { PaperCanvas } from './PaperCanvas'
 import { paintAll, paintStroke, strokePath } from './render'
 
 export interface Pen {
@@ -70,6 +71,7 @@ export function InkSurface({
   /** Filled with the page's actions, so the toolbar and the keyboard share one path. */
   controls?: Ref<InkControls>
 }) {
+  const { w: PAGE_W, h: PAGE_H } = pageSize(page)
   const ink = useRef<HTMLCanvasElement>(null)
   const live = useRef<HTMLCanvasElement>(null)
   const latest = useRef(page)
@@ -95,7 +97,7 @@ export function InkSurface({
   const redraw = useCallback(() => {
     const ctx = ink.current?.getContext('2d')
     if (ctx) paintAll(ctx, latest.current.strokes, PAGE_W, PAGE_H, hidden.current)
-  }, [])
+  }, [PAGE_W, PAGE_H])
 
   // Backing store at device pixel ratio, drawing in page units.
   useEffect(() => {
@@ -106,7 +108,7 @@ export function InkSurface({
       c.height = Math.round(PAGE_H * dpr)
     }
     redraw()
-  }, [redraw])
+  }, [redraw, PAGE_W, PAGE_H])
 
   useEffect(redraw, [page, redraw])
 
@@ -143,7 +145,7 @@ export function InkSurface({
     } else if (g.matrix) {
       for (const s of latest.current.strokes) if (hidden.current.has(s.id)) paintStroke(ctx, transformStroke(s, g.matrix), strokePath(transformStroke(s, g.matrix)))
     }
-  }, [])
+  }, [PAGE_W, PAGE_H])
 
   const schedule = () => {
     if (!frame.current) frame.current = requestAnimationFrame(paintLive)
@@ -297,7 +299,7 @@ export function InkSurface({
 
   return (
     <div className="relative w-full" style={{ aspectRatio: `${PAGE_W} / ${PAGE_H}` }}>
-      <PaperCanvas template={page.template} dark={false} className="absolute inset-0 block h-full w-full" />
+      <PaperCanvas page={page} dark={false} className="absolute inset-0 block h-full w-full" />
       <canvas ref={ink} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />
       <canvas
         ref={live}

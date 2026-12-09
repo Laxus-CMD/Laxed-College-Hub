@@ -6,7 +6,7 @@ import { cn } from '@/lib/cn'
 import { navigate } from '@/lib/route'
 import { useUiStore } from '@/store/useUiStore'
 import type { Db, DocMeta } from './db'
-import { History, TEMPLATES, type Page, type Template } from './ink'
+import { History, SPACINGS, TEMPLATES, pageSize, type Page, type Spacing, type Template } from './ink'
 import { InkSurface, type InkControls, type Pen } from './InkSurface'
 import { InkToolbar } from './InkToolbar'
 import { DEFAULT_PEN } from './penDefaults'
@@ -33,6 +33,8 @@ function savePen(p: Pen): void {
     /* the choice just is not remembered */
   }
 }
+
+const SPACING_LABEL: Record<Spacing, string> = { compact: 'Compact', normal: 'Normal', wide: 'Wide' }
 
 const TEMPLATE_LABEL: Record<Template, string> = {
   blank: 'Blank',
@@ -69,6 +71,8 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
 
   const index = Math.max(0, Math.min(meta.current, pages.length - 1))
   const page = pages[index]!
+  // Landscape pages are wider, so they get more room on a large screen.
+  const maxWidth = pageSize(page).w > 900 ? 'max-w-[1060px]' : 'max-w-[820px]'
   const history = histories.get(page.id) ?? histories.set(page.id, new History()).get(page.id)!
 
   const setPen = (next: Pen) => {
@@ -120,7 +124,7 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
 
   const add = () =>
     commit(async () => {
-      const r = await addPage(db, meta.id, index + 1, page.template)
+      const r = await addPage(db, meta.id, index + 1, page)
       setMeta(r.meta)
       setPages((p) => [...p.slice(0, index + 1), r.page, ...p.slice(index + 1)])
     })
@@ -165,6 +169,13 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
   const setTemplate = (template: Template) =>
     commit(async () => {
       const next: Page = { ...page, template, rev: page.rev + 1 }
+      await savePage(db, meta.id, next)
+      setPages((p) => p.map((x) => (x.id === next.id ? next : x)))
+    })
+
+  const setPaper = (change: Partial<Pick<Page, 'spacing' | 'landscape'>>) =>
+    commit(async () => {
+      const next: Page = { ...page, ...change, rev: page.rev + 1 }
       await savePage(db, meta.id, next)
       setPages((p) => p.map((x) => (x.id === next.id ? next : x)))
     })
@@ -257,7 +268,7 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
                 i === index ? 'border-accent-fill bg-fill' : 'border-line hover:bg-fill',
               )}
             >
-              <PaperCanvas template={p.template} dark={false} width={96} className="block w-24 rounded-[4px]" />
+              <PaperCanvas page={p} dark={false} width={96} className="block w-24 rounded-[4px]" />
               <span className="mt-1 block text-center text-[11px] text-muted tabular-nums">{i + 1}</span>
             </button>
           ))}
@@ -265,7 +276,7 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
 
         <main className="flex min-w-0 flex-1 flex-col items-center gap-4 overflow-auto p-3 sm:p-6">
           <InkToolbar pen={pen} onPen={setPen} canUndo={history.canUndo} canRedo={history.canRedo} onUndo={() => controls.current?.undo()} onRedo={() => controls.current?.redo()} selected={selected} onDeleteSelection={() => controls.current?.deleteSelection()} />
-          <div className="flex w-full max-w-[820px] flex-wrap items-center gap-2" role="toolbar" aria-label="Page actions">
+          <div className={cn('flex w-full flex-wrap items-center gap-2', maxWidth)} role="toolbar" aria-label="Page actions">
             <Button size="sm" variant="primary" onClick={() => void add()}>
               <Plus className="size-4" aria-hidden="true" />
               Add page
@@ -292,11 +303,26 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
                 </option>
               ))}
             </Select>
+            <Select aria-label="Line spacing" className="h-8 w-32 text-[13px]" value={page.spacing ?? 'normal'} onChange={(e) => void setPaper({ spacing: e.target.value as Spacing })}>
+              {SPACINGS.map((sp) => (
+                <option key={sp} value={sp}>
+                  {SPACING_LABEL[sp]}
+                </option>
+              ))}
+            </Select>
+            <Button
+              size="sm"
+              disabled={page.strokes.length > 0}
+              title={page.strokes.length ? 'Turn the page before writing on it: ink cannot be rotated with the paper' : undefined}
+              onClick={() => void setPaper({ landscape: !page.landscape })}
+            >
+              {page.landscape ? 'Portrait' : 'Landscape'}
+            </Button>
             <IconButton label="Delete page" className="ml-auto" disabled={pages.length === 1} onClick={remove}>
               <Trash2 className="size-4" aria-hidden="true" />
             </IconButton>
           </div>
-          <div className="w-full max-w-[820px] overflow-hidden rounded-lg shadow-card ring-1 ring-line">
+          <div className={cn('w-full overflow-hidden rounded-lg shadow-card ring-1 ring-line', maxWidth)}>
             <InkSurface key={page.id} page={page} history={history} pen={pen} onCommit={onInk} controls={controls} onSelect={setSelected} />
           </div>
         </main>
