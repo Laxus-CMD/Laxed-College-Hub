@@ -7,7 +7,7 @@ Status: **Scope approved in principle by the owner (2026-12-09). Phase 2 is stil
 | # | Criterion | Source | Status |
 | --- | --- | --- | --- |
 | E1 | ARA approves the revised design (`sync-spec.md`) | owner instruction, ARA | **Met for `d312023`** (APPROVED; ADR 1 APPROVED; ADR 2 APPROVED WITH CHANGES). Later text-only edits are not re-reviewed. |
-| E2 | ADR 1 (local persistence) and ADR 2 (service worker) reviewed and approved by you | ASA 2, 3 | **Approved in principle by the owner; final approval pending independent (Codex) review** |
+| E2 | ADR 1 (local persistence) and ADR 2 (service worker) reviewed and approved by you | ASA 2, 3 | **Both ADRs approved: owner in principle, ARA, and Codex (design).** The ADR 2 test requirement (three separate outcomes) is an implementation gate. |
 | E3 | The eleven ASA binding conditions are satisfied or explicitly scheduled to a later phase (see traceability.md) | ASA | Not met |
 | E4 | This scope and these acceptance criteria are reviewed by you | owner instruction | Not met |
 | E5 | You confirm decisions: governance files on `main` (PR #26 merged), Excalidraw prototype only, VLM standing request | ASA 11 | Partly: decisions confirmed; **PR #26 Codex verdict PASS (governance content) but still unmerged: E5 requires the merge** |

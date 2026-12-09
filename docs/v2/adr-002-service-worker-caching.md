@@ -1,6 +1,6 @@
 # ADR 2: Service worker and caching architecture for V2
 
-Status: **APPROVED IN PRINCIPLE by the owner (2026-12-09), pending final independent review.** Shell-only caching is the approved direction. Until this ADR is finally approved and shipped, the 2026-12-06 no-cache decision stands and the UI must not claim more than "an already-loaded tab" (ASA condition 3). Design acceptance is not implementation, and neither is verified evidence.
+Status: **APPROVED: owner (in principle, 2026-12-09) and Codex (design, after the cache-prefix edit); ARA APPROVED WITH CHANGES.** This is design approval only. Shell-only caching is the approved direction. Until this ADR is finally approved and shipped, the 2026-12-06 no-cache decision stands and the UI must not claim more than "an already-loaded tab" (ASA condition 3). Design acceptance is not implementation, and neither is verified evidence.
 Would supersede, if approved and only in the scope below: `docs/decisions.md` 2026-12-06 ("hand-written service worker with **no fetch handler and no cache**").
 
 ## Context (verified on `origin/feat/notifications`, not on `main`)
@@ -57,7 +57,7 @@ Conclusion: the architecture **can** support offline notebook access on trusted 
 
 ## Verification of the prefix rule
 
-A test must create an unrelated cache name in the same origin, run both the activate cleanup and the kill-switch path, and assert it survives while every `college-hub-shell-*` cache is removed. [P]
+The test must check **each outcome separately**, with an unrelated cache name present in the same origin: (1) normal activation preserves the current build's `college-hub-shell-*` cache and the unrelated cache, and removes only older `college-hub-shell-*` caches; (2) the kill switch / disabling the worker removes **every** `college-hub-shell-*` cache and preserves the unrelated one; (3) the emergency worker behaves as (2). [P]
 
 ## Rollout note
 
@@ -69,5 +69,5 @@ The first rollout from the push-only worker to the caching worker takes effect o
 | --- | --- |
 | ASA condition 3 | Open until approved |
 | ARA review of this ADR | **APPROVED WITH CHANGES** against commit `d312023` (2026-12-09): one text fix (SF1, applied above, not re-reviewed). |
-| Codex review (owner-coordinated) | ADR 1 approved; ADR 2: narrow change requested (cache prefix, decision 3 and 7), **applied; final ADR 2 approval pending re-check of that edit**. |
+| Codex review (owner-coordinated) | Narrow change requested (cache prefix, decisions 3 and 7), applied. **ADR 2 approved by Codex (design) after the edit.** |
 | Owner | **Approved in principle (2026-12-09); final approval pending independent review** |

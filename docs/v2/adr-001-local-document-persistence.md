@@ -1,6 +1,6 @@
 # ADR 1: Signed-in document persistence on local devices
 
-Status: **APPROVED IN PRINCIPLE by the owner (2026-12-09), pending final independent review.** Not yet accepted: ARA verdict against the final revision and Codex review are outstanding. Design acceptance is not implementation, and neither is verified evidence. No code may store signed-in V2 documents on a device until this ADR is finally approved (ASA condition 2). Depends on `sync-spec.md` section 8 (revision 8).
+Status: **APPROVED: owner (in principle, 2026-12-09), ARA (`d312023`) and Codex (design, `4d528e4`).** This is design approval only: design acceptance is not implementation, and neither is verified evidence. No code may store signed-in V2 documents on a device until this ADR is finally approved (ASA condition 2). Depends on `sync-spec.md` section 8 (revision 8).
 Supersedes, **for V2 documents only**: `docs/decisions.md` 2026-11-22 ("account data is never written to the browser") and 2026-11-23 (only unconfirmed differences are kept). V1 academic data is unchanged.
 
 ## Context
@@ -81,4 +81,5 @@ Consequences:
 | --- | --- |
 | ASA condition 2 | Open until approved |
 | ARA review of this ADR | **APPROVED** against commit `d312023` (2026-12-09). The trusted-device owner marker sentence above was added afterwards in response to ARA's SF1 and is not re-reviewed. |
-| Owner | **Approved in principle (2026-12-09); final approval pending independent review** |
+| Codex | **Approved** (design) |
+| Owner | **Approved in principle (2026-12-09)** |
