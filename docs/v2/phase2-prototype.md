@@ -1,6 +1,6 @@
 # Phase 2: isolated technical prototype. Scope, entry and exit criteria, device matrix
 
-Status: **Phase 2 STARTED on 2026-12-09 by the owner's explicit approval** (E5 still open: PR #26 unmerged; E7 satisfied by the LAN procedure in `phase2-report-1.md`, which also holds interim report 1). **Phase 3 remains BLOCKED** until every entry criterion below is met and you approve. Phase 3 must not begin without physical-device validation and your explicit approval.
+Status: **Phase 2 STARTED on 2026-12-09 by the owner's explicit approval** (E5 met: PR #26 merged at `f754f4b`; E7 satisfied by the LAN procedure in `phase2-report-1.md`, which also holds interim report 1). **Phase 3 remains BLOCKED** until every entry criterion below is met and you approve. Phase 3 must not begin without physical-device validation and your explicit approval.
 
 ## 1. Entry criteria (all required)
 
@@ -67,6 +67,7 @@ Targets are proposals to be confirmed by you; they are **thresholds the prototyp
 | G11 | Two-finger pan/zoom while a stylus is down elsewhere | no accidental ink, no stuck state | stuck gesture |
 | G12 | Dashboard bundle change from the editor chunks | none (editor lazy-loaded) | any growth |
 | G13 | Excalidraw gate list (S5) | all pass | any fail, then fallback decision |
+| G16 | Whiteboard cold open (owner budget 2026-12-10) | whiteboard-attributable JS ≤ 420,000 bytes gzip and CSS ≤ 115,000 bytes gzip, all chunks loaded automatically on first open of an empty board, including any locale; the dashboard loads **zero** whiteboard assets | any excess, or any whiteboard asset on the dashboard |
 | G14 | Protocol simulation (S7, S8) | all scripted scenarios pass, including lost response + purged op row, stale client after tombstone purge, double conflict, a second conflict arriving while a hand-off refresh is pending, a tombstone-path copy, edits made after the in-flight snapshot, a crash at each hand-off step, resolve with flush and stored-result replay, an asset zombie attempt and a stuck `verifying` row, a lease-expiry takeover counted as transient, account switch mid-edit | any silent loss or duplicate, or resurrection |
 | G15 | Storage eviction and quota | behaviour documented per browser; quota failure leaves page dirty and visible with Export offered | silent loss |
 

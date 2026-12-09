@@ -99,8 +99,21 @@ Owner approved Phase 2. Prototype `proto/v2-spike` (commit `b7be881`, from `main
 
 | ID | Item | Status |
 | --- | --- | --- |
-| E5 | PR #26 merged | **Open** (Codex PASS on content; the merge is the owner's decision) |
+| E5 | PR #26 merged | **Met**: merged at `f754f4b` (reviewed head `0359ad1`, CI passed) |
 | E7 | Hosting plan for test devices | LAN dev server (procedure in the report); no hosted build |
 | ASA-1 | Isolated prototype, device go/no-go | In progress: isolation evidenced; device matrix **not** filled |
 | ASA-7 | Dependencies: licence, audit, bundle | Partly: lazy chunk measured (388 KB gzip JS, 105 KB CSS), G12 passes; transitive licence scan and `npm audit` **not done** |
 | P2-1 | Prototype findings feeding the design | The meta record is the authority for page order; saves must not rely on a quiet period; dense pages approach the 512 KiB page cap, so try a binary form |
+
+## H. Phase 2: S7 and S8 simulations, whiteboard budget (2026-12-10)
+
+Evidence in `phase2-report-2.md`. Simulations, desktop, headless; **no device result exists and Phase 3 stays blocked.**
+
+| ID | Item | Status |
+| --- | --- | --- |
+| S7 | Sync protocol simulation (lost response, edits during conflict resolution, crash during hand-off, recovery after tombstone purge, 300 random interleavings) | **Passed in simulation**; mutation-checked; **not** a real-server or Postgres result |
+| S8 | Two tabs, account switching, session expiry, blocked and failed wipe, 300 random walks | **Passed in simulation**; blocked-deleteDatabase assumption **confirmed in real headless Edge**; real BroadcastChannel/Web Locks/eviction not exercised |
+| ASA-5, ASA-6, ARA-1 to ARA-4, N1, N3 | Properties these simulations exercise | Design **coherent under the simulated interleavings**; still **not Verified** (needs real server tests and devices) |
+| G16 | Whiteboard budget: owner set 420,000 bytes JS and 115,000 bytes CSS (gzip), dashboard loads zero whiteboard assets | **Measured cold: whiteboard-attributable 343,636 JS and 22,173 CSS; dashboard 0 whiteboard assets.** Whole prototype page 422,227 JS (shell included): budget reading to be confirmed by the owner |
+| P2-2 | Six proposed spec amendments from the simulations (parked restore never overwrites; endLocalSession clears auth first; per-page in-flight guard; reload on lock acquire; expiry discovered at app start; keep both tombstone checks) | **Proposed, not applied; ARA review required before adoption** |
+| ASA-1 | Device go/no-go | **Not met**: device matrix not run |
