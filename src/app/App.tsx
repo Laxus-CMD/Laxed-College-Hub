@@ -1,14 +1,12 @@
 import { useEffect, useLayoutEffect } from 'react'
 import { AppearanceHost } from '@/app/AppearanceWindow'
 import { DialogHost } from '@/app/DialogHost'
+import { ErrorBoundary, NotFoundPage, SectionFallback } from '@/app/ErrorScreens'
 import OverviewPage from '@/app/OverviewPage'
-import { LOADING_LABEL } from '@/app/loadingLabels'
-import { PageSkeleton } from '@/app/PageSkeletons'
 import { SEARCH_INPUT_ID } from '@/app/SearchBox'
 import { Sidebar } from '@/app/Sidebar'
 import { ToastHost } from '@/app/ToastHost'
-import { LoadingRegion } from '@/components/ui/Skeleton'
-import { useRoute, type Route } from '@/lib/route'
+import { useNotFound, useRoute, type Route } from '@/lib/route'
 import { useKeyboardOpen } from '@/lib/useKeyboardOpen'
 import { useIsDesktop } from '@/lib/useMediaQuery'
 import AssignmentsPage from '@/features/assignments/AssignmentsPage'
@@ -23,7 +21,7 @@ import { useLayoutStore } from '@/store/useLayoutStore'
 import { useApplyTheme } from '@/store/useThemeStore'
 import { sync } from '@/sync/engine'
 import { ImportOffer } from '@/sync/ImportDialog'
-import { SyncAlert, SyncGate } from '@/sync/SyncGate'
+import { AccountLoading, SyncAlert } from '@/sync/SyncGate'
 import { useSyncStore } from '@/sync/useSyncStore'
 
 const PAGES: Record<Route, () => React.JSX.Element> = {
@@ -37,6 +35,7 @@ const PAGES: Record<Route, () => React.JSX.Element> = {
 
 export default function App() {
   const route = useRoute()
+  const notFound = useNotFound()
   useApplyTheme()
   useKeyboardOpen()
   const desktop = useIsDesktop()
@@ -46,7 +45,6 @@ export default function App() {
   const accountId = useAuthStore((s) => s.account?.id ?? null)
   const hasAccount = accountId !== null
   const dataReady = useSyncStore((s) => s.phase === 'ready' && s.accountId === accountId)
-  const loadFailed = useSyncStore((s) => s.phase === 'load-error')
   // Loads and saves the account's data. Before the first paint with an account, so nothing shows too early.
   useLayoutEffect(() => sync.start(), [])
 
@@ -101,8 +99,6 @@ export default function App() {
       </>
     )
   }
-  // A failed load is a full page of its own. Waiting is not: the shell stays up and the page shows its skeleton.
-  if (hasAccount && !dataReady && loadFailed) return <SyncGate />
   const loading = hasAccount && !dataReady
 
   return (
@@ -110,14 +106,22 @@ export default function App() {
       className="grid min-h-svh grid-cols-[minmax(0,1fr)] lg:grid-cols-[var(--sidebar-w)_minmax(0,1fr)] lg:transition-[grid-template-columns] lg:duration-[400ms] lg:ease-[cubic-bezier(0.65,0,0.35,1)]"
       style={{ '--sidebar-w': rail ? '88px' : '280px' } as React.CSSProperties}
     >
-      <Sidebar route={route} />
+      <Sidebar route={notFound ? null : route} />
       <main className="min-w-0 px-4 pt-4 pb-[calc(96px+env(safe-area-inset-bottom))] sm:px-6 lg:px-10 lg:pt-9 lg:pb-14 xl:px-12">
         {/* Keyed by page only: moving between pages fades the new one in, and data arriving or syncing never replays it. */}
         <div key={route} className="view-in mx-auto max-w-[1180px]">
           <SyncAlert />
-          <LoadingRegion loading={loading} label={LOADING_LABEL[route]} skeleton={<PageSkeleton route={route} />}>
-            <Page />
-          </LoadingRegion>
+          {loading ? (
+            // Waiting, failing and running long all happen here, in the page, so the menu stays usable.
+            <AccountLoading route={route} />
+          ) : notFound ? (
+            <NotFoundPage />
+          ) : (
+            // One page failing never takes the menu with it; leaving the page or retrying starts it fresh.
+            <ErrorBoundary key={route} fallback={(reset) => <SectionFallback onRetry={reset} />}>
+              <Page />
+            </ErrorBoundary>
+          )}
         </div>
       </main>
       {loading ? null : (

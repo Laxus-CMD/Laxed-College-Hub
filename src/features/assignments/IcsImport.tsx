@@ -37,12 +37,21 @@ export function IcsDialog() {
   const chosenCourse = (i: IcsItem) => courseFor[i.externalId] ?? matchCourse(i.courseHint, courses)?.id ?? ''
   const selected = items.filter((i) => isNew(i) && !skipped.has(i.externalId))
 
+  // What went wrong, in plain words. The dialog stays open so nothing typed or chosen is lost.
+  const [problem, setProblem] = useState<{ kind: 'file' | 'import'; text: string } | null>(null)
+
   const load = async (file: File | undefined) => {
     if (!file) return
-    setFileName(file.name)
-    setText(await file.text())
-    setSkipped(new Set())
-    setCourseFor({})
+    setProblem(null)
+    try {
+      const read = await file.text()
+      setFileName(file.name)
+      setText(read)
+      setSkipped(new Set())
+      setCourseFor({})
+    } catch {
+      setProblem({ kind: 'file', text: `${file.name} could not be read. It may have moved or be open in another program.` })
+    }
   }
 
   const toggle = (id: string) =>
@@ -53,18 +62,23 @@ export function IcsDialog() {
       return next
     })
 
+  // Importing twice adds nothing twice: tasks already here are matched by the calendar's own ids and skipped.
   const doImport = () => {
-    const added = importTasks(
-      selected.map((i) => ({
-        kind: i.kind,
-        title: i.title,
-        courseId: chosenCourse(i) || undefined,
-        due: i.due,
-        externalId: i.externalId,
-      })),
-    )
-    close()
-    showToast({ message: `Imported ${plural(added, 'task')}.` })
+    try {
+      const added = importTasks(
+        selected.map((i) => ({
+          kind: i.kind,
+          title: i.title,
+          courseId: chosenCourse(i) || undefined,
+          due: i.due,
+          externalId: i.externalId,
+        })),
+      )
+      close()
+      showToast({ message: `Imported ${plural(added, 'task')}.` })
+    } catch {
+      setProblem({ kind: 'import', text: 'The deadlines could not be added just now. Your tasks are unchanged, and nothing was added twice.' })
+    }
   }
 
   return (
@@ -119,10 +133,28 @@ export function IcsDialog() {
         />
       </div>
 
+      {problem ? (
+        <div role="alert" className="mt-3 flex flex-wrap items-center gap-2.5 text-[13px] text-bad">
+          <p className="min-w-48 flex-1">{problem.text}</p>
+          {problem.kind === 'file' ? (
+            <Button size="sm" onClick={() => fileInput.current?.click()}>
+              Choose another file
+            </Button>
+          ) : (
+            <Button size="sm" onClick={doImport}>
+              Retry import
+            </Button>
+          )}
+        </div>
+      ) : null}
+
       {text.trim() ? (
         items.length === 0 ? (
           <p role="alert" className="mt-3 text-[13px] text-bad">
-            No deadlines found. Check that this is an .ics calendar file.
+            No deadlines found. This does not look like a Canvas calendar (.ics) file.
+            <Button size="sm" className="ml-2.5" onClick={() => fileInput.current?.click()}>
+              Choose another file
+            </Button>
           </p>
         ) : (
           <ul className="mt-4 flex max-h-64 flex-col overflow-y-auto rounded-2xl border border-line" aria-label="Deadlines found">

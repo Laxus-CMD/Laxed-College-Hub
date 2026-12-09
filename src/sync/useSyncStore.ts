@@ -19,13 +19,15 @@ interface SyncState {
   status: SaveStatus
   local: LocalCopy
   message: string | null
+  /** A quiet check for changes from other devices is running. The page keeps showing what it has. */
+  refreshing: boolean
   /** Email of another account with changes on this device that are not in that account yet. */
   heldFor: string | null
   /** What the account's API can store, as it last reported. Empty from an API before 1.10.0. */
   features: readonly ApiFeature[]
 }
 
-export const CLOSED: SyncState = { accountId: null, phase: 'closed', status: 'saved', local: 'none', message: null, heldFor: null, features: [] }
+export const CLOSED: SyncState = { accountId: null, phase: 'closed', status: 'saved', local: 'none', message: null, refreshing: false, heldFor: null, features: [] }
 
 export const useSyncStore = create<SyncState>()(() => CLOSED)
 
