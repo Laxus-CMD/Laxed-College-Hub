@@ -17,6 +17,10 @@ import {
   type Stroke,
   type Tool,
 } from './ink'
+import type { Db } from './db'
+import { MAX_OBJECTS, MAX_TEXT_SIZE, fitImage, type ImageObject, type TextObject } from './objects'
+import { ObjectLayer } from './ObjectLayer'
+import { useAssetUrls } from './useAssetUrls'
 import { PaperCanvas } from './PaperCanvas'
 import { paintAll, paintStroke, strokePath } from './render'
 
@@ -34,6 +38,10 @@ export interface InkControls {
   /** Removes the selected strokes as one undo step. */
   deleteSelection: () => void
   clearSelection: () => void
+  /** Puts a new text box on the page and returns whether there was room. */
+  addText: () => boolean
+  /** Puts a stored picture on the page, scaled to fit. */
+  addImage: (img: { asset: string; width: number; height: number; alt: string }) => boolean
 }
 
 const ERASER_RADIUS = 10
@@ -55,6 +63,7 @@ type Gesture =
  */
 export function InkSurface({
   page,
+  db,
   history,
   pen,
   onCommit,
@@ -62,6 +71,8 @@ export function InkSurface({
   controls,
 }: {
   page: Page
+  /** Where pictures are read from. */
+  db: Db | null
   history: History
   pen: Pen
   /** Receives a new page object after a stroke, an erase, a transform, an undo or a redo. */
@@ -80,6 +91,11 @@ export function InkSurface({
   const frame = useRef(0)
   const [chosen, setChosen] = useState<ReadonlySet<string>>(EMPTY)
   const [dragging, setDragging] = useState(false)
+  const [objectId, setObjectId] = useState<string | null>(null)
+  const objectsOn = pen.tool === 'objects'
+  const urls = useAssetUrls(db, page.objects)
+  // Only an object still on the page, and only while the tool that shows them is on.
+  const pickedObject = objectsOn ? (page.objects ?? []).find((o) => o.id === objectId) : undefined
 
   // The page prop is the truth between gestures. A commit updates `latest` at once so two quick strokes never clash.
   useEffect(() => {
@@ -92,7 +108,8 @@ export function InkSurface({
     [pen.tool, page.strokes, chosen],
   )
   const box = useMemo(() => boundsOf(selection), [selection])
-  useEffect(() => onSelect?.(selection.length), [selection.length, onSelect])
+  const selectedCount = selection.length + (pickedObject ? 1 : 0)
+  useEffect(() => onSelect?.(selectedCount), [selectedCount, onSelect])
 
   const redraw = useCallback(() => {
     const ctx = ink.current?.getContext('2d')
@@ -180,7 +197,7 @@ export function InkSurface({
   }
 
   const down = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (gesture.current) return
+    if (gesture.current || pen.tool === 'objects') return
     if (pen.stylusOnly && e.pointerType === 'touch') return
     if (e.pointerType === 'mouse' && e.button !== 0) return
     const rect = e.currentTarget.getBoundingClientRect()
@@ -289,29 +306,66 @@ export function InkSurface({
     undo: () => commit((p) => history.undo(p)),
     redo: () => commit((p) => history.redo(p)),
     deleteSelection: () => {
+      if (pickedObject) {
+        if (commit((p) => history.removeObject(p, pickedObject.id))) setObjectId(null)
+        return
+      }
       const ids = new Set(selection.map((s) => s.id))
       if (ids.size && commit((p) => history.erase(p, ids) > 0)) setChosen(EMPTY)
     },
-    clearSelection: () => setChosen(EMPTY),
+    clearSelection: () => {
+      setChosen(EMPTY)
+      setObjectId(null)
+    },
+    addText: () => {
+      if ((latest.current.objects?.length ?? 0) >= MAX_OBJECTS) return false
+      const obj: TextObject = { kind: 'text', id: uid(), x: PAGE_W * 0.1, y: PAGE_H * 0.1, w: PAGE_W * 0.5, size: Math.min(MAX_TEXT_SIZE, 24), color: pen.color, text: '' }
+      const ok = commit((p) => (history.addObject(p, obj), true))
+      if (ok) setObjectId(obj.id)
+      return ok
+    },
+    addImage: ({ asset, width, height, alt }) => {
+      if ((latest.current.objects?.length ?? 0) >= MAX_OBJECTS) return false
+      const fit = fitImage(width, height, PAGE_W * 0.6, PAGE_H * 0.5)
+      const obj: ImageObject = { kind: 'image', id: uid(), x: (PAGE_W - fit.w) / 2, y: PAGE_H * 0.15, w: fit.w, h: fit.h, asset, alt }
+      const ok = commit((p) => (history.addObject(p, obj), true))
+      if (ok) setObjectId(obj.id)
+      return ok
+    },
   }))
+
+  const objectLayer = (active: boolean) => (
+    <ObjectLayer
+      objects={page.objects ?? []}
+      urls={urls}
+      w={PAGE_W}
+      h={PAGE_H}
+      active={active}
+      selectedId={objectId}
+      onSelect={setObjectId}
+      onChange={(next) => commit((p) => history.updateObject(p, next))}
+    />
+  )
 
   const pct = (v: number, of: number) => `${(v / of) * 100}%`
 
   return (
     <div className="relative w-full" style={{ aspectRatio: `${PAGE_W} / ${PAGE_H}` }}>
       <PaperCanvas page={page} dark={false} className="absolute inset-0 block h-full w-full" />
+      {objectsOn ? null : objectLayer(false)}
       <canvas ref={ink} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />
       <canvas
         ref={live}
         role="img"
         aria-label={`Page ${page.strokes.length ? `with ${page.strokes.length} strokes` : 'is empty'}. Draw here with a pen, finger or mouse.`}
         className="absolute inset-0 h-full w-full"
-        style={{ touchAction: pen.stylusOnly ? 'pan-y pinch-zoom' : 'none', cursor: pen.tool === 'eraser' ? 'cell' : 'crosshair' }}
+        style={{ touchAction: pen.stylusOnly ? 'pan-y pinch-zoom' : 'none', cursor: pen.tool === 'eraser' ? 'cell' : 'crosshair', pointerEvents: objectsOn ? 'none' : 'auto' }}
         onPointerDown={down}
         onPointerMove={move_}
         onPointerUp={(e) => up(e, false)}
         onPointerCancel={(e) => up(e, true)}
       />
+      {objectsOn ? objectLayer(true) : null}
       {box && selection.length ? (
         <div
           data-selection

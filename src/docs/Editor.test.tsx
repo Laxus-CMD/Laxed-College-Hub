@@ -162,4 +162,30 @@ describe('Editor shell', () => {
     fireEvent.pointerUp(surface, { pointerId: 1, pointerType: 'mouse', clientX: 120, clientY: 90 })
     expect(await screen.findByRole('button', { name: 'Portrait' })).toBeDisabled()
   })
+
+  it('adds a picture from a file, keeps it after reopening, and says why a bad file was refused', async () => {
+    const user = userEvent.setup()
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 600, height: 300 }))
+    URL.createObjectURL = vi.fn(() => 'blob:test')
+    URL.revokeObjectURL = vi.fn()
+    const first = await mount()
+    await user.click(screen.getByRole('button', { name: 'Text and pictures' }))
+    const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])], 'diagram.png', { type: 'image/png' })
+    await user.upload(screen.getByLabelText('Add picture'), png)
+    await waitFor(async () => expect((await pages.loadDocument(db, docId))!.pages[0]!.objects).toHaveLength(1))
+    const saved = (await pages.loadDocument(db, docId))!.pages[0]!.objects![0]!
+    expect(saved).toMatchObject({ kind: 'image', alt: 'diagram' })
+    expect(await db.count('assets')).toBe(1)
+    first.unmount()
+    await mount()
+    // The picture first shows a placeholder and swaps to the image once its bytes are read.
+    await waitFor(() => expect(screen.getByRole('img', { name: 'diagram' })).toHaveAttribute('src', 'blob:test'))
+
+    const svg = new File(['<svg xmlns="http://www.w3.org/2000/svg"/>'], 'evil.png', { type: 'image/png' })
+    await user.click(screen.getByRole('button', { name: 'Text and pictures' }))
+    await user.upload(screen.getByLabelText('Add picture'), svg)
+    await waitFor(() => expect(useUiStore.getState().toast?.message).toMatch(/Only PNG, JPEG, WebP and GIF/))
+    expect(await db.count('assets')).toBe(1)
+    vi.unstubAllGlobals()
+  })
 })

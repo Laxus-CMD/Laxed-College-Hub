@@ -3,7 +3,9 @@
  * templates that stay independent of the ink. Pure: no DOM, no storage.
  */
 
-export type Tool = 'pen' | 'highlighter' | 'eraser' | 'lasso'
+import { cleanObjects, type PageObject } from './objects'
+
+export type Tool = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'objects'
 export type Template = 'blank' | 'lined' | 'grid' | 'dotted' | 'engineering' | 'cornell'
 export const TEMPLATES: Template[] = ['blank', 'lined', 'grid', 'dotted', 'engineering', 'cornell']
 
@@ -31,6 +33,8 @@ export interface Page {
   /** Absent means portrait. Only changed while the page is empty, so no ink can fall off the page. */
   landscape?: boolean
   strokes: Stroke[]
+  /** Text boxes and pictures. Absent means none. */
+  objects?: PageObject[]
   /** Counts accepted local changes. */
   rev: number
 }
@@ -42,6 +46,9 @@ type Op =
   | { t: 'erase'; removed: { stroke: Stroke; index: number }[] }
   /** Strokes replaced by id: `before` and `after` hold the same ids in the same order. */
   | { t: 'xform'; before: Stroke[]; after: Stroke[] }
+  | { t: 'obj-add'; obj: PageObject }
+  | { t: 'obj-del'; obj: PageObject; index: number }
+  | { t: 'obj-set'; before: PageObject; after: PageObject }
 
 /** Operation based undo and redo for one page. No snapshots, so a long page costs nothing extra. */
 export class History {
@@ -77,12 +84,55 @@ export class History {
     return after.length
   }
 
+  addObject(page: Page, obj: PageObject): void {
+    page.objects = [...(page.objects ?? []), obj]
+    this.record(page, { t: 'obj-add', obj })
+  }
+
+  removeObject(page: Page, id: string): boolean {
+    const list = page.objects ?? []
+    const index = list.findIndex((o) => o.id === id)
+    if (index < 0) return false
+    page.objects = list.filter((o) => o.id !== id)
+    this.record(page, { t: 'obj-del', obj: list[index]!, index })
+    return true
+  }
+
+  /** Replaces the object with the same id (moved, resized, retyped) as one undo step. */
+  updateObject(page: Page, next: PageObject): boolean {
+    const before = (page.objects ?? []).find((o) => o.id === next.id)
+    if (!before || JSON.stringify(before) === JSON.stringify(next)) return false
+    setObject(page, next)
+    this.record(page, { t: 'obj-set', before, after: next })
+    return true
+  }
+
   undo(page: Page): boolean {
     const op = this.undoStack.pop()
     if (!op) return false
-    if (op.t === 'add') page.strokes = page.strokes.filter((s) => s.id !== op.stroke.id)
-    else if (op.t === 'xform') replaceById(page, op.before)
-    else for (const { stroke, index } of [...op.removed].sort((a, b) => a.index - b.index)) page.strokes.splice(Math.min(index, page.strokes.length), 0, stroke)
+    switch (op.t) {
+      case 'add':
+        page.strokes = page.strokes.filter((s) => s.id !== op.stroke.id)
+        break
+      case 'xform':
+        replaceById(page, op.before)
+        break
+      case 'erase':
+        for (const { stroke, index } of [...op.removed].sort((a, b) => a.index - b.index)) page.strokes.splice(Math.min(index, page.strokes.length), 0, stroke)
+        break
+      case 'obj-add':
+        page.objects = (page.objects ?? []).filter((o) => o.id !== op.obj.id)
+        break
+      case 'obj-del': {
+        const list = (page.objects ?? []).slice()
+        list.splice(Math.min(op.index, list.length), 0, op.obj)
+        page.objects = list
+        break
+      }
+      case 'obj-set':
+        setObject(page, op.before)
+        break
+    }
     this.redoStack.push(op)
     page.rev++
     return true
@@ -91,9 +141,26 @@ export class History {
   redo(page: Page): boolean {
     const op = this.redoStack.pop()
     if (!op) return false
-    if (op.t === 'add') page.strokes.push(op.stroke)
-    else if (op.t === 'xform') replaceById(page, op.after)
-    else page.strokes = page.strokes.filter((s) => !op.removed.some((r) => r.stroke.id === s.id))
+    switch (op.t) {
+      case 'add':
+        page.strokes.push(op.stroke)
+        break
+      case 'xform':
+        replaceById(page, op.after)
+        break
+      case 'erase':
+        page.strokes = page.strokes.filter((s) => !op.removed.some((r) => r.stroke.id === s.id))
+        break
+      case 'obj-add':
+        page.objects = [...(page.objects ?? []), op.obj]
+        break
+      case 'obj-del':
+        page.objects = (page.objects ?? []).filter((o) => o.id !== op.obj.id)
+        break
+      case 'obj-set':
+        setObject(page, op.after)
+        break
+    }
     this.undoStack.push(op)
     page.rev++
     return true
@@ -148,6 +215,10 @@ export function transformStroke(s: Stroke, m: Affine): Stroke {
   }
   const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]))
   return { ...s, size: Math.max(0.5, Math.min(200, s.size * k)), pts }
+}
+
+function setObject(page: Page, next: PageObject): void {
+  page.objects = (page.objects ?? []).map((o) => (o.id === next.id ? next : o))
 }
 
 function replaceById(page: Page, next: Stroke[]): void {
@@ -280,6 +351,7 @@ export interface EncodedPage {
   template: Template
   spacing?: Spacing
   landscape?: boolean
+  objects?: PageObject[]
   rev: number
   strokes: { id: string; tool: 'pen' | 'highlighter'; color: string; size: number; pts: number[] }[]
 }
@@ -292,6 +364,7 @@ export function encodePage(page: Page): EncodedPage {
     // Only written when they differ from the default, so a plain page encodes exactly as before.
     ...(page.spacing && page.spacing !== 'normal' ? { spacing: page.spacing } : {}),
     ...(page.landscape ? { landscape: true } : {}),
+    ...(page.objects?.length ? { objects: page.objects } : {}),
     rev: page.rev,
     strokes: page.strokes.map((s) => ({ ...s, pts: s.pts.map((v, i) => (i % 3 === 2 ? Math.round(v * 100) / 100 : Math.round(v * 10) / 10)) })),
   }
@@ -299,11 +372,13 @@ export function encodePage(page: Page): EncodedPage {
 
 export function decodePage(e: EncodedPage): Page {
   if (e.schema !== 1) throw new Error(`Unsupported page schema ${String(e.schema)}`)
+  const objects = cleanObjects(e.objects)
   return {
     id: e.id,
     template: e.template,
     ...(e.spacing && SPACINGS.includes(e.spacing) ? { spacing: e.spacing } : {}),
     ...(e.landscape === true ? { landscape: true } : {}),
+    ...(objects.length ? { objects } : {}),
     rev: e.rev,
     strokes: e.strokes,
   }

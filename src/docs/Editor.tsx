@@ -12,6 +12,7 @@ import { InkToolbar } from './InkToolbar'
 import { DEFAULT_PEN } from './penDefaults'
 import { PaperCanvas } from './PaperCanvas'
 import { addPage, duplicatePage, insertPage, movePage, removePage, savePage, setCurrentPage } from './pages'
+import { ImageRefused, prepareImage, putAsset } from './assets'
 import { renameDoc } from './registry'
 
 type Status = 'saved' | 'saving' | 'failed'
@@ -114,6 +115,21 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
       queued.current.delete(next.id)
       await savePage(db, meta.id, latest.current.get(next.id)!)
     })
+  }
+
+  const addText = () => {
+    if (!controls.current?.addText()) showToast({ message: 'This page already holds the most text boxes and pictures it can.' })
+  }
+
+  const addPicture = async (file: File) => {
+    try {
+      const img = await prepareImage(file)
+      const asset = await putAsset(db, img.bytes, img.mime)
+      const alt = file.name.replace(/\.[^.]+$/, '').slice(0, 200)
+      if (!controls.current?.addImage({ asset, width: img.width, height: img.height, alt })) showToast({ message: 'This page already holds the most text boxes and pictures it can.' })
+    } catch (err) {
+      showToast({ message: err instanceof ImageRefused ? err.message : 'That picture could not be added. Nothing was changed.' })
+    }
   }
 
   const goTo = (i: number) => {
@@ -275,7 +291,7 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
         </nav>
 
         <main className="flex min-w-0 flex-1 flex-col items-center gap-4 overflow-auto p-3 sm:p-6">
-          <InkToolbar pen={pen} onPen={setPen} canUndo={history.canUndo} canRedo={history.canRedo} onUndo={() => controls.current?.undo()} onRedo={() => controls.current?.redo()} selected={selected} onDeleteSelection={() => controls.current?.deleteSelection()} />
+          <InkToolbar pen={pen} onPen={setPen} canUndo={history.canUndo} canRedo={history.canRedo} onUndo={() => controls.current?.undo()} onRedo={() => controls.current?.redo()} selected={selected} onDeleteSelection={() => controls.current?.deleteSelection()} onAddText={addText} onAddPicture={(f) => void addPicture(f)} />
           <div className={cn('flex w-full flex-wrap items-center gap-2', maxWidth)} role="toolbar" aria-label="Page actions">
             <Button size="sm" variant="primary" onClick={() => void add()}>
               <Plus className="size-4" aria-hidden="true" />
@@ -323,7 +339,7 @@ export function Editor({ db, initialMeta, initialPages }: { db: Db; initialMeta:
             </IconButton>
           </div>
           <div className={cn('w-full overflow-hidden rounded-lg shadow-card ring-1 ring-line', maxWidth)}>
-            <InkSurface key={page.id} page={page} history={history} pen={pen} onCommit={onInk} controls={controls} onSelect={setSelected} />
+            <InkSurface key={page.id} db={db} page={page} history={history} pen={pen} onCommit={onInk} controls={controls} onSelect={setSelected} />
           </div>
         </main>
       </div>

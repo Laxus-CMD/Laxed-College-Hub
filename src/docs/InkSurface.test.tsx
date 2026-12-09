@@ -8,7 +8,7 @@ const pen: Pen = { tool: 'pen', color: '#2563eb', size: 3, stylusOnly: false }
 
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
-  vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 820, height: 1060, right: 820, bottom: 1060, x: 0, y: 0, toJSON() {} })
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 820, height: 1060, right: 820, bottom: 1060, x: 0, y: 0, toJSON() {} })
 })
 
 function setup(initial: Pen = pen, start: Page = newPage('p1')) {
@@ -17,7 +17,7 @@ function setup(initial: Pen = pen, start: Page = newPage('p1')) {
   const history = new History()
   const controls = createRef<InkControls>()
   let current = start
-  const ui = () => <InkSurface page={current} history={history} pen={p} controls={controls} onCommit={(n) => { commits.push(n); current = n }} />
+  const ui = () => <InkSurface db={null} page={current} history={history} pen={p} controls={controls} onCommit={(n) => { commits.push(n); current = n }} />
   const view = render(ui())
   const canvas = () => screen.getByRole('img')
   const rerender = () => view.rerender(ui())
@@ -212,6 +212,82 @@ describe('InkSurface', () => {
       fireEvent.pointerUp(body, { pointerId: 3, pointerType: 'mouse', clientX: 150, clientY: 5000 })
       const y = t.commits.at(-1)!.strokes[0]!.pts[1]!
       expect(y).toBeLessThanOrEqual(1060 + 60)
+    })
+  })
+
+  describe('text and pictures', () => {
+    const objectsPen: Pen = { ...pen, tool: 'objects' }
+    const HASH = 'c'.repeat(64)
+
+    it('adds a text box, which can be typed in, and the typing is one undo step', () => {
+      const t = setup(objectsPen)
+      expect(t.controls.current!.addText()).toBe(true)
+      t.rerender()
+      expect(t.commits).toHaveLength(1)
+      const box = screen.getByRole('textbox', { name: 'Text box' })
+      fireEvent.change(box, { target: { value: 'Mitochondria' } })
+      fireEvent.blur(box)
+      expect(t.commits).toHaveLength(2)
+      expect(t.commits[1]!.objects![0]).toMatchObject({ kind: 'text', text: 'Mitochondria' })
+      t.controls.current!.undo()
+      expect((t.commits.at(-1)!.objects![0] as { text: string }).text).toBe('')
+    })
+
+    it('blurring a box whose text did not change commits nothing', () => {
+      const t = setup(objectsPen)
+      t.controls.current!.addText()
+      t.rerender()
+      fireEvent.blur(screen.getByRole('textbox', { name: 'Text box' }))
+      expect(t.commits).toHaveLength(1)
+    })
+
+    it('adds a picture scaled to fit, with its alt text, and refuses past the page limit', () => {
+      const t = setup(objectsPen)
+      expect(t.controls.current!.addImage({ asset: HASH, width: 4000, height: 2000, alt: 'Cell diagram' })).toBe(true)
+      t.rerender()
+      const img = t.commits[0]!.objects![0]!
+      expect(img).toMatchObject({ kind: 'image', asset: HASH, alt: 'Cell diagram' })
+      expect(img.w).toBeLessThanOrEqual(820 * 0.6)
+      expect(img.w / (img as { h: number }).h).toBeCloseTo(2, 1)
+      const full = { ...newPage('p1'), objects: Array.from({ length: 200 }, (_, i) => ({ kind: 'text' as const, id: `t${i}`, x: 1, y: 1, w: 50, size: 12, color: '#000000', text: '' })) }
+      const f = setup(objectsPen, full)
+      expect(f.controls.current!.addText()).toBe(false)
+      expect(f.controls.current!.addImage({ asset: HASH, width: 10, height: 10, alt: '' })).toBe(false)
+    })
+
+    it('dragging an object by its handle moves it as one step; the toolbar delete removes the selected one', () => {
+      const t = setup(objectsPen)
+      t.controls.current!.addText()
+      t.rerender()
+      const start = t.commits[0]!.objects![0]!
+      const handle = document.querySelector('[title="Drag to move"]')!
+      fireEvent.pointerDown(handle, { pointerId: 2, pointerType: 'mouse', clientX: 100, clientY: 100, button: 0 })
+      fireEvent.pointerMove(handle, { pointerId: 2, pointerType: 'mouse', clientX: 160, clientY: 140 })
+      fireEvent.pointerUp(handle, { pointerId: 2, pointerType: 'mouse', clientX: 160, clientY: 140 })
+      expect(t.commits).toHaveLength(2)
+      const moved = t.commits[1]!.objects![0]!
+      expect(moved.x - start.x).toBeCloseTo(60, 0)
+      expect(moved.y - start.y).toBeCloseTo(40, 0)
+      t.controls.current!.deleteSelection()
+      expect(t.commits.at(-1)!.objects).toEqual([])
+      t.controls.current!.undo()
+      expect(t.commits.at(-1)!.objects).toHaveLength(1)
+    })
+
+    it('shows objects under the ink when the tool is not on, and leaves drawing alone', () => {
+      const withText = { ...newPage('p1'), objects: [{ kind: 'text' as const, id: 't', x: 5, y: 5, w: 100, size: 20, color: '#000000', text: 'Notes here' }] }
+      const t = setup(pen, withText)
+      expect(screen.getByText('Notes here')).toBeInTheDocument()
+      expect(screen.queryByRole('textbox', { name: 'Text box' })).not.toBeInTheDocument()
+      stroke(t.canvas(), [10, 10], [100, 100])
+      expect(t.commits[0]!.strokes).toHaveLength(1)
+      expect(t.commits[0]!.objects).toHaveLength(1)
+    })
+
+    it('ignores drawing while the text and pictures tool is on', () => {
+      const t = setup(objectsPen)
+      stroke(t.canvas(), [10, 10], [100, 100])
+      expect(t.commits).toHaveLength(0)
     })
   })
 })

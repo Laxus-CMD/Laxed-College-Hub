@@ -1,5 +1,5 @@
-import { Eraser, Hand, Highlighter, LassoSelect, PenLine, Redo2, Trash2, Undo2 } from 'lucide-react'
-import { IconButton } from '@/components/ui/Button'
+import { Eraser, Hand, Highlighter, ImagePlus, LassoSelect, PenLine, Redo2, Trash2, Type, Undo2 } from 'lucide-react'
+import { Button, IconButton } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
 import type { Tool } from './ink'
 import type { Pen } from './InkSurface'
@@ -10,6 +10,7 @@ const TOOLS: { tool: Tool; label: string; icon: typeof PenLine }[] = [
   { tool: 'highlighter', label: 'Highlighter', icon: Highlighter },
   { tool: 'eraser', label: 'Eraser', icon: Eraser },
   { tool: 'lasso', label: 'Select', icon: LassoSelect },
+  { tool: 'objects', label: 'Text and pictures', icon: Type },
 ]
 
 export function InkToolbar({
@@ -21,6 +22,8 @@ export function InkToolbar({
   onRedo,
   selected,
   onDeleteSelection,
+  onAddText,
+  onAddPicture,
 }: {
   pen: Pen
   onPen: (next: Pen) => void
@@ -31,6 +34,9 @@ export function InkToolbar({
   /** How many strokes the lasso holds. */
   selected: number
   onDeleteSelection: () => void
+  onAddText: () => void
+  /** Receives the chosen file. */
+  onAddPicture: (file: File) => void
 }) {
   const set = (patch: Partial<Pen>) => onPen({ ...pen, ...patch })
   return (
@@ -79,7 +85,30 @@ export function InkToolbar({
         </>
       ) : null}
       <span className="mx-1 h-5 w-px bg-line" aria-hidden="true" />
-      {pen.tool === 'lasso' ? (
+      {pen.tool === 'objects' ? (
+        <>
+          <Button size="sm" onClick={onAddText}>
+            <Type className="size-4" aria-hidden="true" />
+            Add text
+          </Button>
+          <label className="motion-press inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-fill px-3 text-[13px] font-medium text-ink hover:bg-fill-strong pointer-coarse:h-9 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent-fill">
+            <ImagePlus className="size-4" aria-hidden="true" />
+            Add picture
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              className="sr-only"
+              aria-label="Add picture"
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (f) onAddPicture(f)
+              }}
+            />
+          </label>
+        </>
+      ) : null}
+      {pen.tool === 'lasso' || pen.tool === 'objects' ? (
         <IconButton label="Delete selection" disabled={selected === 0} onClick={onDeleteSelection}>
           <Trash2 className="size-4" aria-hidden="true" />
         </IconButton>

@@ -43,10 +43,20 @@ export interface OutboxRow {
   createdAt: number
 }
 
+export interface AssetRow {
+  /** Lowercase hex SHA-256 of `bytes`. */
+  hash: string
+  mime: string
+  bytes: ArrayBuffer
+  size: number
+  createdAt: number
+}
+
 export interface DocsDb extends DBSchema {
   docs: { key: string; value: DocMeta; indexes: { 'by-updated': number } }
   pages: { key: [string, string]; value: PageRow; indexes: { 'by-doc': string } }
   outbox: { key: string; value: OutboxRow; indexes: { 'by-doc': string } }
+  assets: { key: string; value: AssetRow }
 }
 
 export type Db = IDBPDatabase<DocsDb>
@@ -56,13 +66,19 @@ export type Owner = { kind: 'guest' } | { kind: 'account'; id: string }
 export const ownerKey = (o: Owner): string => (o.kind === 'guest' ? 'guest' : `u-${o.id}`)
 export const dbName = (o: Owner): string => `college-hub-docs-${ownerKey(o)}`
 
+/** Version 1: documents, pages, outbox. Version 2 adds the content-addressed picture store. */
+export const DB_VERSION = 2
+
 export function openDocsDb(owner: Owner): Promise<Db> {
-  return openDB<DocsDb>(dbName(owner), 1, {
-    upgrade(db) {
-      const docs = db.createObjectStore('docs', { keyPath: 'id' })
-      docs.createIndex('by-updated', 'updatedAt')
-      db.createObjectStore('pages', { keyPath: ['docId', 'pageId'] }).createIndex('by-doc', 'docId')
-      db.createObjectStore('outbox', { keyPath: 'opId' }).createIndex('by-doc', 'docId')
+  return openDB<DocsDb>(dbName(owner), DB_VERSION, {
+    upgrade(db, oldVersion) {
+      if (oldVersion < 1) {
+        const docs = db.createObjectStore('docs', { keyPath: 'id' })
+        docs.createIndex('by-updated', 'updatedAt')
+        db.createObjectStore('pages', { keyPath: ['docId', 'pageId'] }).createIndex('by-doc', 'docId')
+        db.createObjectStore('outbox', { keyPath: 'opId' }).createIndex('by-doc', 'docId')
+      }
+      if (oldVersion < 2) db.createObjectStore('assets', { keyPath: 'hash' })
     },
   })
 }
