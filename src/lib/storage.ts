@@ -54,7 +54,8 @@ const safeStorage: Storage = {
     try {
       localStorage.setItem(key, value)
       memory.delete(key)
-      healthy(true)
+      // Healthy only when nothing is still held in memory: one key getting through must not hide another that did not.
+      healthy(memory.size === 0)
     } catch {
       memory.set(key, value)
       healthy(false)

@@ -1,5 +1,5 @@
 import { CloudOff, WifiOff } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { PageSkeleton } from '@/app/PageSkeletons'
 import { LOADING_LABEL } from '@/app/loadingLabels'
 import { Button } from '@/components/ui/Button'
@@ -41,14 +41,14 @@ export function AccountLoading({ route }: { route: Route }) {
   const kept = account ? listPending(account.id).length > 0 : false
 
   if (phase === 'load-error') {
-    return <LoadRecovery key={tries} problem={online ? 'failed' : 'offline'} retrying={false} detail={online ? message : null} keptChanges={kept} onRetry={retry} />
+    return <LoadRecovery attempt={tries} focus={tries > 0} problem={online ? 'failed' : 'offline'} retrying={false} detail={online ? message : null} keptChanges={kept} onRetry={retry} />
   }
   if (slow) {
     // Reloading is only offered after a try has already been repeated, and never while it could lose an edit.
     const refresh = tries > 0 && !sync.hasUnsaved() ? () => window.location.reload() : undefined
-    return <LoadRecovery problem="slow" retrying={false} keptChanges={kept} onRetry={retry} onRefresh={refresh} />
+    return <LoadRecovery attempt={tries} problem="slow" retrying={false} keptChanges={kept} onRetry={retry} onRefresh={refresh} />
   }
-  if (loading && tries > 0) return <LoadRecovery problem="failed" retrying keptChanges={kept} onRetry={retry} />
+  if (loading && tries > 0) return <LoadRecovery attempt={tries} focus problem="failed" retrying keptChanges={kept} onRetry={retry} />
   return (
     <LoadingRegion loading label={LOADING_LABEL[route]} skeleton={<PageSkeleton route={route} />}>
       {null}
@@ -70,6 +70,12 @@ export function SyncAlert() {
   const storageOk = useStorageHealth((s) => s.ok)
   const online = useOnline()
   const [retried, setRetried] = useState<'sync' | 'save' | null>(null)
+  // The spoken update belongs to one retry. Once it has said "synced", it goes quiet, so later ordinary saves do not repeat it.
+  useEffect(() => {
+    if (retried !== 'sync' || status !== 'saved') return
+    const id = window.setTimeout(() => setRetried(null), 4000)
+    return () => window.clearTimeout(id)
+  }, [retried, status])
 
   // Said aloud after a retry: that it is trying, then how it ended. Only exists once someone has retried.
   const announcement =

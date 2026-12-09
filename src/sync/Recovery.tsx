@@ -46,6 +46,8 @@ export function LoadRecovery({
   onRetry,
   onRefresh,
   keptChanges,
+  attempt = 0,
+  focus = false,
 }: {
   problem: LoadProblem
   retrying: boolean
@@ -54,12 +56,16 @@ export function LoadRecovery({
   onRefresh?: () => void
   /** Edits from before are kept on this device and will be saved once this loads. */
   keptChanges?: boolean
+  /** Which try this is. A new one makes the status text speak again even if the words are the same. */
+  attempt?: number
+  /** Move focus to the heading. Only for results of something the student did, never for a timer. */
+  focus?: boolean
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
-  // A new problem takes the focus so a keyboard user lands on the button without hunting for it.
+  // After a retry ends, focus returns to the card so a keyboard user is not left on the page behind it.
   useEffect(() => {
-    if (!retrying) heading.current?.focus({ preventScroll: true })
-  }, [problem, retrying])
+    if (focus && !retrying) heading.current?.focus({ preventScroll: true })
+  }, [focus, problem, retrying])
 
   const slow = problem === 'slow'
   const offline = problem === 'offline'
@@ -84,7 +90,7 @@ export function LoadRecovery({
         {title}
       </h2>
       {/* Spoken when a try starts and when it ends badly: the text changes. */}
-      <p role={retrying ? 'status' : 'alert'} className="text-[14px] text-muted">
+      <p key={attempt} role={retrying ? 'status' : 'alert'} className="text-[14px] text-muted">
         {text}
       </p>
       {keptChanges ? (

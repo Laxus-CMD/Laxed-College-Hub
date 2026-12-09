@@ -2,6 +2,29 @@
 
 Patch notes for College Hub. Newest first.
 
+## Unreleased
+
+Release target proposed by the version log maintainer: **1.10.0** (minor, compatible features). Not yet approved or released. The Tasks workspace (PR #17) and the motion polish are merged but not yet written up here.
+
+### New
+
+- **Loading and recovery states (PR #24).** The skeleton stays as the first thing you see. If a section takes more than 8 seconds, it says so and offers **Try again** (and **Refresh page** after a retry, only when nothing could be lost). A small "Checking for updates" shows while the app refreshes in the background.
+- **Recovery pages (PR #24).** A page that does not exist, a section that hit an error, and a last-resort screen each say what happened and how to get back, with the menu still available where it can be.
+- **Chime when a Pomodoro interval ends (PR #22),** with a mute button.
+
+### Changed
+
+- If your data cannot be loaded, the message now appears in the page with the menu still usable, instead of replacing the whole screen (PR #24).
+- Offline, could-not-sync and could-not-save-on-this-device notices now say which of the three actually happened. **Retry save** tries to keep your latest changes on this device again without discarding any (PR #24).
+
+### Fixed
+
+- A dragged card no longer sits away from the cursor in Flow or when customizing the dashboard (PR #23).
+
+### For operators
+
+- No migration, dependency or API change in PR #22, #23 or #24.
+
 ## 1.9.0 · 2026-11-24 · Academic calendar
 
 ### New
