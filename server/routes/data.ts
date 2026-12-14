@@ -1,5 +1,5 @@
 import express, { Router } from 'express'
-import { FEATURES, loadQuery, saveBody } from '../dataSchema.ts'
+import { FEATURES, loadQuery, MAX_SYNC_SEQUENCE, saveBody } from '../dataSchema.ts'
 import type { Db } from '../db.ts'
 import { HttpError, parse, requireAuth } from '../http.ts'
 import { RateLimiter } from '../rateLimit.ts'
@@ -58,7 +58,10 @@ export function dataRoutes(
       const changesSchedule = [body.upsert.courses, body.upsert.sessions, body.upsert.tasks, body.remove.courses, body.remove.sessions, body.remove.tasks].some((l) => l.length > 0)
       // Only for students who may have notifications, and only once the tables exist: an ordinary save never depends on them.
       const plan = reminders !== undefined && changesSchedule && reminders.eligible(req.user!.email) && (await reminders.ready().catch(() => false))
-      const result = await saveData(db, req.user!.id, body, { markReminders: plan })
+      const header = req.get('X-Sync-Sequence')
+      const sequence = header === undefined ? undefined : /^\d{1,15}$/.test(header) && Number(header) <= MAX_SYNC_SEQUENCE ? Number(header) : 0
+      if (sequence !== undefined && sequence < 1) throw new HttpError(400, 'Invalid sync sequence.')
+      const result = await saveData(db, req.user!.id, body, sequence, undefined, { markReminders: plan })
       // Awaited, because a serverless function can be frozen once it has answered. A failure here never fails the save:
       // the student is already marked as needing a re-plan, and the next dispatcher run does it.
       if (plan) await reminders!.replan(req.user!.id).catch(() => {})

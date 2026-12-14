@@ -42,7 +42,7 @@ describe('availability', () => {
     const ok = await startRig({ VERCEL_ENV: 'preview', NOTIFY_ALLOW_NON_PRODUCTION: 'true' })
     expect((await (await signedIn(ok.base, STUDENT)).call('GET', '/notifications/config')).json.deliveryOn).toBe(true)
     await ok.close()
-  })
+  }, 30_000)
 })
 
 describe('registering a device', () => {

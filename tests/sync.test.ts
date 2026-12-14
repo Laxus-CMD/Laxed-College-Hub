@@ -32,7 +32,7 @@ let stop: () => Promise<void>
 /** The browser's one cookie, shared by every tab. */
 let cookie = ''
 /** Set to make the network misbehave: throw, or answer instead of the server. */
-let network: ((method: string, path: string) => Response | Promise<Response> | undefined) | null = null
+let network: ((method: string, path: string, init?: RequestInit) => Response | Promise<Response> | undefined) | null = null
 /** Runs after the server has answered, before the app hears about it. */
 let afterServer: ((method: string, path: string) => void | Promise<void>) | null = null
 let saves: { body: any; keepalive: boolean }[] = []
@@ -142,7 +142,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? 'GET'
     if (url.includes('/data/sync')) saves.push({ body: JSON.parse(String(init.body)), keepalive: Boolean(init.keepalive) })
-    const fake = await network?.(method, url)
+    const fake = await network?.(method, url, init)
     if (fake) return fake
     const res = await realFetch(base + url, { method, headers: { ...(init.headers as object), origin: ORIGIN, cookie }, body: init.body })
     if (url.endsWith('/auth/logout')) cookie = ''
@@ -547,6 +547,28 @@ describe('two devices', () => {
 })
 
 describe('when saving fails', () => {
+  it('keeps the newer edit when an earlier request reaches the real API after retry', async () => {
+    const a = await signUp()
+    const engine = await openApp(a)
+    await engine.flush()
+    useSettingsStore.getState().setName('First edit')
+    const transport = globalThis.fetch
+    let deliverLate!: () => Promise<Response>
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+      deliverLate = () => transport(url, init)
+      return Promise.reject(new TypeError('Connection lost before acknowledgement'))
+    })
+    await engine.save()
+    expect(status()).toBe('retrying')
+    vi.stubGlobal('fetch', transport)
+    useSettingsStore.getState().setName('Second edit')
+    await engine.retryNow()
+    const acknowledged = await stored()
+    expect(acknowledged.profile.name).toBe('Second edit')
+    expect((await deliverLate()).status).toBe(200)
+    expect(await stored()).toEqual(acknowledged)
+  })
+
   it('keeps trying and recovers', async () => {
     const a = await signUp()
     const e = await openApp(a)
@@ -560,6 +582,195 @@ describe('when saving fails', () => {
     await e.retryNow()
     expect(status()).toBe('saved')
     expect((await stored()).tasks).toHaveLength(1)
+  })
+
+  it('keeps a final edit that reverses a save still on its way when the tab closes', async () => {
+    const a = await signUp()
+    const first = await openApp(a)
+    addTask('revert me')
+    await first.flush()
+    const id = useTaskStore.getState().tasks[0]!.id
+    expect((await stored()).tasks[0].done).toBe(false)
+
+    // The student checks it. The server applies that save, but the answer is held back.
+    let release!: () => void
+    const held = new Promise<void>((r) => (release = r))
+    let reached!: () => void
+    const atServer = new Promise<void>((r) => (reached = r))
+    afterServer = async (_method, url) => {
+      if (!url.includes('/data/sync')) return
+      afterServer = null
+      reached()
+      await held
+    }
+    useTaskStore.getState().toggleTask(id)
+    const inFlight = first.save()
+    await atServer
+    expect((await stored()).tasks[0].done).toBe(true)
+
+    // Before the answer arrives they uncheck it and close the tab.
+    useTaskStore.getState().toggleTask(id)
+    expect(useTaskStore.getState().tasks[0]!.done).toBe(false)
+    first.keepNow()
+    void first.save({ closing: true })
+    // The reversal is kept in this browser even though it equals the last confirmed state, and it
+    // is numbered after the save that may be applied.
+    const kept = listPending(a.id)
+    expect(kept).toHaveLength(1)
+    expect(kept[0]!.changes.upsert.tasks.map((t) => [t.id, t.done])).toEqual([[id, false]])
+    expect(kept[0]!.sequence).toBeGreaterThan(1)
+
+    // Reopen: a new tab sends it. The account ends up with their final choice.
+    first.close()
+    const second = newEngine()
+    useAuthStore.setState({ account: a, guest: false })
+    await second.open(a)
+    await vi.waitFor(async () => expect((await stored()).tasks[0].done).toBe(false))
+    expect(useTaskStore.getState().tasks[0]!.done).toBe(false)
+    release()
+    await inFlight.catch(() => {})
+    expect((await stored()).tasks[0].done).toBe(false)
+  })
+
+  it('records the reversal on the server during recovery, so a delayed original request cannot undo it', async () => {
+    const a = await signUp()
+    const first = await openApp(a)
+    addTask('delayed')
+    await first.flush()
+    const id = useTaskStore.getState().tasks[0]!.id
+
+    // The student checks it. That request is held up before it reaches the server.
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    let held = false
+    let late!: () => Promise<Response>
+    network = (method, url, init) => {
+      if (held || !url.includes('/data/sync')) return undefined
+      held = true
+      late = async () => {
+        await gate
+        return realFetch(base + url, { method, headers: { ...(init!.headers as object), origin: ORIGIN, cookie }, body: init!.body })
+      }
+      return late()
+    }
+    useTaskStore.getState().toggleTask(id)
+    const inFlight = first.save()
+    await vi.waitFor(() => expect(held).toBe(true))
+    expect((await stored()).tasks[0].done).toBe(false)
+
+    // They uncheck it and close the tab. The reversal is kept, numbered after the held request.
+    useTaskStore.getState().toggleTask(id)
+    first.keepNow()
+    void first.save({ closing: true })
+    expect(listPending(a.id)).toHaveLength(1)
+    expect(listPending(a.id)[0]!.settles).toBe(true)
+    first.close()
+
+    // The next tab opens while the server still shows it unchecked. Recovery must not just drop the
+    // entry because the value already matches: it has to reach the server and be confirmed first.
+    saves = []
+    const second = newEngine()
+    useAuthStore.setState({ account: a, guest: false })
+    await second.open(a)
+    expect(saves).toHaveLength(1)
+    expect(listPending(a.id)).toEqual([])
+
+    // Now the held request arrives. The server has already seen a higher number from that tab.
+    release()
+    await inFlight.catch(() => {})
+    expect((await stored()).tasks[0].done).toBe(false)
+    expect(useTaskStore.getState().tasks[0]!.done).toBe(false)
+  })
+
+  it('applies the reversal even when the original request commits between recovery\'s read and its save', async () => {
+    const a = await signUp()
+    const first = await openApp(a)
+    addTask('race')
+    await first.flush()
+    const id = useTaskStore.getState().tasks[0]!.id
+
+    // The checked save is held before it reaches the server.
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    let held: Promise<Response> | null = null
+    let recoveryHook = false
+    network = (method, url, init) => {
+      if (!url.includes('/data/sync')) return undefined
+      if (!held) {
+        held = (async () => {
+          await gate
+          return realFetch(base + url, { method, headers: { ...(init!.headers as object), origin: ORIGIN, cookie }, body: init!.body })
+        })()
+        return held
+      }
+      // Recovery's own save: first let the original commit, so it lands between recovery's read and its save.
+      if (recoveryHook) {
+        recoveryHook = false
+        release()
+        return held.then(() => undefined)
+      }
+      return undefined
+    }
+    useTaskStore.getState().toggleTask(id)
+    const inFlight = first.save()
+    await vi.waitFor(() => expect(held).not.toBeNull())
+    useTaskStore.getState().toggleTask(id)
+    first.keepNow()
+    void first.save({ closing: true })
+    first.close()
+    expect(listPending(a.id)[0]!.settles).toBe(true)
+
+    recoveryHook = true
+    const second = newEngine()
+    useAuthStore.setState({ account: a, guest: false })
+    await second.open(a)
+    // The original did commit, and recovery's reversal was applied after it.
+    expect(recoveryHook).toBe(false)
+    expect((await stored()).tasks[0].done).toBe(false)
+    expect(useTaskStore.getState().tasks[0]!.done).toBe(false)
+    expect(listPending(a.id)).toEqual([])
+    await inFlight.catch(() => {})
+    expect((await stored()).tasks[0].done).toBe(false)
+  })
+
+  it('sends the reversal of a save whose answer was lost, even though nothing differs from the confirmed state', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    addTask('flip')
+    await e.flush()
+    const id = useTaskStore.getState().tasks[0]!.id
+    useTaskStore.getState().toggleTask(id)
+    afterServer = () => {
+      afterServer = null
+      throw new TypeError('connection reset')
+    }
+    await e.save()
+    expect(status()).toBe('retrying')
+    expect((await stored()).tasks[0].done).toBe(true)
+    // They put it back before the retry runs.
+    useTaskStore.getState().toggleTask(id)
+    expect(e.hasUnsaved()).toBe(true)
+    await e.retryNow()
+    expect(status()).toBe('saved')
+    expect((await stored()).tasks[0].done).toBe(false)
+    expect(e.hasUnsaved()).toBe(false)
+  })
+
+  it('does not keep or resend a record for a save the server refused', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    addTask('refused')
+    await e.flush()
+    const id = useTaskStore.getState().tasks[0]!.id
+    useTaskStore.getState().toggleTask(id)
+    network = (_m, url) => (url.includes('/data/sync') ? new Response(JSON.stringify({ error: 'no' }), { status: 422, headers: { 'content-type': 'application/json' } }) : undefined)
+    await e.save()
+    expect(status()).toBe('blocked')
+    useTaskStore.getState().toggleTask(id)
+    network = null
+    e.keepNow()
+    expect(e.hasUnsaved()).toBe(false)
+    expect(listPending(a.id)).toEqual([])
   })
 
   it('is not confused when the server saved but the answer got lost', async () => {
@@ -978,9 +1189,11 @@ describe('after a reload or crash', () => {
     saves = []
     await openApp(a)
     expect(saves).toHaveLength(1)
-    // Sent as the tab that made it, and without what the server already had.
-    expect(saves[0]!.body).toMatchObject({ clientId: firstTab, upsert: { notes: [] } })
-    expect(saves[0]!.body.upsert.tasks.map((t: any) => t.title)).toEqual(['typed while saving'])
+    // Sent as the tab that made it. It repeats what the unconfirmed save touched (the note and its task), so a
+    // delayed copy of that save can never win, and adds what was typed meanwhile.
+    expect(saves[0]!.body).toMatchObject({ clientId: firstTab })
+    expect(saves[0]!.body.upsert.notes.map((n: any) => n.body)).toEqual(['second draft'])
+    expect(saves[0]!.body.upsert.tasks.map((t: any) => t.title).sort()).toEqual(['in the save', 'typed while saving'])
     const data = await stored()
     expect(data.notes.map((n: any) => [n.title, n.body])).toEqual([['Lecture', 'second draft']])
     expect(await serverTitles()).toEqual(['in the save', 'typed while saving'])
@@ -1128,6 +1341,28 @@ describe('recovery never deletes the last kept copy', () => {
       changes: { upsert: { ...NONE, tasks: [{ id: 't-kept', kind: 'todo', title, done: false, source: 'manual' } as any] }, remove: { ...NONE } },
     })
   const keptTitles = (a: Account) => listPending(a.id).flatMap((p) => p.changes.upsert.tasks.map((t) => t.title))
+
+  it('stops recovery when the account switches while a rejected entry is in flight', async () => {
+    const b = await signUp()
+    const a = await signUp()
+    keptTask(a, 'tab-first', 'first')
+    keptTask(a, 'tab-second', 'second')
+    let release!: (response: Response) => void
+    network = (method, path) => method === 'POST' && path.endsWith('/data/sync')
+      ? new Promise<Response>((resolve) => { release = resolve })
+      : undefined
+    const engine = newEngine()
+    const opening = engine.open(a)
+    await vi.waitFor(() => expect(saves).toHaveLength(1))
+    await signIn(b)
+    await engine.open(b)
+    release(new Response('{}', { status: 422 }))
+    await opening
+    expect(saves).toHaveLength(1)
+    expect(listPending(a.id)).toHaveLength(2)
+    expect(useSyncStore.getState()).toMatchObject({ accountId: b.id, phase: 'ready' })
+    expect(titles()).toEqual([])
+  })
 
   it('keeps the original draft when the account refuses it and the browser will not store the replacement', async () => {
     const a = await signUp()

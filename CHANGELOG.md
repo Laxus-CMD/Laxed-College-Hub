@@ -2,6 +2,51 @@
 
 Patch notes for College Hub. Newest first.
 
+## Unreleased
+
+## 1.10.1 · 2026-12-09 · Save ordering and admin safety
+
+Patch release: compatible fixes (PR #28). Written from the PR description and merge history; not re-verified in a multi-tab browser session.
+
+### Fixed
+
+- **The server tracks each tab's save order and skips delayed or duplicate saves while it retains that tab's sequence record (PR #28).** Each tab numbers its saves. Older apps can omit the number, and the server forgets records for tabs inactive for 30 days and limits how many it keeps per student, so this is not a guarantee in every case. A final edit that reverses a save whose outcome was unknown is kept and sent, including after the tab closes and recovery.
+- Concurrent admin changes can no longer remove the last admin (PR #28).
+- Database saves now limit how long they can wait for a lock, run a statement, or sit idle in a transaction (PR #28).
+
+### For operators
+
+- **PR #28 needs one migration, `011_sync_client_sequences.sql`** (one new table, `sync_client_sequences`; additive). The sync API needs it applied before it handles sequenced saves. The production build on Vercel runs migrations automatically before it deploys, and a failing migration keeps the previous deployment live. Any other host must run `npm run db:migrate` before starting the new API. An older app that sends no sequence header keeps working.
+- CI gains a PostgreSQL 17 job (`postgres`) and needs a PostgreSQL 17 service.
+- The notifications branch must renumber its migrations to 012 to 014.
+
+## 1.10.0 · 2026-12-09 · Tasks workspace and recovery states
+
+Minor release: compatible features. The Tasks workspace and motion-polish entries were written from the merge history and `docs/task-workspace.md` and were not re-verified in a running app.
+
+### New
+
+- **Tasks workspace (PR #17).** The Tasks page has three ways to work on one task list: **Classic** (grouped by urgency), **Flow** (Not started, In progress, Completed; drag cards or use their buttons) and **Workload** (open tasks per day and course, with a table view). A change in one shows in the others, on the calendar and on the dashboard. Your chosen mode is saved with your account. Tasks can have an optional time estimate, and Workload shows time only from estimates you set.
+- **Motion polish and a new look for navigation (merged without a PR number; merge `ce8fdd7`, commit `95bd577`).** Floating sidebar, mobile navigation, a redesigned sign-in page, a smoother theme change, a day picker in the calendar, and skeleton placeholders that appear only if loading takes a moment.
+- **Loading and recovery states (PR #24).** The skeleton stays as the first thing you see. If a section takes more than 8 seconds, it says so and offers **Try again** (and **Refresh page** after a retry, only when nothing could be lost). A small "Checking for updates" shows while the app refreshes in the background.
+- **Recovery pages (PR #24).** A page that does not exist, a section that hit an error, and a last-resort screen each say what happened and how to get back, with the menu still available where it can be.
+- **Chime when a Pomodoro interval ends (PR #22),** with a mute button.
+
+### Changed
+
+- If your data cannot be loaded, the message now appears in the page with the menu still usable, instead of replacing the whole screen (PR #24).
+- Offline, could-not-sync and could-not-save-on-this-device notices now say which of the three actually happened. **Retry save** tries to keep your latest changes on this device again without discarding any (PR #24).
+
+### Fixed
+
+- **Recovery states, follow-up to PR #24 (PR #25).** Retry save now retries every write the browser refused, including the theme and layout, which no store rewrites by itself, and keeps the warning while any of them is still refused. The slow-load card no longer takes keyboard focus on its own, focus stays on it across Try again, and the spoken retry update goes quiet once it says synced.
+- A dragged card no longer sits away from the cursor in Flow or when customizing the dashboard (PR #23).
+
+### For operators
+
+- **PR #17 needs three migrations, 008 to 010** (task mode, task progress, task estimate), and the data API now lists the features it can store. Deploy the API and run migrations before or with the app: an app published before its API hides the new features instead of losing data.
+- No migration, dependency or API change in PR #22, #23 or #24.
+
 ## 1.9.0 · 2026-11-24 · Academic calendar
 
 ### New

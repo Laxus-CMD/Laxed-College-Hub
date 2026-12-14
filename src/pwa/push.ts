@@ -110,7 +110,8 @@ async function doEnable(label: string | undefined, asked: string | null, gen: nu
       const res = await notificationsApi.subscribe({ subscription: json, installationId: installationId(), platform: caps.family, ...(label ? { label } : {}), seq: nextSeq(), forAccount: asked, intent: 'enroll' })
       // Who is signed in changed while this was under way: what it set up is for someone else, so it is undone and writes nothing.
       // The fingerprint is only written if it was not cleared since this started, checked together with the write.
-      const stored = res.tag ? await setAccountTagAt(res.tag, epoch) : true
+      // Checked before the write as well, so a sign-in as someone else in the meantime is never given this fingerprint.
+      const stored = stillMine() && res.tag ? await setAccountTagAt(res.tag, epoch) : true
       if (!stillMine() || !stored) {
         await sub.unsubscribe().catch(() => {})
         setCachedEndpoint(null)

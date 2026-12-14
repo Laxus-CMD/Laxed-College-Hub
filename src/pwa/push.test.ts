@@ -100,6 +100,7 @@ describe('turning notifications on', () => {
     const turningOn = enablePush()
     await vi.waitFor(() => expect(api.subscribe).toHaveBeenCalled())
     await dropLocalSubscription() // another tab signed out, then the same person signed in again
+    expect(clearTag).toHaveBeenCalled()
     release({ ok: true, id: 'd1', tag: 'tagA' })
     expect(await turningOn).toBe('unknown')
     expect(setTag).not.toHaveBeenCalledWith('tagA', 0)
@@ -119,14 +120,29 @@ describe('keeping up to date', () => {
     expect(subscribeCalls).toBe(0)
   })
 
-  it('a browser that changed its own address carries on as the same device, but a removal is respected', async () => {
+  it('a browser that changed its own address carries on as the same device', async () => {
     storage.setWantedFor(A.id)
     storage.setCachedEndpoint('https://fcm.googleapis.com/fcm/send/older-address')
     sub = fakeSub('https://fcm.googleapis.com/fcm/send/rotated')
     api.subscribe.mockResolvedValueOnce({ ok: true, removed: true }).mockResolvedValueOnce({ ok: true, id: 'd2', tag: 'tagA' })
     await reconcilePush()
-    expect(api.subscribe).toHaveBeenLastCalledWith(expect.objectContaining({ intent: 'enroll' }))
+    expect(api.subscribe).toHaveBeenLastCalledWith(
+      expect.objectContaining({ intent: 'rotate', replaces: 'https://fcm.googleapis.com/fcm/send/older-address' }),
+    )
+    expect(setTag).toHaveBeenCalledWith('tagA', 0)
+    expect(storage.cachedEndpoint()).toContain('rotated')
     expect(usePushStore.getState().state).toBe('active')
+  })
+
+  it('a removal on the server is respected, even when the address changed', async () => {
+    storage.setWantedFor(A.id)
+    storage.setCachedEndpoint('https://fcm.googleapis.com/fcm/send/older-address')
+    sub = fakeSub('https://fcm.googleapis.com/fcm/send/rotated')
+    api.subscribe.mockResolvedValue({ ok: true, removed: true })
+    await reconcilePush()
+    expect(api.subscribe).toHaveBeenLastCalledWith(expect.objectContaining({ intent: 'rotate' }))
+    expect(storage.wantedFor()).toBeNull()
+    expect(usePushStore.getState().state).toBe('ready')
   })
 
   it('does not adopt a subscription that was left by someone else', async () => {

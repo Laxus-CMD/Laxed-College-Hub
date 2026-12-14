@@ -382,7 +382,8 @@ describe('the scheduler endpoint', () => {
     const off = await startRig({ NOTIFICATIONS_ENABLED: 'false' })
     expect((await fetch(`${off.base}/internal/dispatch`, { method: 'POST', headers: { authorization: `Bearer ${'c'.repeat(40)}` } })).status).toBe(404)
     await off.close()
-  })
+    // Each rig starts its own database and runs every migration, which is slow when the whole suite runs at once.
+  }, 30_000)
 })
 
 describe('pomodoro timers', () => {

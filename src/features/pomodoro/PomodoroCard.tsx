@@ -194,7 +194,7 @@ export function PomodoroCard() {
         {announcement}
       </p>
 
-      {/* The main action in the middle, Reset quietly to one side. */}
+      {/* The main action in the middle, Reset and sound quietly to either side. */}
       <div className="mx-auto mt-1 grid w-full max-w-sm grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-3">
         <button
           type="button"

@@ -8,8 +8,7 @@ const DEMO_DB = 'server/.data/demo-pglite'
 const env = process.env as Record<string, string | undefined>
 
 // The demo's settings, from the file the seed script writes.
-for (const line of readFileSync('.env.demo.local', 'utf8').split('
-')) {
+for (const line of readFileSync('.env.demo.local', 'utf8').split(/\r?\n/)) {
   const m = /^([A-Z0-9_]+)=(.*)$/.exec(line.trim())
   if (m && m[1] !== 'DATABASE_URL') env[m[1]!] = m[2]
 }

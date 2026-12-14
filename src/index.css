@@ -257,7 +257,7 @@ body {
   }
 }
 .view-in {
-  animation: view-in 260ms ease-out both;
+  animation: view-in 260ms ease-out backwards;
 }
 
 /* ---- Buttons ---------------------------------------------------------------------------- */
