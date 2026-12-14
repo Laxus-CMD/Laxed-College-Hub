@@ -8,6 +8,8 @@ export const TOMBSTONE_DAYS = 7
 /** A device whose browser has not confirmed it is still signed in for this long is left alone. */
 export const STALE_DEVICE_DAYS = 30
 
+const REVOKE = 'endpoint = NULL, p256dh = NULL, auth = NULL'
+
 export const endpointHash = (endpoint: string) => createHash('sha256').update(endpoint).digest('hex')
 
 export interface Registration {
@@ -23,8 +25,12 @@ export interface Registration {
    * `enroll` is the person turning notifications on for this browser: it may create, move or bring back a device.
    * `refresh` is the app saying it is still here: it only updates a live device of this account. A device that was
    * removed, moved to someone else or forgotten is never brought back by a refresh.
+   * `rotate` is the browser's own address having changed: allowed only when the address it replaces is still a live device of this
+   * account from the same installation, and then it takes that device's place. If that device was removed, nothing is brought back.
    */
-  intent: 'enroll' | 'refresh'
+  intent: 'enroll' | 'refresh' | 'rotate'
+  /** For `rotate`: the address this browser had before. It must still be a live device of this account from the same installation. */
+  replaces?: string | undefined
 }
 
 export type RegisterResult =
@@ -54,6 +60,15 @@ async function register(db: Queryable, userId: string, r: Registration): Promise
     [hash],
   )
   const row = existing[0]
+  if (r.intent === 'rotate') {
+    const { rows: old } = r.replaces
+      ? await db.query<{ id: string; user_id: string; installation_id: string; revoked_at: Date | null }>('SELECT id, user_id, installation_id, revoked_at FROM push_subscriptions WHERE endpoint_hash = $1 FOR UPDATE', [endpointHash(r.replaces)])
+      : { rows: [] }
+    const was = old[0]
+    if (!was || was.revoked_at !== null || was.user_id !== userId || was.installation_id !== r.installationId) return { status: 'removed' }
+    // The old address stops here, and the new one takes its place below.
+    await db.query(`UPDATE push_subscriptions SET ${REVOKE}, revoked_at = now() WHERE id = $1`, [was.id])
+  }
   if (r.intent === 'refresh' && (!row || row.revoked_at !== null || row.user_id !== userId)) return { status: 'removed' }
   if (row && r.seq <= Number(row.client_seq)) return { status: 'stale' }
 
@@ -96,7 +111,6 @@ async function register(db: Queryable, userId: string, r: Registration): Promise
   return { status: 'registered', id: rows[0]!.id, created: rows[0]!.created, reboundFrom: rebound ? row.user_id : null }
 }
 
-const REVOKE = 'endpoint = NULL, p256dh = NULL, auth = NULL'
 
 /**
  * Removes this account's subscription for an endpoint. Repeating it, or removing one that was never

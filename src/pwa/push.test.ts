@@ -12,10 +12,11 @@ vi.mock('@/features/notifications/api', async (orig) => {
 })
 vi.mock('@/pwa/pushStorage', async (orig) => {
   const real = await orig<typeof import('@/pwa/pushStorage')>()
-  return { ...real, setAccountTag: vi.fn(() => Promise.resolve()) }
+  return { ...real, readTagEpoch: vi.fn(() => Promise.resolve(0)), clearAccountTag: vi.fn(() => Promise.resolve()), setAccountTagAt: vi.fn(() => Promise.resolve(true)) }
 })
 const api = notificationsApi as unknown as Record<'config' | 'subscribe' | 'unsubscribe' | 'timerSet' | 'timerCancel', ReturnType<typeof vi.fn>>
-const setTag = storage.setAccountTag as unknown as ReturnType<typeof vi.fn>
+const setTag = storage.setAccountTagAt as unknown as ReturnType<typeof vi.fn>
+const clearTag = storage.clearAccountTag as unknown as ReturnType<typeof vi.fn>
 
 const A = { id: 'aaaaaaaa-0000-4000-8000-000000000001', email: 'a@x.test', name: 'A', role: 'user' as const, isActive: true, lastLoginAt: null, createdAt: '', picture: null, hasPassword: true, hasGoogle: false }
 const B = { ...A, id: 'bbbbbbbb-0000-4000-8000-000000000002', email: 'b@x.test' }
@@ -76,7 +77,7 @@ describe('turning notifications on', () => {
   it('registers for the account that asked, as an explicit enrol, and stores the fingerprint from the answer', async () => {
     expect(await enablePush()).toBe('active')
     expect(api.subscribe).toHaveBeenCalledWith(expect.objectContaining({ forAccount: A.id, intent: 'enroll' }))
-    expect(setTag).toHaveBeenCalledWith('tagA')
+    expect(setTag).toHaveBeenCalledWith('tagA', 0)
     expect(storage.cachedEndpoint()).toContain('new-1')
   })
 
@@ -88,7 +89,7 @@ describe('turning notifications on', () => {
     useAuthStore.setState({ account: B, guest: false })
     release({ ok: true, id: 'd1', tag: 'tagA' })
     expect(await turningOn).toBe('unknown')
-    expect(setTag).not.toHaveBeenCalledWith('tagA')
+    expect(setTag).not.toHaveBeenCalledWith('tagA', 0)
     expect(made[0]!.unsubscribe).toHaveBeenCalled()
     expect(storage.cachedEndpoint()).toBeNull()
   })
@@ -101,7 +102,7 @@ describe('turning notifications on', () => {
     await dropLocalSubscription() // another tab signed out, then the same person signed in again
     release({ ok: true, id: 'd1', tag: 'tagA' })
     expect(await turningOn).toBe('unknown')
-    expect(setTag).not.toHaveBeenCalledWith('tagA')
+    expect(setTag).not.toHaveBeenCalledWith('tagA', 0)
   })
 })
 
@@ -153,7 +154,7 @@ describe('keeping up to date', () => {
     await reconcilePush()
     expect(api.subscribe).toHaveBeenCalledTimes(1)
     expect(api.subscribe).toHaveBeenCalledWith(expect.objectContaining({ intent: 'refresh' }))
-    expect(setTag).toHaveBeenCalledWith('tagA')
+    expect(setTag).toHaveBeenCalledWith('tagA', 0)
   })
 })
 

@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { notificationsApi } from '@/features/notifications/api'
 import { describeCapabilities, readEnv, type PushReadiness } from '@/pwa/capabilities'
 import { useAuthStore } from '@/store/useAuthStore'
-import { cachedEndpoint, installationId, nextSeq, setAccountTag, setCachedEndpoint, setWantedFor, wantedFor } from '@/pwa/pushStorage'
+import { cachedEndpoint, clearAccountTag, installationId, nextSeq, readTagEpoch, setAccountTagAt, setCachedEndpoint, setWantedFor, wantedFor } from '@/pwa/pushStorage'
 
 /** Where this browser stands with notifications. Per device, not per account. */
 export type PushState =
@@ -106,15 +106,17 @@ async function doEnable(label: string | undefined, asked: string | null, gen: nu
       const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToBytes(config.publicKey) }))
       const json = subscriptionJson(sub)
       if (!json) throw new Error('The browser gave an incomplete subscription.')
+      const epoch = await readTagEpoch()
       const res = await notificationsApi.subscribe({ subscription: json, installationId: installationId(), platform: caps.family, ...(label ? { label } : {}), seq: nextSeq(), forAccount: asked, intent: 'enroll' })
       // Who is signed in changed while this was under way: what it set up is for someone else, so it is undone and writes nothing.
-      if (!stillMine()) {
+      // The fingerprint is only written if it was not cleared since this started, checked together with the write.
+      const stored = res.tag ? await setAccountTagAt(res.tag, epoch) : true
+      if (!stillMine() || !stored) {
         await sub.unsubscribe().catch(() => {})
         setCachedEndpoint(null)
         return (set('unknown'), 'unknown' as PushState)
       }
       // The fingerprint comes from the server's answer for the session that made the request, never from this page's saved copy of who is signed in.
-      if (res.tag) await setAccountTag(res.tag)
       setCachedEndpoint(json.endpoint)
       setWantedFor(asked)
       set('active')
@@ -146,11 +148,16 @@ let recent: { endpoint: string; at: number } | null = null
 export function dropLocalSubscription(): Promise<string | null> {
   // Anything started for the earlier account is now stale, even if it is waiting for the lock.
   generation++
-  return exclusive(doDrop)
+  // The worker stops trusting the earlier account right now: this does not wait for the lock, which a stalled request may be holding.
+  const cleared = clearAccountTag()
+  return exclusive(async () => {
+    await cleared
+    return doDrop()
+  })
 }
 
 async function doDrop(): Promise<string | null> {
-  await setAccountTag(null)
+  await clearAccountTag()
   const sub = await currentSubscription()
   setCachedEndpoint(null)
   if (!sub) {
@@ -216,14 +223,23 @@ export function reconcilePush(): Promise<void> {
       }
       const json = subscriptionJson(sub)
       if (!json) return
+      const epoch = await readTagEpoch()
       const res = await notificationsApi.subscribe({ subscription: json, installationId: installationId(), platform: describeCapabilities(readEnv()).family, seq: nextSeq(), forAccount: account, intent: 'refresh' })
       if (!stillMine()) return
       if (res.removed) {
         const before = cachedEndpoint()
         // The browser's own address changed since it was set up (browsers do rotate them): that is the same device carrying on, so it is enrolled again.
         if (before !== null && before !== json.endpoint && chosen === account) {
-          await doEnable(undefined, account, gen)
-          return
+          // Only the server can say whether the old address is still a device of this account: a removed one is not replaced.
+          const rot = await notificationsApi.subscribe({ subscription: json, installationId: installationId(), platform: describeCapabilities(readEnv()).family, seq: nextSeq(), forAccount: account, intent: 'rotate', replaces: before })
+          if (!stillMine()) return
+          if (!rot.removed) {
+            if (rot.tag && !(await setAccountTagAt(rot.tag, epoch))) return
+            setCachedEndpoint(json.endpoint)
+            setWantedFor(account)
+            set('active')
+            return
+          }
         }
         // Otherwise it was removed on the server (from the device list, or it moved): this browser lets go of it and does not ask again by itself.
         setWantedFor(null)
@@ -231,7 +247,7 @@ export function reconcilePush(): Promise<void> {
         set('ready')
         return
       }
-      if (res.tag) await setAccountTag(res.tag)
+      if (res.tag && !(await setAccountTagAt(res.tag, epoch))) return
       if (chosen === null) setWantedFor(account)
       setCachedEndpoint(json.endpoint)
     } catch {

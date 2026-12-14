@@ -1,12 +1,14 @@
 import { FocusSpace, type FocusSpaceControl } from './FocusSpace'
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
-import { ChevronDown, Pause, Play, RotateCcw } from 'lucide-react'
+import { ChevronDown, Pause, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react'
 import { Card } from '@/components/ui/Card'
 import { cn } from '@/lib/cn'
 import { writeDevice } from '@/lib/storage'
 import { formatClock, pad2 } from '@/lib/time'
 import { useFocusTask, useTimerNow } from '@/features/pomodoro/focusTask'
 import { syncTimerAlert } from '@/features/pomodoro/timerAlerts'
+import { usePushStore } from '@/pwa/push'
+import { isMuted, scheduleChime, setMuted, unlockSound } from '@/features/pomodoro/timerSound'
 import { useFocusLauncher, type LaunchOptions } from '@/features/pomodoro/focusLauncher'
 import { recordSession, studyScope } from '@/features/study/studyLog'
 import {
@@ -49,7 +51,18 @@ export function PomodoroCard() {
   const { timer } = saved
   const running = timer.endsAt !== null
   // The server sends the end-of-timer alert when the app is closed.
-  useEffect(() => syncTimerAlert(timer.endsAt, timer.phase), [timer.endsAt, timer.phase])
+  // Also when notifications become active, so a timer that was already running gets its alert. Repeating it for an unchanged timer is harmless.
+  const alertsReady = usePushStore((s) => s.state === 'active')
+  useEffect(() => syncTimerAlert(timer.endsAt, timer.phase), [timer.endsAt, timer.phase, alertsReady])
+  // The stored end, which stays set once it passes, so a redraw at zero cannot cancel the chime.
+  // No cleanup: the chime must still ring after leaving this page.
+  useEffect(() => scheduleChime(stored.timer.endsAt), [stored.timer.endsAt])
+  const [muted, setMutedState] = useState(isMuted)
+  const toggleSound = () => {
+    unlockSound()
+    setMuted(!muted)
+    setMutedState(!muted)
+  }
   const idle = !running && timer.remainingMs === timer.durationMs
   const seconds = Math.ceil(remainingMs / 1_000)
   const left = remainingMs / timer.durationMs
@@ -94,6 +107,7 @@ export function PomodoroCard() {
   // Start studying, or continue, from the Overview's hero.
   const focusSpace = useRef<FocusSpaceControl>(null)
   const launch = useEffectEvent(({ task: restore, returnTo }: LaunchOptions) => {
+    unlockSound()
     const time = Date.now()
     // Saved first: an interval that just ran out is noted with the task typed for it.
     save(studyNow(at(stored, time).saved, time, studyScope()))
@@ -112,6 +126,7 @@ export function PomodoroCard() {
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === POMODORO_KEY || e.key === null) setStored(readSaved())
+      setMutedState(isMuted())
     }
     window.addEventListener('storage', onStorage)
     return () => window.removeEventListener('storage', onStorage)
@@ -133,6 +148,7 @@ export function PomodoroCard() {
   }
 
   const toggleTimer = () => {
+    unlockSound()
     const time = Date.now()
     save(toggle(at(stored, time).saved, time, studyScope()))
   }
@@ -199,7 +215,16 @@ export function PomodoroCard() {
           {running ? <Pause className="size-[18px]" fill="currentColor" aria-hidden="true" /> : <Play className="size-[18px]" fill="currentColor" aria-hidden="true" />}
           {running ? 'Pause' : idle ? 'Start' : 'Resume'}
         </button>
-        <span aria-hidden="true" />
+        <button
+          type="button"
+          aria-label="Timer sound"
+          aria-pressed={!muted}
+          title={muted ? 'Timer sound is off' : 'Timer sound is on'}
+          onClick={toggleSound}
+          className="grid size-11 cursor-pointer place-items-center rounded-full bg-fill text-muted transition-[background-color,color,transform] duration-150 hover:bg-fill-strong hover:text-ink active:scale-90"
+        >
+          {muted ? <VolumeX className="size-[18px]" aria-hidden="true" /> : <Volume2 className="size-[18px]" aria-hidden="true" />}
+        </button>
       </div>
 
     </>

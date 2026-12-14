@@ -55,21 +55,60 @@ function openDb(): Promise<IDBDatabase> {
   })
 }
 
-/** Stores, or with null removes, the fingerprint of the account that notifications are for. Never throws. */
-export async function setAccountTag(tag: string | null): Promise<void> {
+/** Runs one IndexedDB transaction over the push store. Resolves to what the callback returns, or the fallback if storage is unavailable. */
+async function withStore<T>(mode: IDBTransactionMode, fallback: T, work: (store: IDBObjectStore, done: (v: T) => void) => void): Promise<T> {
   try {
     const db = await openDb()
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction('kv', 'readwrite')
-      if (tag === null) tx.objectStore('kv').delete('tag')
-      else tx.objectStore('kv').put(tag, 'tag')
-      tx.oncomplete = () => resolve()
+    const result = await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction('kv', mode)
+      let value = fallback
+      work(tx.objectStore('kv'), (v) => (value = v))
+      tx.oncomplete = () => resolve(value)
       tx.onerror = () => reject(tx.error)
+      tx.onabort = () => reject(tx.error)
     })
     db.close()
+    return result
   } catch {
-    /* Without it the worker shows plain notifications, which is the safe side. */
+    return fallback
   }
+}
+
+/**
+ * The fingerprint the service worker compares messages with comes with an "epoch" that goes up every time it is cleared.
+ * A writer notes the epoch when it starts and may only write if it is still the same, checked in the same transaction as
+ * the write. So a slow request that started for an earlier account can never put its fingerprint back after a sign-out,
+ * whatever else is waiting, and every tab and the worker see the change at once.
+ */
+export function readTagEpoch(): Promise<number> {
+  return withStore('readonly', 0, (store, done) => {
+    const get = store.get('epoch')
+    get.onsuccess = () => done(typeof get.result === 'number' ? get.result : 0)
+  })
+}
+
+/** Forgets whose notifications these are, at once, and moves the epoch on. Needs no lock and no network. */
+export function clearAccountTag(): Promise<void> {
+  return withStore('readwrite', undefined as void, (store) => {
+    const get = store.get('epoch')
+    get.onsuccess = () => {
+      store.delete('tag')
+      store.put((typeof get.result === 'number' ? get.result : 0) + 1, 'epoch')
+    }
+  })
+}
+
+/** Stores the fingerprint if no clear happened since `epoch` was read. Returns whether it was stored. */
+export function setAccountTagAt(tag: string, epoch: number): Promise<boolean> {
+  return withStore('readwrite', false, (store, done) => {
+    const get = store.get('epoch')
+    get.onsuccess = () => {
+      const now = typeof get.result === 'number' ? get.result : 0
+      if (now !== epoch) return done(false)
+      store.put(tag, 'tag')
+      done(true)
+    }
+  })
 }
 
 const WANTED = 'college-hub.push.wanted'

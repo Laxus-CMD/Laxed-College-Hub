@@ -47,7 +47,8 @@ const subscribeBody = z.strictObject({
   seq,
   /** Who the browser believes is signed in. The cookie decides who is, and a request for someone else is refused. */
   forAccount: z.uuid(),
-  intent: z.enum(['enroll', 'refresh']),
+  intent: z.enum(['enroll', 'refresh', 'rotate']),
+  replaces: z.string().min(1).max(2048).optional(),
 })
 const unsubscribeBody = z.strictObject({ endpoint: z.string().min(1).max(2048), seq })
 const deviceParams = z.strictObject({ id: z.uuid() })
@@ -116,6 +117,7 @@ export function notificationRoutes(
       expiresAt: b.subscription.expirationTime ? new Date(b.subscription.expirationTime) : null,
       seq: b.seq,
       intent: b.intent,
+      replaces: b.replaces,
     })
     // Not brought back by a refresh: the browser drops its side of it.
     if (result.status === 'removed') return void res.json({ ok: true, removed: true })

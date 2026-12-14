@@ -50,6 +50,7 @@ interface Job {
   attempts: number
   claim_id: string
   source_version: string
+  batch_id: string | null
   installation_id: string | null
   payload: Record<string, unknown>
   /** Several deadline reminders for one student in one run go out as one push. The first carries it; the rest only go to the inbox. */
@@ -251,9 +252,10 @@ async function process(db: Db, transport: PushTransport, job: Job, now: number, 
     const next = now + 60_000
     if (next < expires) return (summary.retried++, finish('retry', { runAt: next, attemptsBack: true }))
   }
-  const retry = results.find((r) => r.outcome === 'retry') as Extract<SendResult, { outcome: 'retry' }> | undefined
-  if (retry && job.attempts < MAX_ATTEMPTS) {
-    const next = now + retryDelayMs(job.attempts, retry.retryAfter)
+  const retries = results.filter((r): r is Extract<SendResult, { outcome: 'retry' }> => r.outcome === 'retry')
+  if (retries.length > 0 && job.attempts < MAX_ATTEMPTS) {
+    // One time for the job, so it must respect the longest wait any push service asked for.
+    const next = now + retryDelayMs(job.attempts, Math.max(0, ...retries.map((r) => r.retryAfter ?? 0)))
     if (next < expires) return (summary.retried++, finish('retry', { runAt: next }))
   }
   // Every device that could be reached has been tried. No devices at all still counts: the inbox has it.
@@ -336,19 +338,42 @@ export async function runDispatch(db: Db, transport: PushTransport | null, opts:
          AND category <> ALL($5::text[])
          AND user_id IN (SELECT id FROM users WHERE is_active AND ($6::text[] IS NULL OR lower(email) = ANY($6::text[])))
        ORDER BY run_at LIMIT $4 FOR UPDATE SKIP LOCKED)
-     RETURNING id::text, user_id, category, source_kind, source_id, dedupe_key, due_at, expires_at, attempts, claim_id, source_version::text, installation_id, payload`,
+     RETURNING id::text, user_id, category, source_kind, source_id, dedupe_key, due_at, expires_at, attempts, claim_id, source_version::text, batch_id::text, installation_id, payload`,
     [claim, ts(now + LEASE_MS), ts(now), opts.batch ?? 20, controls.disabledCategories, opts.pilot ? [...opts.pilot] : null],
   )
+  // A combined push keeps its members together: when one of them is claimed, the rest of its group is claimed with it.
+  const batchIds = [...new Set(jobs.map((j) => j.batch_id).filter((x): x is string => x !== null))]
+  if (batchIds.length > 0) {
+    const more = await db.query<Job>(
+      `UPDATE notification_jobs SET state = 'processing', claim_id = $1, lease_until = $2::timestamptz, attempts = attempts + 1, updated_at = $3::timestamptz
+       WHERE id IN (SELECT id FROM notification_jobs WHERE batch_id = ANY($4::uuid[]) AND state IN ('pending', 'retry') AND id <> ALL($5::bigint[]) FOR UPDATE SKIP LOCKED)
+       RETURNING id::text, user_id, category, source_kind, source_id, dedupe_key, due_at, expires_at, attempts, claim_id, source_version::text, batch_id::text, installation_id, payload`,
+      [claim, ts(now + LEASE_MS), ts(now), batchIds, jobs.map((j) => j.id)],
+    )
+    jobs.push(...more.rows)
+  }
   summary.claimed = jobs.length
 
-  // Fatigue: three or more deadline reminders for one student in the same run go out as a single push. Each still has its own inbox entry.
+  // Fatigue: three or more deadline reminders for one student go out as a single push. Each still has its own inbox entry. The group is
+  // written down, so a retry sends the same combined push to the devices that still need it, led by the same reminder.
   const LOW = new Set(['assignment', 'task', 'overdue'])
-  const byStudent = new Map<string, Job[]>()
-  for (const j of jobs) if (LOW.has(j.category)) byStudent.set(j.user_id, [...(byStudent.get(j.user_id) ?? []), j])
-  const followerIds = new Set<string>()
-  for (const group of byStudent.values()) {
+  const groups = new Map<string, Job[]>()
+  const loose = new Map<string, Job[]>()
+  for (const j of jobs) {
+    if (j.batch_id) groups.set(j.batch_id, [...(groups.get(j.batch_id) ?? []), j])
+    else if (LOW.has(j.category)) loose.set(j.user_id, [...(loose.get(j.user_id) ?? []), j])
+  }
+  for (const group of loose.values()) {
     if (group.length < 3) continue
-    const [lead, ...rest] = group
+    const id = randomUUID()
+    await db.query('UPDATE notification_jobs SET batch_id = $1::uuid WHERE id = ANY($2::bigint[]) AND claim_id = $3', [id, group.map((j) => j.id), claim])
+    for (const j of group) j.batch_id = id
+    groups.set(id, group)
+  }
+  const followerIds = new Set<string>()
+  for (const group of groups.values()) {
+    if (group.length < 2) continue
+    const [lead, ...rest] = [...group].sort((x, y) => Number(x.id) - Number(y.id))
     lead!.batchCount = group.length
     lead!.followers = rest
     for (const j of rest) {
@@ -356,7 +381,6 @@ export async function runDispatch(db: Db, transport: PushTransport | null, opts:
       followerIds.add(j.id)
     }
   }
-
   const plans = new Map<string, Set<string> | null>()
   const queue = jobs.filter((j) => !followerIds.has(j.id))
   const worker = async () => {
