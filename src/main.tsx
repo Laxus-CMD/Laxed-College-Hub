@@ -2,6 +2,9 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import { ErrorBoundary, RootFallback } from '@/app/ErrorScreens'
+import { startPwa } from '@/pwa/register'
+
+startPwa()
 
 const root = createRoot(document.getElementById('root')!)
 

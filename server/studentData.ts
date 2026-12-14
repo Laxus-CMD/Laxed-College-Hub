@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { KEEP_IF_MISSING, QUOTAS, type Kind, type SaveBody } from './dataSchema.ts'
 import type { Db, Queryable } from './db.ts'
 import { HttpError } from './http.ts'
+import { markDirty } from './notify/materialize.ts'
 
 /**
  * Loads and saves one student's schedule, tasks, notes and grades. Every query
@@ -185,6 +186,12 @@ interface SavedNote {
 }
 
 /** The most save-order records kept per student. Older ones are forgotten, never the one just written. */
+/** Extra, optional behaviour of a save. */
+export interface SaveOptions {
+  /** Marks the student as needing their reminders planned again. */
+  markReminders?: boolean
+}
+
 export const MAX_SYNC_CLIENTS = 500
 
 /** How long a save may wait or run before the database gives up, so a stuck one cannot hold a connection past the host's own limit. */
@@ -202,9 +209,10 @@ export async function saveData(
   body: SaveBody,
   sequence?: number,
   timeouts: SaveTimeouts = DEFAULT_SAVE_TIMEOUTS,
+  opts: SaveOptions = {},
 ): Promise<SaveResult> {
   try {
-    return await saveInTransaction(db, userId, body, sequence, timeouts)
+    return await saveInTransaction(db, userId, body, sequence, timeouts, opts)
   } catch (err) {
     // Only "waited too long for a lock" and "ran too long": the save did not happen, and trying again is safe.
     const code = (err as { code?: unknown })?.code
@@ -215,7 +223,7 @@ export async function saveData(
   }
 }
 
-async function saveInTransaction(db: Db, userId: string, body: SaveBody, sequence: number | undefined, timeouts: SaveTimeouts): Promise<SaveResult> {
+async function saveInTransaction(db: Db, userId: string, body: SaveBody, sequence: number | undefined, timeouts: SaveTimeouts, opts: SaveOptions): Promise<SaveResult> {
   return db.tx(async (t) => {
     // First, so every statement below is covered. Local to this transaction, so nothing leaks to the next user of the connection.
     await t.query(
@@ -384,6 +392,8 @@ async function saveInTransaction(db: Db, userId: string, body: SaveBody, sequenc
       ],
     )
 
+    // In the same transaction as the save, so the reminders can never be left believing the old schedule.
+    if (opts.markReminders) await markDirty(t, userId)
     await enforceQuotas(t, userId)
     return { revision, data: stale || adjusted ? await loadData(t, userId) : null, noteCopies }
   })

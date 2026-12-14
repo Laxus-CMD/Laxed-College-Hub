@@ -2,6 +2,8 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { accountsApi, type Account } from '@/features/auth/api'
 import { persistStorage } from '@/lib/storage'
+import { dropLocalSubscription } from '@/pwa/push'
+import { cachedEndpoint, nextSeq } from '@/pwa/pushStorage'
 
 interface AuthState {
   /**
@@ -30,8 +32,14 @@ export const useAuthStore = create<AuthState>()(
       signOut: () => {
         // Stop Google from silently signing the same account back in.
         window.google?.accounts?.id?.disableAutoSelect()
-        // End the server session too. The UI signs out either way.
-        if (get().account) accountsApi.logout().catch(() => {})
+        // The UI signs out either way.
+        if (get().account) {
+          // The session is ended first, while the cookie is still this account's: nothing slow comes before it. The server is told
+          // which device to remove from the address kept when it was set up, and the browser lets go of it in the background.
+          const endpoint = cachedEndpoint()
+          accountsApi.logout(endpoint ? { endpoint, seq: nextSeq() } : undefined).catch(() => {})
+          void dropLocalSubscription().catch(() => {})
+        }
         set({ account: null, guest: false })
       },
       endedOnServer: () => {

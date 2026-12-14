@@ -1,0 +1,298 @@
+COLLEGE HUB - PROJECT LOG
+=========================
+Repository : github.com/Laxus-CMD/Laxed-College-Hub
+Default    : main
+Compiled   : 2026-11-23 (from git history, GitHub pull requests and CHANGELOG.md)
+Times      : Philippine time (UTC+8)
+
+How to use this file: add new entries at the bottom of "PULL REQUESTS AND
+UPDATES" in date order, using the same layout. Keep the summary table at the
+top in sync.
+
+
+SUMMARY
+-------
+#     Date        Status              Title
+--    ----------  ------------------  ------------------------------------------------------
+-     2026-10-29  Direct to main      Initial commit
+PR 1  2026-10-29  Closed, not merged  Feat/v1 (replaced by PR 2)
+PR 2  2026-10-29  Merged              Feat/v1: first release (V1)
+PR 3  2026-11-20  Merged              Refresh UI with an Apple-style design system and light/dark mode
+-     2026-11-21  Merged without PR   feat/google-login: Google sign-in, login page, Privacy and Terms
+-     2026-11-22  Direct to main      Add Google Search Console verification tag
+PR 4  2026-11-22  Merged              Accounts and cloud saving
+PR 5  2026-11-22  Merged              Color themes
+PR 6  2026-11-22  Merged              Guard against leaked secrets and harden sign-in
+PR 7  2026-11-22  Open (Dependabot)   Bump the actions group with 2 updates
+PR 8  2026-11-22  Open (Dependabot)   Bump the npm group with 9 updates
+PR 9  2026-11-22  Open (Dependabot)   Bump jsdom from 30.1.3 to 31.0.1
+PR 10 2026-11-22  Open (Dependabot)   Bump @types/node from 24.19.2 to 26.6.6
+PR 11 2026-11-22  Open (Dependabot)   Bump @testing-library/jest-dom from 7.0.1 to 8.0.0
+-     2026-12-06  Local, unpushed     Notifications: Phase 1 checkpoint (branch feat/notifications, 0c12eb1)
+-     2026-12-06  Local, unpushed     Notifications: phases 2-6 continuation checkpoint (feat/notifications, 9a0724d)
+
+
+PULL REQUESTS AND UPDATES
+-------------------------
+
+[2026-10-29 10:51] Initial commit  (direct to main, 7463233)
+  - Repository created.
+
+[2026-10-29 11:58] PR 1 - Feat/v1  (CLOSED, NOT MERGED)
+  - Branch: feat/v1 -> main
+  - Opened and closed a few minutes later. The same branch was merged as PR 2.
+
+[2026-10-29 12:02] PR 2 - Feat/v1  (MERGED, 07b1272)
+  - Branch: feat/v1 -> main | 4 commits | 105 files, +10,106 / -1
+  - Commits: Initial scaffold (6a47760); Build V1 (40da807);
+    Add GitHub Pages deploy (6223900); Merge remote main into feat/v1 (e3c6778)
+  - Hero banner: time-state engine (in class, between classes, study mode),
+    live clock face with an arc to the next class, Take notes button.
+  - Schedule: weekly grid with color-coded courses and recurring days,
+    overlap warning, side-by-side clashes, class drawer with room, professor,
+    notes and open work.
+  - Assignments: urgency engine (overdue, today, this week, later), Canvas
+    import from .ics file or pasted text with course matching, quick add,
+    course filters, undo on delete.
+  - Grades: weighted components, needed average on the rest, what-if sliders,
+    term GPA, cumulative GPA, target planner, editable scale.
+  - Notes: markdown notes linked to a class session and date, safe renderer
+    with no HTML injection.
+  - Also: global search, one Zustand store per concern, sample data with
+    clear and restore, GitHub Pages deploy, 75 tests.
+
+[2026-11-20 10:51] PR 3 - Refresh UI with an Apple-style design system and light/dark mode  (MERGED, e9f990f)
+  - Branch: feat/ui-refresh -> main | 1 commit (25988b8) | 38 files, +584 / -197
+  - Light, Dark and System modes. Saved in the browser and applied before
+    the first paint, so there is no flash on refresh.
+  - Full-height translucent sidebar on desktop. Header, course chips and a
+    bottom tab bar on tablets and phones.
+  - New design system: semantic color tokens, system font, Apple blue accent,
+    pill buttons, segmented tabs, round checkboxes, focus rings, soft shadows,
+    eased motion that respects Reduce Motion.
+  - Removed the purple accent rail and the Poppins web font.
+  - Added CHANGELOG.md, a decision log entry and a theme test (76 tests).
+
+[2026-11-21 07:49] Google sign-in  (feat/google-login merged into main without a PR, 1b88a53)
+  - 1 commit (8aaa5f9) | 22 files, +987 / -8
+  - Login page with Sign in with Google, or continue without an account.
+    First name fills the greeting. Account and sign out in Your data.
+  - Privacy Policy and Terms of Service pages, also linked as plain HTML so
+    Google's homepage check can find them.
+  - VITE_GOOGLE_CLIENT_ID setting and .env.example.
+
+[2026-11-22 10:16] Google Search Console verification tag  (direct to main, a929f37)
+
+[2026-11-22 14:43] PR 4 - Accounts and cloud saving  (MERGED, 08fbcf9)
+  - Branch: feat/backend -> main | 10 commits | 84 files, +8,800 / -264
+  - Accounts API (Express + PostgreSQL) running as one Vercel Function next
+    to the site. Migrations run during the production build. Rate limits are
+    stored in the database so all instances share them.
+  - Email accounts with admin and user roles, hashed passwords, secure cookie
+    sessions, audit log. Admin page for searching accounts, changing roles,
+    disabling accounts and seeing sign-in activity. Change password.
+  - Google ID tokens verified on the server and matched by Google's permanent
+    id. Account deletion. Email sign-up off in production until email
+    verification and password reset exist.
+  - Student data API: schedule, tasks, notes and grades saved per account and
+    synced across devices. Guests still save to the browser.
+  - Save status in the sidebar, unsaved-changes warnings.
+  - Import guest data into an account. Download a backup and restore it.
+  - Launch prep: new Privacy Policy and Terms, 90-day security log, site
+    headers, private backups.
+  - Preview rebuilds: corrected Google client ID (x2), migrations enabled,
+    separate preview database.
+
+[2026-11-22 18:32] PR 5 - Color themes  (MERGED, 697945c)
+  - Branch: feat/themes -> main | 1 commit (20cc6b5) | 31 files, +814 / -189
+  - Five theme families, each in light and dark: Matcha (new default),
+    Monochrome, Pink, Coffee and Navy. Appearance window with live previews.
+    An earlier Light, Dark or System choice is kept.
+  - Palettes live in public/themes.css, shared with the legal pages, and are
+    applied before the first paint.
+  - Fix: clicking outside a dialog returns keyboard focus.
+
+[2026-11-22 20:57] PR 6 - Guard against leaked secrets and harden sign-in  (MERGED, 83a401d)
+  - Branch: feat/security -> main | 1 commit (18370c7) | 22 files, +505 / -21
+  - The build fails if a secret, source map or unknown VITE_ setting would be
+    published. A test scans every tracked file.
+  - Full Content Security Policy. Verified TLS to the database.
+  - Sign out on all devices. At most 10 sessions per account.
+  - Added SECURITY.md and Dependabot (monthly dependency updates).
+
+[2026-11-22 20:58-20:59] PRs 7-11 - Dependabot updates  (ALL OPEN, NOT REVIEWED)
+  - PR 7 : Bump the actions group with 2 updates (GitHub Actions)
+  - PR 8 : Bump the npm group with 9 updates
+  - PR 9 : Bump jsdom from 30.1.3 to 31.0.1 (major)
+  - PR 10: Bump @types/node from 24.19.2 to 26.6.6 (major)
+  - PR 11: Bump @testing-library/jest-dom from 7.0.1 to 8.0.0 (major)
+  - Opened automatically by the Dependabot setup from PR 6. PRs 9-11 are
+    major version bumps, so check them against the test suite before merging.
+
+[2026-11-23 10:08] PR 12 - Save recovery across reloads  (MERGED, 7c1e042)
+  - Branch: fix/sync-recovery -> main | 3 commits | 17 files, +1071 / -93
+  - Unsynced changes are kept on the device and sent again after a reload.
+    Clearer save status. Privacy policy updated. Reviewed by Codex.
+
+[2026-11-23 10:27] PR 13 - Release v1.6.0  (MERGED, 3d042dd)
+  - Branch: release/v1.6.0 -> main | 1 commit | 3 files, +4 / -4
+  - First owner-approved version. Production had been stuck on v1.4.0
+    (VITE_NEON_AUTH_URL broke builds from PR 6 on); removed from Vercel, and
+    v1.6.0 deployed to Vercel and GitHub Pages. Neon Auth disabled.
+
+[2026-11-23 16:54] PR 14 - Release v1.7.0  (MERGED, 38cee16)
+  - Branch: release/v1.7.0 -> main | 3 commits | 42 files, +3419 / -297
+  - Pomodoro timer on the Overview, redesigned (flat Start, no glow), with a
+    daily focus count. Focus Space fullscreen view (Codex) with a slow flowing
+    background; its task is cleared whenever the signed-in person changes.
+  - Points-based grade entry (migration 005_grade_component_total) and a
+    redesigned grade calculator.
+  - Overview layout system: two lanes that end on one line, responsive tiles,
+    refined Tasks widget. Customize: drag to rearrange (mouse, touch, keyboard),
+    show/hide, reset; saved per account or guest. New dependency: dnd-kit.
+  - Reviewed by Codex (two rounds on the redesign, all findings fixed with tests).
+    CI green; 443 tests. Deployed: Vercel production success (migration ran
+    in the build), GitHub Pages "Deploy demo" success. Not tagged.
+
+[2026-12-06] Notifications initiative - Phase 1 checkpoint  (LOCAL, NOT PUSHED, NO PR)
+  - Checked: worktree C:\Users\NONG01\Documents\GitHub\Laxed-College-Hub, branch
+    feat/notifications @ 0c12eb1, clean. No tags. package.json is 1.9.0 and was
+    NOT changed. Nothing pushed, no PR, no merge, no deploy, no release.
+  - Commits (local only):
+      chore/project-docs-and-agents 2d2a1d4 "Add project workflow docs, review
+        agents and project log" (base main ce8fdd7, which already holds the
+        earlier stash-conflict resolution; no source change).
+      feat/notifications 0c12eb1 "Notifications phase 1: installable app and
+        minimal service worker".
+  - Phase 1 (PWA foundation), as built:
+      1.1 Assessment: ASA verdict PROCEED WITH CONDITIONS (run by a
+          general-purpose stand-in following the ASA charter, because the named
+          agent was not yet loaded). ARA design review (real agent): APPROVED
+          WITH CHANGES; changes applied (no reload-on-update flow, no manifest
+          id, icon tests check only PNG signature/IHDR, base-path CI check,
+          install UI in Settings, Phase 2 isolation rule in docs/decisions.md).
+      1.2 Web manifest, 4 placeholder PNG icons (scripts/make-icons.ts), iOS meta.
+      1.3 public/sw.js: no fetch handler, no cache, no skipWaiting/claim, no
+          message handler, push stub, notificationclick opens only the
+          registration scope. src/pwa/register.ts registers only in production
+          under BASE_URL. Header rules in scripts/routes.ts (no-cache for sw.js
+          and the manifest) and worker-src 'self' in scripts/siteHeaders.ts.
+      1.4 src/pwa capability detection, install prompt store, InstallSection in
+          the Settings dialog. It never requests notification permission.
+  - New files: .claude/agents/architecture-strategy-advisor.md and
+    architecture-review-agent.md (read-only charters). Migrations still end at 010.
+  - Reviews: CRA Feature Review PASS WITH WARNINGS (no Critical/High). Addressed:
+    sw.js tests now run sw.js against a stub self, InstallSection render tests
+    added, clearer base-path check error, iOS wording generalized.
+    Codex independent review: NOT REQUESTED (due at completion of Phase 2).
+  - Local checks: tsc -b clean; oxlint clean; npm run build OK; BASE_PATH=
+    /College-Hub/ build plus scripts/check-base-path.ts pass; vitest with
+    --maxWorkers=2: 34 files, 630 tests pass. With default workers about 10 UI
+    tests in 5 files time out under load (earlier timing flake; the same files
+    pass alone; src was unchanged vs main when seen). CI on a PR head: NOT
+    OBTAINED (no PR).
+  - Open warnings and unverified items:
+      1. Installability without a fetch handler on Android/other Chromium is
+         UNVERIFIED; needs a real-device check. If it fails, add an empty fetch
+         listener with no respondWith and relax the test.
+      2. Live Vercel headers (CSP, Cache-Control on /sw.js and
+         /manifest.webmanifest) unverified until a preview deploy.
+      3. GitHub Pages cannot set no-cache headers.
+      4. Physical-device checks: NOT DONE.
+  - Owner constraints: Vercel plan is Hobby; Hobby cron limits UNVERIFIED, so the
+    design must not rely on sub-daily Vercel cron. Adding the web-push runtime
+    dependency and any scheduler (for example a GitHub Actions schedule calling
+    a secret-protected endpoint, or an external scheduler) need explicit owner
+    authorization, not yet given. Production delivery must not be activated
+    without authorization.
+  - Next: ARA design review of Phase 2.1/2.2 before implementation. Phase 2:
+    migration 011 (push subscriptions, preferences, kill switch), subscription
+    lifecycle APIs with SSRF-safe endpoint validation and per-browser account
+    rebinding, VAPID sender behind a disabled flag, service worker push display,
+    account-isolation tests, real-Postgres tests in CI. Then Phases 3-6. ASA
+    conditions 1-12 stay binding (docs/decisions.md rows dated 2026-12-06).
+  - Log gap: this file has no entries after PR 14 (v1.7.0); later merges
+    (for example PRs 15-17 and the motion-polish merge ce8fdd7) are not recorded
+    here and were not verified or added in this update.
+
+[2026-12-06] Notifications initiative - phases 2-6 continuation checkpoint  (LOCAL, NOT PUSHED, NO PR)
+  - Checked: worktree C:\Users\NONG01\Documents\GitHub\Laxed-College-Hub, branch
+    feat/notifications @ 9a0724d, clean. No tags. package.json is 1.9.0 and was
+    NOT changed. Nothing pushed, no PR, no merge, no deploy, no release.
+    Parent branch chore/project-docs-and-agents @ 2d2a1d4; local main @ ce8fdd7.
+  - Commits (all local only), after the Phase 1 entry above:
+      5f0daf2 phases 2 and 3: migrations 011 (push subscriptions, settings) and
+        012 (notification engine); web-push 4.0.0 added; SSRF-safe endpoint
+        check; subscription API; VAPID transport; account isolation on sign-out
+        and rebind; reminder planning; lease-based dispatcher; Pomodoro timers;
+        inert GitHub Actions scheduler workflow.
+      4306b70 phase 4: bell, inbox, settings dialog, deep links, badge, Pomodoro
+        alerts; plus review fixes for phases 2 and 3.
+      502077f phase 4 review fixes: bell toggle, tied inbox cursor, guest route,
+        timer cancel noise, same-account re-subscribe.
+      5aae469 phases 5 and 6: daily briefing, weekly summary, deadline batching,
+        migration 013 (controls), admin stats and controls, pilot list
+        NOTIFY_PILOT_EMAILS, docs notifications.md, -security, -verification and
+        -rollout, scripts/notify-bench.ts, real-Postgres CI test and a postgres
+        service in ci.yml.
+      9a0724d final review fixes: batched push is never lost on a retry; pilot
+        and inactive filtering at plan and claim time; controls failure fails
+        closed; early exit with nobody opted in; stricter test-database guard;
+        docs corrections.
+    (0c12eb1 and 1975b3d are the Phase 1 commits recorded above.)
+  - Agent verdicts (attributed separately):
+      ASA initial: PROCEED WITH CONDITIONS (general-purpose stand-in following
+        the ASA charter). ASA final (named agent): PROCEED WITH CONDITIONS.
+        Conditions: human code review; push and green CI including the
+        real-Postgres job; fix batching retry (DONE in 9a0724d); explicit
+        function duration, verify live; early exit and Neon cost check; stage B
+        developer-only first; Privacy Policy before enrolling others; keep kill
+        switches; best-effort wording.
+      ARA: design review CHANGES REQUIRED (7 blocking), all fixed; re-review
+        APPROVED WITH CHANGES, fixed; cumulative review APPROVED WITH CHANGES
+        (batch push loss, pilot churn, controls guard), all fixed in 9a0724d.
+      CRA: Phase 1 PASS WITH WARNINGS (fixed); phases 2-3 PASS WITH WARNINGS
+        (3 mediums fixed); phase 4 PASS WITH WARNINGS (fixed in 502077f); final
+        architecture audit PASS WITH WARNINGS, no release blockers in code. Its
+        item 1 (batching) was fixed in 9a0724d. The CRA asked for a re-review
+        after that fix; it has NOT been re-run on 9a0724d.
+      Codex independent review: NOT RUN (no session available).
+      CI: NOT RUN (nothing pushed).
+  - Local verification on 9a0724d (reported by the parent session): tsc -b
+    clean; oxlint clean; npm run build OK; vitest (embedded Postgres,
+    --maxWorkers=2): 45 files passed, 1 skipped; 785 tests passed, 5 skipped.
+    With default workers some UI tests time out under load (pre-existing flake).
+    Real-Postgres tests (server/notify/postgres.test.ts, 5 tests): written,
+    skipped locally, never executed. Physical-device matrix: not run. Live
+    Vercel checks: not done.
+  - Benchmark (scripts/notify-bench.ts, embedded Postgres, made-up students):
+    100 students: planning 1.2 s total, 61 runs about 0.33 s each. 1000 students:
+    planning 63 s total, 601 runs about 0.29 s each. 10,000: not measured.
+    Neon latency: not measured.
+  - Deferred / known issues:
+      - Planning is awaited in the save request (latency unmeasured on Neon).
+      - Class reminders with short leads will often be late or dropped on a
+        10-minute best-effort scheduler.
+      - Pomodoro cancel is not retried.
+      - Inbox cursor relies on ms-aligned created_at.
+      - Changing the briefing time can create a second briefing.
+      - web-push bundling verified loading on Node 26 only (Vercel runs Node 24).
+      - Installability without a fetch handler on Android: unverified.
+  - Release blockers: Codex review; device matrix; CI including real Postgres on
+    the final head; Privacy Policy and Terms update (draft wording in
+    docs/notifications-rollout.md); live Vercel preview checks; owner decisions
+    (VAPID keys, CRON_SECRET, scheduler variable and secret, pilot list,
+    activation, acceptance of best-effort timing).
+  - Continuation (in order):
+      1. Human code review by the owner.
+      2. Owner authorizes push and a draft PR; get CI green on the PR head, check
+         for an automatic Codex review on the head SHA (request "@codex review"
+         only if none exists or is pending), remediate.
+      3. Re-run the CRA on 9a0724d (or the PR head).
+      4. Stage B developer-only with NOTIFY_PILOT_EMAILS set to the owner's
+         email, on a preview with its own database.
+      5. Fill the device matrix in docs/notifications-verification.md.
+      6. Update the Privacy Policy.
+      7. Owner go before any production activation.
+  - Log gap unchanged: PRs 15-17 and other merges after PR 14 are still not
+    recorded here.

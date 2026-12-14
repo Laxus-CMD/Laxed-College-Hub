@@ -11,6 +11,7 @@ export type DialogState =
       preset?: { days: Weekday[]; start: string; end: string; courseId?: string }
     }
   | { type: 'settings' }
+  | { type: 'notifications' }
   | { type: 'password' }
   | { type: 'delete-account' }
   | { type: 'ics' }

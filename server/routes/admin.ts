@@ -1,4 +1,8 @@
 import { Router } from 'express'
+import { z } from 'zod'
+import { loadControls, setControl } from '../notify/controls.ts'
+import { CATEGORIES } from '../notify/payload.ts'
+import { notificationStats } from '../notify/stats.ts'
 import type { Db } from '../db.ts'
 import { HttpError, requireRole } from '../http.ts'
 import { deleteUserSessions } from '../sessions.ts'
@@ -6,9 +10,26 @@ import { audit, findUserById, publicUser, ROLE_IDS, SIGN_IN_COLUMNS, type UserRo
 import { fieldErrors, listUsersQuery, updateUserBody, userId } from '../validation.ts'
 
 /** Everything here is admin-only. */
-export function adminRoutes(db: Db): Router {
+export function adminRoutes(db: Db, notifications = false): Router {
   const router = Router()
   router.use(requireRole('admin'))
+
+  /** Notification operations: numbers, and the switches. Only where notifications are switched on. */
+  router.get('/notifications', async (_req, res) => {
+    if (!notifications) throw new HttpError(404, 'Not found.')
+    res.json(await notificationStats(db))
+  })
+
+  const controlsBody = z.strictObject({ paused: z.boolean().optional(), disabledCategories: z.array(z.enum(CATEGORIES)).max(CATEGORIES.length).optional() })
+  router.put('/notifications/controls', async (req, res) => {
+    if (!notifications) throw new HttpError(404, 'Not found.')
+    const b = controlsBody.safeParse(req.body ?? {})
+    if (!b.success) throw new HttpError(400, 'Check the highlighted fields.', { fields: fieldErrors(b.error) })
+    if (b.data.paused !== undefined) await setControl(db, 'paused', b.data.paused)
+    if (b.data.disabledCategories !== undefined) await setControl(db, 'disabled_categories', [...new Set(b.data.disabledCategories)])
+    await audit(db, { action: 'notify.controls', actorId: req.user!.id, detail: { paused: b.data.paused, disabledCategories: b.data.disabledCategories }, ip: req.ip })
+    res.json(await loadControls(db))
+  })
 
   router.get('/users', async (req, res) => {
     const parsed = listUsersQuery.safeParse(req.query)

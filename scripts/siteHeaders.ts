@@ -27,6 +27,7 @@ export function contentSecurityPolicy(scriptHashes: string[]): string {
     "connect-src 'self' https://accounts.google.com/gsi/",
     'frame-src https://accounts.google.com/gsi/',
     "manifest-src 'self'",
+    "worker-src 'self'",
     "base-uri 'self'",
     "form-action 'self'",
     "object-src 'none'",
