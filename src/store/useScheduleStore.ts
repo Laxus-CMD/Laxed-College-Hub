@@ -1,3 +1,4 @@
+import {owner} from './terms'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { ClassSession, Course } from '@/types'
@@ -24,7 +25,7 @@ export const useScheduleStore = create<ScheduleState>()(
       sessions: initialDemo().sessions,
       addCourse: (data) => {
         const id = uid('c')
-        set((s) => ({ courses: [...s.courses, { ...data, id }] }))
+        set((s) => ({ courses: [...s.courses, { termId:owner()==='first'?undefined:owner(), ...data, id }] }))
         return id
       },
       updateCourse: (id, patch) =>

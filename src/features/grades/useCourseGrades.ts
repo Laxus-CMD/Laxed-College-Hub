@@ -1,7 +1,6 @@
 import { useMemo } from 'react'
 import type { Course, GradeComponent } from '@/types'
-import { useGradeStore } from '@/store/useGradeStore'
-import { useScheduleStore } from '@/store/useScheduleStore'
+import { useGradeStore, useScheduleStore } from '@/store/scoped'
 import { percentToGrade, summarize, termGpa, type ComponentSummary } from '@/features/grades/gradeMath'
 
 export interface CourseGrade {

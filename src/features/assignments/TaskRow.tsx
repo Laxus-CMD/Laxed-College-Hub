@@ -6,7 +6,7 @@ import { IconButton } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
 import { dueLabel, DUE_TONE_CLASS as TONE } from '@/features/assignments/urgency'
 import { deleteTask } from '@/store/actions'
-import { useTaskStore } from '@/store/useTaskStore'
+import { useTaskStore } from '@/store/scoped'
 import { useUiStore } from '@/store/useUiStore'
 import { typeLabel } from '@/features/assignments/taskType'
 

@@ -5,7 +5,7 @@ import { navigate } from '@/lib/route'
 import { compareTasks } from '@/features/assignments/urgency'
 import { TaskRow } from '@/features/assignments/TaskRow'
 import { useCourseMap } from '@/store/selectors'
-import { useTaskStore } from '@/store/useTaskStore'
+import { useTaskStore } from '@/store/scoped'
 import { useUiStore } from '@/store/useUiStore'
 
 const LIMIT = 6

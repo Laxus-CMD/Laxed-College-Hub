@@ -1,3 +1,4 @@
+import {useTerm} from '@/store/terms'
 import { useRef, useState } from 'react'
 import { Plus, SlidersHorizontal, X } from 'lucide-react'
 import { Button, IconButton } from '@/components/ui/Button'
@@ -16,9 +17,8 @@ import { DashboardEditBar } from '@/features/dashboard/DashboardEditBar'
 import { readingOrder, setHidden, type WidgetId } from '@/features/dashboard/layout'
 import { useDashboardLayout } from '@/features/dashboard/useDashboardLayout'
 import { clearAllData } from '@/store/actions'
-import { useScheduleStore } from '@/store/useScheduleStore'
+import { useScheduleStore, useTaskStore } from '@/store/scoped'
 import { useSettingsStore } from '@/store/useSettingsStore'
-import { useTaskStore } from '@/store/useTaskStore'
 import { useUiStore } from '@/store/useUiStore'
 
 function greeting(now: Date): string {
@@ -31,6 +31,7 @@ export default function OverviewPage() {
   const sessions = useScheduleStore((s) => s.sessions)
   const tasks = useTaskStore((s) => s.tasks)
   const name = useSettingsStore((s) => s.name)
+  const first=useTerm().id==='first'
   const isDemo = useSettingsStore((s) => s.isDemo)
   const dismissed = useSettingsStore((s) => s.bannerDismissed)
   const dismiss = useSettingsStore((s) => s.dismissBanner)
@@ -78,10 +79,10 @@ export default function OverviewPage() {
           </>
         }
       />
-      {isDemo && !dismissed ? (
+      {first && isDemo && !dismissed ? (
         <div className="mb-6 flex flex-wrap items-center gap-3.5 rounded-2xl border border-line bg-surface py-3 pr-3 pl-5 shadow-card">
           <p className="min-w-56 flex-1 text-[13.5px] text-muted">You are looking at sample data. Replace it with your own courses, classes and tasks.</p>
-          <Button size="sm" variant="primary" onClick={clearAllData}>
+          <Button size="sm" variant="primary" onClick={()=>clearAllData(true)}>
             Clear sample data
           </Button>
           <IconButton label="Dismiss" onClick={dismiss}>

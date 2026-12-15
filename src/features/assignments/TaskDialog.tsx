@@ -6,8 +6,8 @@ import { ESTIMATES, estimateLabel } from '@/features/assignments/estimate'
 import { fieldsOf, TASK_TYPES, typeOf, type TaskType } from '@/features/assignments/taskType'
 import { useCanStore } from '@/sync/useSyncStore'
 import { deleteTask } from '@/store/actions'
-import { useScheduleStore } from '@/store/useScheduleStore'
-import { useTaskStore } from '@/store/useTaskStore'
+import { useScheduleStore } from '@/store/scoped'
+import { useTaskStore } from '@/store/scoped'
 import { useUiStore } from '@/store/useUiStore'
 
 /** Splits a stored due value into the date and time inputs. 23:59 means "no time". */

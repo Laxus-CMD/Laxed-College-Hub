@@ -29,6 +29,7 @@ export function toDoc(raw: Json): Doc {
       name: typeof profile.name === 'string' ? profile.name : '',
       isDemo: profile.isDemo === true,
       bannerDismissed: profile.bannerDismissed === true,
+      workspace:profile.workspace as Doc['profile']['workspace'],
       taskMode: profile.taskMode as Doc['profile']['taskMode'],
       scale: Array.isArray(profile.scale) ? (list(profile.scale) as unknown as GradeScaleRow[]) : null,
       prior: { cgpa: numOrNull(prior.cgpa), units: numOrNull(prior.units) },
@@ -101,13 +102,14 @@ export const dismissImport = () => writeDevice(LATER_KEY, '1')
  * Leaves out sample data that was never changed. If the sample was partly used,
  * for example by typing a score into a sample course, that course stays whole.
  */
-export function withoutUntouchedSample(doc: Doc): Doc {
+export function withoutUntouchedSample(doc: Doc, clearing = false): Doc {
   if (!doc.profile.isDemo) return doc
-  const demo = cleanDoc({ ...doc, ...makeDemoData(new Date(0)) })
+  const seed = doc.notes.find(n=>n.id==='n-prob'||n.id==='n-ibp')?.createdAt
+  const demo = cleanDoc({ ...doc, ...makeDemoData(new Date(seed && Date.parse(seed) || 0)) })
   // Sample dates depend on the day it was made, and ticking a sample task is just trying it out.
   const key = (record: object) => {
     const { due: _due, done: _done, createdAt: _c, updatedAt: _u, sessionDate: _s, ...rest } = record as Json
-    return JSON.stringify(rest)
+    return JSON.stringify(clearing ? {...rest, done:_done, due:_due} : rest)
   }
   const samples = new Map(KINDS.flatMap((kind) => demo[kind].map((r) => [`${kind} ${r.id}`, key(r)] as const)))
   const touched = (kind: (typeof KINDS)[number]) => (r: { id: string }) => samples.get(`${kind} ${r.id}`) !== key(r)
@@ -131,7 +133,7 @@ export function withoutUntouchedSample(doc: Doc): Doc {
 /** True when there is something a student would miss. A name alone does not count. */
 export function hasOwnData(doc: Doc): boolean {
   const { scale, prior } = doc.profile
-  return KINDS.some((k) => doc[k].length > 0) || scale !== null || prior.cgpa !== null || prior.units !== null
+  return !!doc.profile.workspace || KINDS.some((k) => doc[k].length > 0) || scale !== null || prior.cgpa !== null || prior.units !== null
 }
 
 // ---------------------------------------------------------------------------
@@ -198,7 +200,7 @@ export function mergeImport(account: Doc, from: Doc): Merge {
   for (const c of from.courses) {
     const same =
       account.courses.find((x) => x.id === c.id) ??
-      account.courses.find((x) => norm(x.code) !== '' && norm(x.code) === norm(c.code) && (norm(x.name) === norm(c.name) || !norm(x.name) || !norm(c.name)))
+      account.courses.find((x) => (x.termId??'first')===(c.termId??'first') && norm(x.code) !== '' && norm(x.code) === norm(c.code) && (norm(x.name) === norm(c.name) || !norm(x.name) || !norm(c.name)))
     if (!same) {
       courses.push(c)
       courseIds.set(c.id, c.id)
@@ -254,7 +256,7 @@ export function mergeImport(account: Doc, from: Doc): Merge {
       (x) =>
         x.id === t.id ||
         (t.externalId !== undefined && x.externalId === t.externalId) ||
-        (x.kind === t.kind && norm(x.title) === norm(t.title) && x.due === t.due && x.courseId === t.courseId),
+        ((x.termId??'first')===(t.termId??'first') && x.kind === t.kind && norm(x.title) === norm(t.title) && x.due === t.due && x.courseId === t.courseId),
     )
   doc.tasks = take(account.tasks, tasks, 'tasks', sameTask).out
   // A task the account already has keeps its version, but takes a time estimate or progress the
@@ -270,12 +272,14 @@ export function mergeImport(account: Doc, from: Doc): Merge {
     if (estimate !== (mine.estimate ?? null) || progress !== (mine.progress ?? null)) doc.tasks[i] = { ...mine, estimate, progress }
   }
 
-  const textKey = (n: { title: string; body: string }) => JSON.stringify([n.title, n.body])
+  const textKey = (n: { title: string; body: string;courseId?:string }) => JSON.stringify([n.courseId,n.title, n.body])
   const texts = new Set(account.notes.map(textKey))
   const noteIds = new Set(account.notes.map((n) => n.id))
   const notes = [...account.notes]
   for (const n of from.notes) {
-    if (texts.has(textKey(n)) || (!n.title.trim() && !n.body.trim())) {
+    const key=textKey({...n,courseId:courseOf(n.courseId)})
+    const existing = texts.has(key)
+    if (existing || (!n.title.trim() && !n.body.trim())) {
       skipped++
       continue
     }
@@ -292,7 +296,9 @@ export function mergeImport(account: Doc, from: Doc): Merge {
   const p = account.profile
   const prior = p.prior.cgpa === null && p.prior.units === null ? from.profile.prior : p.prior
   const scale = p.scale ?? from.profile.scale
-  doc.profile = { ...p, name: p.name || from.profile.name, scale, prior }
+  const a=p.workspace,b=from.profile.workspace
+  const workspace=a&&b?{...a,terms:[...a.terms,...b.terms.filter(t=>!a.terms.some(x=>x.id===t.id))]}:a??b
+  doc.profile = { ...p, workspace, name: p.name || from.profile.name, scale, prior }
   const merged = cleanDoc(doc)
   return {
     doc: merged,

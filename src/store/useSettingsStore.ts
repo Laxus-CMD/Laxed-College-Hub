@@ -4,6 +4,7 @@ import { studentStorage } from '@/lib/storage'
 import type { TaskMode } from '@/types'
 
 interface SettingsState {
+  workspace?: import('../../shared/workspace').Workspace
   name: string
   /** True while the sample data is loaded. Drives the banner on Overview. */
   isDemo: boolean
@@ -19,6 +20,7 @@ interface SettingsState {
 export const useSettingsStore = create<SettingsState>()(
   persist(
     (set) => ({
+      workspace: undefined,
       name: '',
       isDemo: true,
       bannerDismissed: false,
@@ -32,7 +34,7 @@ export const useSettingsStore = create<SettingsState>()(
       name: 'college-hub.settings',
       version: 1,
       storage: studentStorage,
-      partialize: (s) => ({ name: s.name, isDemo: s.isDemo, bannerDismissed: s.bannerDismissed, taskMode: s.taskMode }),
+      partialize: (s) => ({ workspace:s.workspace, name: s.name, isDemo: s.isDemo, bannerDismissed: s.bannerDismissed, taskMode: s.taskMode }),
     },
   ),
 )

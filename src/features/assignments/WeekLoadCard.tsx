@@ -3,7 +3,7 @@ import { Pill } from '@/components/ui/Chip'
 import { addDays, dateKey, plural, startOfDay, WEEKDAY_SHORT } from '@/lib/time'
 import { cn } from '@/lib/cn'
 import { getUrgency } from '@/features/assignments/urgency'
-import { useTaskStore } from '@/store/useTaskStore'
+import { useTaskStore } from '@/store/scoped'
 
 /** Tasks due on each of the next 7 days. */
 export function WeekLoadCard({ now }: { now: Date }) {

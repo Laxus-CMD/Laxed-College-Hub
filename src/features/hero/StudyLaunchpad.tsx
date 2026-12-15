@@ -8,7 +8,7 @@ import { dayDiff, describeDay, formatClock, formatDuration, formatShortDate, toM
 import { useFocusLauncher, type LaunchOptions } from '@/features/pomodoro/focusLauncher'
 import { useLastSession, type StudySession } from '@/features/study/studyLog'
 import { useCourseMap } from '@/store/selectors'
-import { useTaskStore } from '@/store/useTaskStore'
+import { useTaskStore } from '@/store/scoped'
 
 /** When a past session ended, in words: "Today at 3:40 PM", "Yesterday at…", "Monday at…", "Oct 3". */
 function whenEnded(at: Date, now: Date): string {

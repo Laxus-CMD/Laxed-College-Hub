@@ -1,3 +1,4 @@
+import {useTerm} from '@/store/terms'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DndContext, DragOverlay, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent, type Over } from '@dnd-kit/core'
 import { ChevronLeft, ChevronRight, Plus, SlidersHorizontal } from 'lucide-react'
@@ -36,8 +37,7 @@ import { useCalendarPrefs } from '@/features/calendar/useCalendarPrefs'
 import { PX_PER_HOUR, WeekView, type ViewHandlers } from '@/features/calendar/WeekView'
 import { rescheduleTask } from '@/store/actions'
 import { useCourseMap } from '@/store/selectors'
-import { useScheduleStore } from '@/store/useScheduleStore'
-import { useTaskStore } from '@/store/useTaskStore'
+import { useScheduleStore, useTaskStore } from '@/store/scoped'
 import { useUiStore } from '@/store/useUiStore'
 
 type Pop =
@@ -52,7 +52,7 @@ const VIEWS: { id: CalendarView; label: string }[] = [
   { id: 'month', label: 'Month' },
 ]
 
-const POP_LABEL: Record<Pop['kind'], string> = { task: 'Task', new: 'New task', class: 'Class', term: 'Term', display: 'Display' }
+const POP_LABEL: Record<Pop['kind'], string> = { task: 'Task', new: 'New task', class: 'Class', term: 'Class dates', display: 'Display' }
 
 /**
  * The Schedule: classes and tasks on one calendar, by week or by month, past and future.
@@ -65,12 +65,13 @@ export default function SchedulePage() {
   const courses = useCourseMap()
   const openDialog = useUiStore((s) => s.openDialog)
   const [prefs, setPrefs] = useCalendarPrefs()
-  const [anchor, setAnchor] = useState(() => new Date())
+  const term=useTerm()
+  const [anchor, setAnchor] = useState(() => term.start&&(term.past||term.start>dateKey(new Date()))?parseDateKey(term.start):new Date())
   const [pop, setPop] = useState<Pop | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   // On a phone the week grid is replaced by a day picker and the day below it, opening on today.
   const compact = useMediaQuery('(max-width: 767px)')
-  const [phoneDay, setPhoneDay] = useState(() => new Date())
+  const [phoneDay, setPhoneDay] = useState(anchor)
   const [dragging, setDragging] = useState<string | null>(null)
   const [hover, setHover] = useState<{ anchor: HTMLElement; content: ReactNode } | null>(null)
   const hoverTimer = useRef<number | undefined>(undefined)
@@ -164,7 +165,7 @@ export default function SchedulePage() {
         actions={
           <>
             <Button variant="subtle" onClick={(e) => setPop({ kind: 'term', anchor: e.currentTarget })}>
-              Term
+              Class dates
             </Button>
             <Button variant="primary" onClick={() => openDialog({ type: 'session' })}>
               <Plus className="size-4" aria-hidden="true" />
