@@ -4,7 +4,7 @@ import { formatClock, toMinutes, WEEKDAY_NAMES } from '@/lib/time'
 import { cn } from '@/lib/cn'
 import { meetsOn } from '@/features/schedule/scheduleUtils'
 import { useCourseMap } from '@/store/selectors'
-import { useScheduleStore } from '@/store/useScheduleStore'
+import { useScheduleStore } from '@/store/scoped'
 import { useUiStore } from '@/store/useUiStore'
 
 /** Today's classes, with the one in progress highlighted. */

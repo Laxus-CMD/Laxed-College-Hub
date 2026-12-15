@@ -1,3 +1,4 @@
+import {firstWorkspace,mergeWorkspace,workspace,type Workspace} from '../../shared/workspace'
 import { TASK_MODES, type ClassSession, type Course, type GradeComponent, type GradeScaleRow, type Note, type Task, type TaskMode, type Weekday } from '@/types'
 import { DEFAULT_SCALE } from '@/features/grades/gradeMath'
 import { useGradeStore } from '@/store/useGradeStore'
@@ -15,6 +16,7 @@ import { useTaskStore } from '@/store/useTaskStore'
 export type DocCourse = Course & { override?: number; target?: number }
 
 export interface DocProfile {
+  workspace?: Workspace
   name: string
   isDemo: boolean
   bannerDismissed: boolean
@@ -41,6 +43,7 @@ export const KINDS: Kind[] = ['courses', 'sessions', 'tasks', 'notes', 'componen
 export type NotePatch = Omit<Note, 'title' | 'body'> & Partial<Pick<Note, 'title' | 'body'>>
 
 export interface Changes {
+  workspaceBase?: Workspace
   upsert: { courses: DocCourse[]; sessions: ClassSession[]; tasks: Task[]; notes: NotePatch[]; components: GradeComponent[] }
   remove: Record<Kind, string[]>
   profile?: Partial<DocProfile>
@@ -81,7 +84,7 @@ const tidy = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o)
 const CLEAN: { [K in Kind]: (r: Doc[K][number]) => Doc[K][number] } = {
   courses: (c) =>
     tidy({
-      id: c.id,
+      id: c.id, termId:matching(c.termId,ID),
       code: text(c.code, 100),
       name: text(c.name, 300),
       units: num(c.units),
@@ -107,7 +110,7 @@ const CLEAN: { [K in Kind]: (r: Doc[K][number]) => Doc[K][number] } = {
     }),
   tasks: (t) =>
     tidy({
-      id: t.id,
+      id: t.id, termId:matching(t.termId,ID),
       kind: t.kind === 'assignment' ? 'assignment' : 'todo',
       // Always sent, as "exam" or null: the server keeps a saved category only when it is missing (older apps).
       // A to-do is never an exam.
@@ -167,6 +170,7 @@ export function cleanDoc(d: Doc): Doc {
   const scale = d.profile.scale?.slice(0, 20).map(cleanRow) ?? null
   return {
     profile: {
+      ...(d.profile.workspace ? {workspace:workspace.safeParse(d.profile.workspace).data}:{}),
       name: text(d.profile.name, 60),
       isDemo: Boolean(d.profile.isDemo),
       bannerDismissed: Boolean(d.profile.bannerDismissed),
@@ -189,9 +193,9 @@ export function cleanDoc(d: Doc): Doc {
 export function readStores(): Doc {
   const { courses, sessions } = useScheduleStore.getState()
   const { components, scale, overrides, targets, prior } = useGradeStore.getState()
-  const { name, isDemo, bannerDismissed, taskMode } = useSettingsStore.getState()
+  const { name, isDemo, bannerDismissed, taskMode, workspace } = useSettingsStore.getState()
   return cleanDoc({
-    profile: { name, isDemo, bannerDismissed, taskMode, scale, prior },
+    profile: { name, isDemo, bannerDismissed, taskMode, workspace, scale, prior },
     courses: courses.map((c) => ({ ...c, override: overrides[c.id], target: targets[c.id] })),
     sessions,
     tasks: useTaskStore.getState().tasks,
@@ -216,7 +220,7 @@ export function writeStores(d: Doc): void {
     targets: pick('target'),
     prior: d.profile.prior,
   })
-  useSettingsStore.setState({ name: d.profile.name, isDemo: d.profile.isDemo, bannerDismissed: d.profile.bannerDismissed, taskMode: d.profile.taskMode })
+  useSettingsStore.setState({ workspace:d.profile.workspace, name: d.profile.name, isDemo: d.profile.isDemo, bannerDismissed: d.profile.bannerDismissed, taskMode: d.profile.taskMode })
 }
 
 // ---------------------------------------------------------------------------
@@ -251,6 +255,7 @@ export function diff(from: Doc, to: Doc): Changes {
     (Object.keys(to.profile) as (keyof DocProfile)[]).filter((k) => !same(from.profile[k], to.profile[k])).map((k) => [k, to.profile[k]]),
   )
   if (Object.keys(profile).length) changes.profile = profile
+  if(changes.profile?.workspace)changes.workspaceBase=from.profile.workspace??firstWorkspace
   return changes
 }
 
@@ -285,6 +290,7 @@ export function joinTouched(a: Touched | null, b: Touched): Touched {
 export function reassert(changes: Changes, now: Doc, touched: Touched | null): Changes {
   if (!touched) return changes
   const out: Changes = {
+    ...(changes.workspaceBase?{workspaceBase:changes.workspaceBase}:{}),
     upsert: { courses: [...changes.upsert.courses], sessions: [...changes.upsert.sessions], tasks: [...changes.upsert.tasks], notes: [...changes.upsert.notes], components: [...changes.upsert.components] },
     remove: { courses: [...changes.remove.courses], sessions: [...changes.remove.sessions], tasks: [...changes.remove.tasks], notes: [...changes.remove.notes], components: [...changes.remove.components] },
     ...(changes.profile ? { profile: { ...changes.profile } } : {}),
@@ -317,13 +323,17 @@ export function isEmpty(c: Changes): boolean {
  */
 export const KEEP_IF_MISSING: Partial<Record<Kind, readonly string[]>> = {
   sessions: ['startsOn', 'endsOn'],
-  tasks: ['category', 'progress', 'estimate'],
+  courses:['termId'],
+  tasks: ['termId','category', 'progress', 'estimate'],
   components: ['totalScore'],
 }
 
 /** Puts changes on top of a document. `renamed` maps a note to the copy that now holds this device's text. */
 export function apply(doc: Doc, changes: Changes, renamed: Record<string, string> = {}): Doc {
   const out = { ...doc, profile: { ...doc.profile, ...changes.profile } }
+  if(doc.profile.workspace&&changes.profile?.workspace&&changes.workspaceBase){
+    out.profile.workspace=mergeWorkspace(doc.profile.workspace,changes.profile.workspace,changes.workspaceBase).value
+  }
   for (const kind of KINDS) {
     const rename = (id: string) => (kind === 'notes' ? (renamed[id] ?? id) : id)
     const records = new Map<string, object>(doc[kind].map((r) => [r.id, r]))

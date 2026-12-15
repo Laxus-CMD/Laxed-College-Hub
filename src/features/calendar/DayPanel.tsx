@@ -5,7 +5,7 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { CheckButton } from '@/components/ui/CheckButton'
 import { cn } from '@/lib/cn'
 import { dateKey, formatClock, formatDuration, formatRange } from '@/lib/time'
-import { useTaskStore } from '@/store/useTaskStore'
+import { useTaskStore } from '@/store/scoped'
 import { conflictsOn, freePeriods, longDay, type DayItems, type Span } from './calendarModel'
 import { TaskMarker } from './events'
 

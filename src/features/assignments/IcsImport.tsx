@@ -1,3 +1,4 @@
+import { useTerm } from '@/store/terms'
 import { useMemo, useRef, useState } from 'react'
 import { Upload } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
@@ -6,8 +7,8 @@ import { Select, Textarea } from '@/components/ui/Field'
 import { cn } from '@/lib/cn'
 import { matchCourse, parseIcs, type IcsItem } from '@/lib/ics'
 import { parseLocalIso, plural } from '@/lib/time'
-import { useScheduleStore } from '@/store/useScheduleStore'
-import { useTaskStore } from '@/store/useTaskStore'
+import { useScheduleStore } from '@/store/scoped'
+import { useTaskStore } from '@/store/scoped'
 import { useUiStore } from '@/store/useUiStore'
 
 function formatDue(item: IcsItem): string {
@@ -31,7 +32,10 @@ export function IcsDialog() {
   const [dragging, setDragging] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
-  const items = useMemo(() => parseIcs(text), [text])
+  const {id} = useTerm()
+  const items = useMemo(() => parseIcs(text).map(item => id==='first'?item:{
+    ...item,externalId:(id+'|'+item.externalId).slice(0,500)
+  }), [text,id])
   const existingIds = useMemo(() => new Set(tasks.map((t) => t.externalId).filter(Boolean)), [tasks])
   const isNew = (i: IcsItem) => !existingIds.has(i.externalId)
   const chosenCourse = (i: IcsItem) => courseFor[i.externalId] ?? matchCourse(i.courseHint, courses)?.id ?? ''

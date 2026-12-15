@@ -1,3 +1,4 @@
+import { useTerm, patchTerm } from '@/store/terms'
 import { useState } from 'react'
 import { readDevice, writeDevice } from '@/lib/storage'
 import type { CalendarFilter, CalendarView } from './calendarModel'
@@ -35,11 +36,13 @@ export function readPrefs(): CalendarPrefs {
 }
 
 export function useCalendarPrefs() {
-  const [prefs, setPrefs] = useState(readPrefs)
+  const term = useTerm()
+  const [prefs, setPrefs] = useState(() => term.calendar ?? readPrefs())
   // Each change builds on what is saved, so two changes in a row both stick.
   const update = (patch: Partial<CalendarPrefs>) => {
-    const next = { ...readPrefs(), ...patch }
-    writeDevice(CALENDAR_KEY, JSON.stringify({ v: 1, ...next }))
+    const next = { ...(term.calendar ?? readPrefs()), ...patch }
+    if (term.calendar) patchTerm(term.id, { calendar: next })
+    else writeDevice(CALENDAR_KEY, JSON.stringify({ v: 1, ...next }))
     setPrefs(next)
   }
   return [prefs, update] as const

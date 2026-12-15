@@ -1,3 +1,5 @@
+import {TermBar} from '@/terms/TermBar'
+import {useTerm} from '@/store/terms'
 import { useEffect, useLayoutEffect } from 'react'
 import { AppearanceHost } from '@/app/AppearanceWindow'
 import { DialogHost } from '@/app/DialogHost'
@@ -94,6 +96,7 @@ export default function App() {
     if (window.scrollY > 0) window.scrollTo({ top: 0 })
   }, [route])
 
+  const term=useTerm()
   if (!signedIn) {
     return (
       <>
@@ -114,6 +117,7 @@ export default function App() {
         {/* Keyed by page only: moving between pages fades the new one in, and data arriving or syncing never replays it. */}
         <div key={route} className="view-in mx-auto max-w-[1180px]">
           <SyncAlert />
+          {!loading && <TermBar />}
           {loading ? (
             // Waiting, failing and running long all happen here, in the page, so the menu stays usable.
             <AccountLoading route={route} />
@@ -122,7 +126,7 @@ export default function App() {
           ) : (
             // One page failing never takes the menu with it; leaving the page or retrying starts it fresh.
             <ErrorBoundary key={route} fallback={(reset) => <SectionFallback onRetry={reset} />}>
-              <Page />
+              <Page key={term.id} />
             </ErrorBoundary>
           )}
         </div>

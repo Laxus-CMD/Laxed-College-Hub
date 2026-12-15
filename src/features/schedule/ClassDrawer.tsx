@@ -9,9 +9,7 @@ import { dueLabel } from '@/features/assignments/urgency'
 import { latestMeetingOnOrBefore } from '@/features/schedule/scheduleUtils'
 import { openNoteForSession } from '@/features/notes/startNote'
 import { deleteSession } from '@/store/actions'
-import { useNoteStore } from '@/store/useNoteStore'
-import { useScheduleStore } from '@/store/useScheduleStore'
-import { useTaskStore } from '@/store/useTaskStore'
+import { useNoteStore, useScheduleStore, useTaskStore } from '@/store/scoped'
 import { useUiStore } from '@/store/useUiStore'
 
 /** Side panel with everything about one class: time, room, professor, notes and open work. */

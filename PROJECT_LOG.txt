@@ -296,3 +296,9 @@ PULL REQUESTS AND UPDATES
       7. Owner go before any production activation.
   - Log gap unchanged: PRs 15-17 and other merges after PR 14 are still not
     recorded here.
+
+2026-12-15 - Term selection
+  - Added term browsing, presets, explicit activation and task rollover.
+  - Migration 015 adds workspace settings and optional term IDs. Existing
+    records belong to Term 1. Backups keep format 1. Package remains 1.10.1.
+  - Calendar date edits follow the browsed term. Reminders follow the active term.

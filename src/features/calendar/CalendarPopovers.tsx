@@ -6,8 +6,8 @@ import { Input, Label, Select } from '@/components/ui/Field'
 import { cn } from '@/lib/cn'
 import { dateKey, formatClock, formatRange, parseDateKey, toMinutes } from '@/lib/time'
 import { endTerm, deleteTask } from '@/store/actions'
-import { useScheduleStore } from '@/store/useScheduleStore'
-import { useTaskStore } from '@/store/useTaskStore'
+import { useScheduleStore } from '@/store/scoped'
+import { useTaskStore } from '@/store/scoped'
 import { useUiStore } from '@/store/useUiStore'
 import { fieldsOf, TASK_TYPES, typeOf, type TaskType } from '@/features/assignments/taskType'
 import { dueParts, shortDay } from './calendarModel'
@@ -199,7 +199,7 @@ export function ClassDetails({ id, date, today, onClose }: { id: string; date: s
         {course?.professor ? <Detail icon={<User className="size-4" />}>{course.professor}</Detail> : null}
         {session.endsOn ? (
           <Detail icon={<CalendarDays className="size-4" />}>
-            {ended ? 'Term ended' : 'Last class'} {shortDay(parseDateKey(session.endsOn))}
+            {ended ? 'Classes ended' : 'Last class'} {shortDay(parseDateKey(session.endsOn))}
           </Detail>
         ) : null}
       </div>
@@ -244,11 +244,11 @@ export function EndTerm({ onClose, today }: { onClose: () => void; today: Date }
         onClose()
       }}
     >
-      <h3 className="text-[15px] font-semibold">End this term</h3>
+      <h3 className="text-[15px] font-semibold">Set the last class day</h3>
       <p className="text-[13px] text-muted">
-        Your classes stop after the last day and stay on the calendar for the weeks they met. Then add next term&apos;s classes.
+        Only classes in this term change. Past meetings stay on the calendar.
       </p>
-      <Label label="Last day of the term">
+      <Label label="Last class day">
         <Input data-autofocus type="date" required value={day} onChange={(e) => setDay(e.target.value)} />
       </Label>
       <p className="text-[13px] text-muted" role="status">
@@ -259,7 +259,7 @@ export function EndTerm({ onClose, today }: { onClose: () => void; today: Date }
           Cancel
         </Button>
         <Button size="sm" type="submit" variant="primary" disabled={running.length === 0 || !day}>
-          End term
+          Save dates
         </Button>
       </div>
     </form>

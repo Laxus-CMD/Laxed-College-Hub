@@ -22,7 +22,7 @@ import { STAGES, stageLabel, stageOf, type Stage } from '@/lib/stage'
 import { TaskComposer } from '@/features/assignments/workspace/TaskComposer'
 import { useWorkspace } from '@/features/assignments/workspace/useWorkspace'
 import { moveTaskToStage } from '@/store/actions'
-import { useTaskStore } from '@/store/useTaskStore'
+import { useTaskStore } from '@/store/scoped'
 import { useUiStore } from '@/store/useUiStore'
 
 /** Completed work grows without end; the board shows the most recent until asked. */
