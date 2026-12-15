@@ -17,8 +17,8 @@ import {
   totalProblem,
 } from '@/features/grades/gradeMath'
 import { deleteComponent, restoreComponent, type RemovedComponent } from '@/store/actions'
-import { useGradeStore } from '@/store/useGradeStore'
-import { useScheduleStore } from '@/store/useScheduleStore'
+import { useGradeStore } from '@/store/scoped'
+import { useScheduleStore } from '@/store/scoped'
 import type { GradeComponent } from '@/types'
 
 const trim = (n: number) => String(Number(n.toFixed(1)))

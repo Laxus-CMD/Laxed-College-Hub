@@ -1,3 +1,4 @@
+import { useSettingsStore } from '@/store/useSettingsStore'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -36,6 +37,31 @@ afterEach(() => {
 })
 
 const user = () => userEvent.setup()
+
+it('browses without activating, then moves only selected tasks and reopens the old term', async () => {
+  const u = user()
+  render(<App />)
+  const task = useTaskStore.getState().tasks.find(t => !t.done)!
+  await u.click(screen.getByRole('button', {name:'New term'}))
+  await u.click(screen.getByRole('button', {name:'Create term'}))
+  const picker = screen.getByRole('combobox', {name:'Browse term'})
+  const workspace = useSettingsStore.getState().workspace!
+  const next = workspace.terms[1]!
+  expect(workspace.active).toBe('first')
+  expect(picker).toHaveValue(next.id)
+  expect(next.scale?.length).toBeGreaterThan(0)
+  expect(next.calendar).toBeDefined()
+  expect(screen.queryByText(task.title)).toBeNull()
+  await u.click(screen.getByRole('button', {name:'Activate term'}))
+  const dialog = within(screen.getByRole('dialog'))
+  await u.click(dialog.getByRole('checkbox', {name:task.title}))
+  await u.click(dialog.getByRole('button', {name:/Activate term/}))
+  expect(useTaskStore.getState().tasks.filter(t=>t.termId===next.id).map(t=>t.id)).toEqual([task.id])
+  await u.selectOptions(picker, 'first')
+  expect(useSettingsStore.getState().workspace?.active).toBe(next.id)
+  expect(screen.getByText('Past')).toBeVisible()
+  expect(screen.queryByText(task.title)).toBeNull()
+})
 
 describe('Overview', () => {
   it('shows the hero for a class 30 minutes away, with a greeting and today\'s classes', () => {
@@ -101,7 +127,7 @@ describe('Navigation and search', () => {
   it('finds a task from search and jumps to it', async () => {
     const u = user()
     render(<App />)
-    await u.type(screen.getByRole('combobox'), 'binary')
+    await u.type(screen.getByRole('combobox',{name:/Search courses/}), 'binary')
     await u.click(await screen.findByRole('option', { name: /Binary Search Tree/ }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Tasks & Assignments' })).toBeInTheDocument()
   })

@@ -1,3 +1,4 @@
+import {owner} from './terms'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { Task } from '@/types'
@@ -23,7 +24,7 @@ export const useTaskStore = create<TaskState>()(
       tasks: initialDemo().tasks,
       addTask: (data) => {
         const id = uid('t')
-        set((s) => ({ tasks: [...s.tasks, { done: false, source: 'manual', ...data, id }] }))
+        set((s) => ({ tasks: [...s.tasks, { termId:owner()==='first'?undefined:owner(), done: false, source: 'manual', ...data, id }] }))
         return id
       },
       updateTask: (id, patch) =>
@@ -36,7 +37,7 @@ export const useTaskStore = create<TaskState>()(
         const fresh = items.filter((i) => i.externalId && !seen.has(i.externalId))
         if (fresh.length === 0) return 0
         set((s) => ({
-          tasks: [...s.tasks, ...fresh.map((i) => ({ ...i, id: uid('t'), done: false, source: 'ics' as const }))],
+          tasks: [...s.tasks, ...fresh.map((i) => ({ termId:owner()==='first'?undefined:owner(), ...i, id: uid('t'), done: false, source: 'ics' as const }))],
         }))
         return fresh.length
       },

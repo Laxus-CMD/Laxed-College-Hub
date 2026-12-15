@@ -5,7 +5,7 @@ import { PageHeader } from '@/components/ui/PageHeader'
 import { SegmentedTabs } from '@/components/ui/Tabs'
 import { CourseGradesTab } from '@/features/grades/CourseGradesTab'
 import { TermGpaTab } from '@/features/grades/TermGpaTab'
-import { useScheduleStore } from '@/store/useScheduleStore'
+import { useScheduleStore } from '@/store/scoped'
 import { useUiStore } from '@/store/useUiStore'
 
 type Tab = 'term' | 'course'

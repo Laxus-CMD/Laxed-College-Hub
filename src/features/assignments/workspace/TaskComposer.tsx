@@ -2,8 +2,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { Plus } from 'lucide-react'
 import type { Task } from '@/types'
 import { cn } from '@/lib/cn'
-import { useScheduleStore } from '@/store/useScheduleStore'
-import { useTaskStore } from '@/store/useTaskStore'
+import { useScheduleStore, useTaskStore } from '@/store/scoped'
 
 type Draft = Omit<Task, 'id' | 'done' | 'source'>
 

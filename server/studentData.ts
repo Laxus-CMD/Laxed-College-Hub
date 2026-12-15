@@ -1,7 +1,9 @@
+import {workspace,mergeWorkspace} from '../shared/workspace.ts'
 import { createHash } from 'node:crypto'
 import { KEEP_IF_MISSING, QUOTAS, type Kind, type SaveBody } from './dataSchema.ts'
 import type { Db, Queryable } from './db.ts'
 import { HttpError } from './http.ts'
+import { markDirty } from './notify/materialize.ts'
 
 /**
  * Loads and saves one student's schedule, tasks, notes and grades. Every query
@@ -16,6 +18,7 @@ const TABLES: Record<Kind, { table: string; columns: readonly Column[] }> = {
     table: 'courses',
     columns: [
       ['id', 'id', 'text'],
+      ['termId','term_id','text'],
       ['code', 'code', 'text'],
       ['name', 'name', 'text'],
       ['units', 'units', 'double precision'],
@@ -45,6 +48,7 @@ const TABLES: Record<Kind, { table: string; columns: readonly Column[] }> = {
     table: 'tasks',
     columns: [
       ['id', 'id', 'text'],
+      ['termId','term_id','text'],
       ['kind', 'kind', 'text'],
       ['title', 'title', 'text'],
       ['courseId', 'course_id', 'text'],
@@ -101,6 +105,7 @@ export interface StudentData {
     name: string
     isDemo: boolean
     bannerDismissed: boolean
+    workspace?: unknown
     taskMode: string | null
     scale: { grade: number; min: number }[] | null
     prior: { cgpa: number | null; units: number | null }
@@ -117,6 +122,7 @@ interface ProfileRow {
   display_name: string
   is_demo: boolean
   banner_dismissed: boolean
+  workspace: unknown
   task_mode: string | null
   grade_scale: StudentData['profile']['scale']
   prior_cgpa: number | null
@@ -124,7 +130,7 @@ interface ProfileRow {
 }
 
 /** One SELECT for everything, so it is one consistent moment and one round trip. */
-const LOAD = `SELECT p.revision, p.display_name, p.is_demo, p.banner_dismissed, p.task_mode, p.grade_scale, p.prior_cgpa, p.prior_units,
+const LOAD = `SELECT p.revision, p.display_name, p.is_demo, p.banner_dismissed, p.task_mode, p.workspace, p.grade_scale, p.prior_cgpa, p.prior_units,
 ${KINDS.map((kind) => {
   const { table, columns } = TABLES[kind]
   const fields = columns.map(([key, column]) => `'${key}', ${column}`).join(', ')
@@ -151,6 +157,7 @@ export async function loadData(db: Queryable, userId: string): Promise<StudentDa
       name: p?.display_name ?? '',
       isDemo: p?.is_demo ?? false,
       bannerDismissed: p?.banner_dismissed ?? false,
+      ...(p?.workspace ? {workspace:p.workspace}:{}),
       taskMode: p?.task_mode ?? null,
       scale: p?.grade_scale ?? null,
       prior: { cgpa: p?.prior_cgpa ?? null, units: p?.prior_units ?? null },
@@ -185,6 +192,12 @@ interface SavedNote {
 }
 
 /** The most save-order records kept per student. Older ones are forgotten, never the one just written. */
+/** Extra, optional behaviour of a save. */
+export interface SaveOptions {
+  /** Marks the student as needing their reminders planned again. */
+  markReminders?: boolean
+}
+
 export const MAX_SYNC_CLIENTS = 500
 
 /** How long a save may wait or run before the database gives up, so a stuck one cannot hold a connection past the host's own limit. */
@@ -202,9 +215,10 @@ export async function saveData(
   body: SaveBody,
   sequence?: number,
   timeouts: SaveTimeouts = DEFAULT_SAVE_TIMEOUTS,
+  opts: SaveOptions = {},
 ): Promise<SaveResult> {
   try {
-    return await saveInTransaction(db, userId, body, sequence, timeouts)
+    return await saveInTransaction(db, userId, body, sequence, timeouts, opts)
   } catch (err) {
     // Only "waited too long for a lock" and "ran too long": the save did not happen, and trying again is safe.
     const code = (err as { code?: unknown })?.code
@@ -215,7 +229,7 @@ export async function saveData(
   }
 }
 
-async function saveInTransaction(db: Db, userId: string, body: SaveBody, sequence: number | undefined, timeouts: SaveTimeouts): Promise<SaveResult> {
+async function saveInTransaction(db: Db, userId: string, body: SaveBody, sequence: number | undefined, timeouts: SaveTimeouts, opts: SaveOptions): Promise<SaveResult> {
   return db.tx(async (t) => {
     // First, so every statement below is covered. Local to this transaction, so nothing leaks to the next user of the connection.
     await t.query(
@@ -285,7 +299,7 @@ async function saveInTransaction(db: Db, userId: string, body: SaveBody, sequenc
     }
 
     // 2. Courses, then everything that can point at them.
-    await upsertAll(t, userId, 'courses', upsert.courses)
+    await upsertAll(t, userId, 'courses', (await keepMissing(t,userId,'courses',upsert.courses,KEEP_IF_MISSING.courses)).list)
     const courses = await existingIds(t, userId, 'courses', [...upsert.sessions, ...upsert.tasks, ...upsert.notes, ...upsert.components])
     const hasCourse = (r: { courseId: string | null }) => r.courseId !== null && courses.has(r.courseId)
 
@@ -364,12 +378,19 @@ async function saveInTransaction(db: Db, userId: string, body: SaveBody, sequenc
 
     // 4. Settings, and the new revision.
     const next = body.profile ?? {}
+    let nextWorkspace=next.workspace
+    if(stale&&nextWorkspace&&profile.workspace){
+      const merged=mergeWorkspace(workspace.parse(profile.workspace),nextWorkspace,body.workspaceBase)
+      if(merged.conflict)throw new HttpError(422,'Another device activated a different term. Review the active term before retrying.')
+      if(!workspace.safeParse(merged.value).success)throw new HttpError(422,'The merged workspace exceeds the term limit.')
+      nextWorkspace=merged.value
+    }
     const scale = next.scale === undefined ? profile.grade_scale : next.scale
     const prior = next.prior ?? { cgpa: profile.prior_cgpa, units: profile.prior_units }
     await t.query(
       `UPDATE student_profiles
           SET revision = $2, display_name = $3, is_demo = $4, banner_dismissed = $5, grade_scale = $6::jsonb,
-              prior_cgpa = $7, prior_units = $8, task_mode = $9, updated_at = now()
+              prior_cgpa = $7, prior_units = $8, task_mode = $9, workspace = COALESCE($10::jsonb,workspace), updated_at = now()
         WHERE user_id = $1`,
       [
         userId,
@@ -381,9 +402,12 @@ async function saveInTransaction(db: Db, userId: string, body: SaveBody, sequenc
         prior.cgpa,
         prior.units,
         next.taskMode === undefined ? profile.task_mode : next.taskMode,
+        nextWorkspace ? JSON.stringify(nextWorkspace) : null,
       ],
     )
 
+    // In the same transaction as the save, so the reminders can never be left believing the old schedule.
+    if (opts.markReminders) await markDirty(t, userId)
     await enforceQuotas(t, userId)
     return { revision, data: stale || adjusted ? await loadData(t, userId) : null, noteCopies }
   })
@@ -478,7 +502,7 @@ async function enforceQuotas(t: Queryable, userId: string): Promise<void> {
 async function keepMissing<T extends { id: string }>(
   t: Queryable,
   userId: string,
-  table: 'class_sessions' | 'tasks',
+  table: 'class_sessions' | 'tasks' | 'courses',
   list: T[],
   fields: readonly (readonly [string, string])[],
 ): Promise<{ list: T[]; kept: boolean }> {

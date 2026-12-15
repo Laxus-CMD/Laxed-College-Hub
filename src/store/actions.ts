@@ -1,3 +1,6 @@
+import { owner } from './terms'
+import {readStores,writeStores} from '@/sync/doc'
+import {withoutUntouchedSample} from '@/sync/deviceData'
 import { fieldsForStage, stageLabel, stageOf, type Stage } from '@/lib/stage'
 import { makeDemoData } from '@/data/demo'
 import type { GradeComponent } from '@/types'
@@ -103,13 +106,15 @@ export function deleteSession(sessionId: string): void {
  * its past meetings on the calendar. Classes of a later term are left alone. Returns how many ended.
  */
 export function endTerm(lastDay: string): number {
-  const { sessions, updateSession } = useScheduleStore.getState()
-  const running = sessions.filter((s) => (!s.endsOn || s.endsOn > lastDay) && (!s.startsOn || s.startsOn <= lastDay))
+  const { sessions, courses, updateSession } = useScheduleStore.getState()
+  const term = owner()
+  const ids = new Set(courses.filter(c => (c.termId ?? 'first') === term).map(c => c.id))
+  const running = sessions.filter((s) => ids.has(s.courseId) && (!s.endsOn || s.endsOn > lastDay) && (!s.startsOn || s.startsOn <= lastDay))
   const was = new Map(running.map((s) => [s.id, s.endsOn ?? null]))
   for (const s of running) updateSession(s.id, { endsOn: lastDay })
   if (running.length > 0) {
     useUiStore.getState().showToast({
-      message: `Term ended. ${running.length === 1 ? 'Its class stays' : 'Its classes stay'} on the calendar for the weeks ${running.length === 1 ? 'it' : 'they'} met.`,
+      message: `Class dates updated. ${running.length === 1 ? 'Its class stays' : 'Its classes stay'} on the calendar for the weeks ${running.length === 1 ? 'it' : 'they'} met.`,
       // Puts back only the end dates this changed, on classes that still exist; anything edited since stays.
       undo: () => {
         const { sessions: now, updateSession: update } = useScheduleStore.getState()
@@ -172,8 +177,14 @@ export function deleteNote(noteId: string): void {
 }
 
 /** Empties every store. Name and grading scale stay. */
-export function clearAllData(): void {
+export function clearAllData(firstOnly=false): void {
   const before = takeSnapshot()
+  if(firstOnly){
+    const kept=withoutUntouchedSample(readStores(),true)
+    writeStores({...kept,profile:{...kept.profile,isDemo:false,bannerDismissed:false}})
+    toastWithUndo('Sample data cleared.',before)
+    return
+  }
   useScheduleStore.setState({ courses: [], sessions: [] })
   useTaskStore.setState({ tasks: [] })
   useNoteStore.setState({ notes: [] })
@@ -183,7 +194,7 @@ export function clearAllData(): void {
   ui.setTaskCourse('')
   ui.selectNote(null)
   ui.closeDrawer()
-  toastWithUndo('Sample data cleared.', before)
+  toastWithUndo('Data cleared.', before)
 }
 
 export function loadDemoData(): void {

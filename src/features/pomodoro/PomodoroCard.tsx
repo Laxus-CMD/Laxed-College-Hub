@@ -6,6 +6,8 @@ import { cn } from '@/lib/cn'
 import { writeDevice } from '@/lib/storage'
 import { formatClock, pad2 } from '@/lib/time'
 import { useFocusTask, useTimerNow } from '@/features/pomodoro/focusTask'
+import { syncTimerAlert } from '@/features/pomodoro/timerAlerts'
+import { usePushStore } from '@/pwa/push'
 import { isMuted, scheduleChime, setMuted, unlockSound } from '@/features/pomodoro/timerSound'
 import { useFocusLauncher, type LaunchOptions } from '@/features/pomodoro/focusLauncher'
 import { recordSession, studyScope } from '@/features/study/studyLog'
@@ -48,6 +50,10 @@ export function PomodoroCard() {
   const { saved, remainingMs, completed } = at(stored, now)
   const { timer } = saved
   const running = timer.endsAt !== null
+  // The server sends the end-of-timer alert when the app is closed.
+  // Also when notifications become active, so a timer that was already running gets its alert. Repeating it for an unchanged timer is harmless.
+  const alertsReady = usePushStore((s) => s.state === 'active')
+  useEffect(() => syncTimerAlert(timer.endsAt, timer.phase), [timer.endsAt, timer.phase, alertsReady])
   // The stored end, which stays set once it passes, so a redraw at zero cannot cancel the chime.
   // No cleanup: the chime must still ring after leaving this page.
   useEffect(() => scheduleChime(stored.timer.endsAt), [stored.timer.endsAt])

@@ -4,6 +4,9 @@ Patch notes for College Hub. Newest first.
 
 ## Unreleased
 
+- Create upcoming terms with a grade scale and calendar preset. Browse past work, enter late grades and search across terms. Activation switches reminders and offers to move selected unfinished tasks.
+- Existing work stays in Term 1. The Calendar date range control is now called Class dates. Apply 015_workspaces.sql before starting the new API. Older clients show all terms together.
+
 ## 1.10.1 · 2026-12-09 · Save ordering and admin safety
 
 Patch release: compatible fixes (PR #28). Written from the PR description and merge history; not re-verified in a multi-tab browser session.

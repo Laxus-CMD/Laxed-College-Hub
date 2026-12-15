@@ -1,3 +1,4 @@
+import {browse,initial,useBrowse} from '@/store/terms'
 /**
  * The app's sync engine against the real API and database, in one process.
  * Lives outside src/ and server/ because it uses both.
@@ -131,6 +132,7 @@ const addTask = (title: string) => useTaskStore.getState().addTask({ kind: 'todo
 const titles = () => useTaskStore.getState().tasks.map((t) => t.title)
 
 beforeEach(() => {
+  useBrowse.setState({id:undefined})
   localStorage.clear()
   resetPendingMemory()
   saves = []
@@ -283,6 +285,28 @@ describe('saving', () => {
     const data = await stored()
     expect(data.notes.find((n: any) => n.id === 'n-ibp').body).toContain('LIATE')
     expect(useSyncStore.getState().status).toBe('saved')
+  })
+
+  it('retains record ownership across a switch before the server response arrives',async()=>{
+    const a=await signUp()
+    const e=await openApp(a)
+    useSettingsStore.setState({workspace:{active:'first',terms:[...initial.terms,{id:'second',name:'Term 2',past:false,start:''}]}})
+    await e.flush()
+    browse('second')
+    const id=addTask('next term')
+    afterServer=()=>{
+      afterServer=null
+      browse('first')
+      useTaskStore.getState().updateTask(id,{title:'recovered edit'})
+      addTask('current term')
+    }
+    expect(await e.flush()).toBe(true)
+    const data=await stored()
+    expect(data.tasks[0]).toMatchObject({id,termId:'second',title:'recovered edit'})
+    expect(data.tasks[1].termId).toBeUndefined()
+    expect(data.profile.workspace.active).toBe('first')
+    e.close()
+    expect(useSettingsStore.getState().workspace).toBeUndefined()
   })
 
   it('keeps edits made while a save is on its way', async () => {

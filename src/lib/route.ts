@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-export const ROUTES = ['overview', 'schedule', 'assignments', 'grades', 'notes', 'library', 'admin'] as const
+export const ROUTES = ['overview', 'schedule', 'assignments', 'grades', 'notes', 'library', 'notifications', 'admin'] as const
 export type Route = (typeof ROUTES)[number]
 
 const hashOf = () => window.location.hash.replace(/^#\/?/, '')

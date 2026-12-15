@@ -1,3 +1,4 @@
+import {useBrowse} from '@/store/terms'
 import { makeDemoData } from '@/data/demo'
 import { useGradeStore } from '@/store/useGradeStore'
 import { useNoteStore } from '@/store/useNoteStore'
@@ -26,7 +27,8 @@ export function resetStores(now: Date): void {
   useTaskStore.setState({ tasks: demo.tasks })
   useNoteStore.setState({ notes: demo.notes })
   useGradeStore.setState({ components: demo.components, overrides: {}, targets: {}, prior: { cgpa: null, units: null } })
-  useSettingsStore.setState({ name: '', isDemo: true, bannerDismissed: false, taskMode: null })
+  useBrowse.setState({id:undefined})
+  useSettingsStore.setState({workspace:undefined, name: '', isDemo: true, bannerDismissed: false, taskMode: null })
   useAuthStore.setState({ account: null, guest: true })
   useThemeStore.setState({ family: 'matcha', theme: 'light' })
   delete document.documentElement.dataset.theme

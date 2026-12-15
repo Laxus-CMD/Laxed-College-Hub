@@ -53,6 +53,7 @@ export function Button({ variant = 'ghost', size = 'md', lively, className, type
 }
 
 interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  ref?: Ref<HTMLButtonElement>
   label: string
 }
 

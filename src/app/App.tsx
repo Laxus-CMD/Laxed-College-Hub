@@ -1,4 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect } from 'react'
+import {TermBar} from '@/terms/TermBar'
+import {useTerm} from '@/store/terms'
 import { AppearanceHost } from '@/app/AppearanceWindow'
 import { DialogHost } from '@/app/DialogHost'
 import { ErrorBoundary, NotFoundPage, SectionFallback } from '@/app/ErrorScreens'
@@ -16,6 +18,7 @@ import { accountsApi, ApiError } from '@/features/auth/api'
 import LoginPage from '@/features/auth/LoginPage'
 import GradesPage from '@/features/grades/GradesPage'
 import NotesPage from '@/features/notes/NotesPage'
+import NotificationsPage from '@/features/notifications/NotificationsPage'
 import SchedulePage from '@/features/schedule/SchedulePage'
 import { useAuthStore, useIsAdmin, useIsSignedIn } from '@/store/useAuthStore'
 import { useLayoutStore } from '@/store/useLayoutStore'
@@ -36,6 +39,7 @@ const PAGES: Record<Route, React.ComponentType> = {
   grades: GradesPage,
   notes: NotesPage,
   library: LibraryPage,
+  notifications: NotificationsPage,
   admin: AdminPage,
 }
 
@@ -56,7 +60,8 @@ export default function App() {
   useLayoutEffect(() => sync.start(), [])
 
   // Admin is hidden for everyone else. The API refuses them anyway.
-  const Page = route === 'admin' && !isAdmin ? OverviewPage : PAGES[route]
+  // Notifications belong to an account: a guest, or the demo with no server, has nothing to show there.
+  const Page = (route === 'admin' && !isAdmin) || (route === 'notifications' && !hasAccount) ? OverviewPage : PAGES[route]
 
   // The saved account is only a hint. Ask the server whether the session is still good,
   // and pick up role changes. After a 401, unsaved changes wait for the next sign-in.
@@ -98,6 +103,7 @@ export default function App() {
     if (window.scrollY > 0) window.scrollTo({ top: 0 })
   }, [route])
 
+  const term=useTerm()
   if (!signedIn) {
     return (
       <>
@@ -133,6 +139,7 @@ export default function App() {
         {/* Keyed by page only: moving between pages fades the new one in, and data arriving or syncing never replays it. */}
         <div key={route} className="view-in mx-auto max-w-[1180px]">
           <SyncAlert />
+          {!loading && <TermBar />}
           {loading ? (
             // Waiting, failing and running long all happen here, in the page, so the menu stays usable.
             <AccountLoading route={route} />
@@ -142,7 +149,7 @@ export default function App() {
             // One page failing never takes the menu with it; leaving the page or retrying starts it fresh.
             <ErrorBoundary key={route} fallback={(reset) => <SectionFallback onRetry={reset} />}>
               <Suspense fallback={<PageSkeleton route={route} />}>
-                <Page />
+                <Page key={term.id} />
               </Suspense>
             </ErrorBoundary>
           )}

@@ -383,15 +383,20 @@ describe('terms', () => {
   })
 
   it('ends the term for every running class, keeps its history, and can be undone', () => {
-    useScheduleStore.setState({ sessions: [cls('fnd'), cls('next', { courseId: 'c-cs101', startsOn: '2027-01-11' })] })
+    const courses = useScheduleStore.getState().courses
+    useScheduleStore.setState({
+      courses: [...courses, { ...courses[0]!, id: 'other', termId: 'second' }],
+      sessions: [cls('fnd'), cls('next', { courseId: 'c-cs101', startsOn: '2027-01-11' }), cls('overlap', {courseId:'other'})],
+    })
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: 'Term' }))
-    const end = pop('Term')
-    fireEvent.change(within(end).getByLabelText('Last day of the term'), { target: { value: '2026-11-24' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Class dates' }))
+    const end = pop('Class dates')
+    fireEvent.change(within(end).getByLabelText('Last class day'), { target: { value: '2026-11-24' } })
     expect(within(end).getByRole('status')).toHaveTextContent('1 class ends on Tue, Nov 24.')
-    fireEvent.click(within(end).getByRole('button', { name: 'End term' }))
+    fireEvent.click(within(end).getByRole('button', { name: 'Save dates' }))
     const sessions = useScheduleStore.getState().sessions
     expect(sessions.find((s) => s.id === 'fnd')?.endsOn).toBe('2026-11-24')
+    expect(sessions.find(s=>s.id==='overlap')?.endsOn).toBeUndefined()
     // Next term's class is untouched.
     expect(sessions.find((s) => s.id === 'next')?.endsOn).toBeUndefined()
     // Monday's meeting stays; Thursday's is after the term.

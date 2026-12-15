@@ -2,8 +2,7 @@ import type { ClassSession } from '@/types'
 import { navigate } from '@/lib/route'
 import { dateKey, formatShortDate, parseDateKey } from '@/lib/time'
 import { latestMeetingOnOrBefore } from '@/features/schedule/scheduleUtils'
-import { useNoteStore } from '@/store/useNoteStore'
-import { useScheduleStore } from '@/store/useScheduleStore'
+import { useNoteStore, useScheduleStore } from '@/store/scoped'
 import { useUiStore } from '@/store/useUiStore'
 
 /**

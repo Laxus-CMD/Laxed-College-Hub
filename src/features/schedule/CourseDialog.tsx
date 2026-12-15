@@ -4,7 +4,7 @@ import { Choice, ChoiceGroup, Input, Label } from '@/components/ui/Field'
 import { Dialog } from '@/components/ui/Dialog'
 import { COURSE_COLORS } from '@/data/demo'
 import { deleteCourse } from '@/store/actions'
-import { useScheduleStore } from '@/store/useScheduleStore'
+import { useScheduleStore } from '@/store/scoped'
 import { useUiStore } from '@/store/useUiStore'
 
 /** Add or edit a course. */
