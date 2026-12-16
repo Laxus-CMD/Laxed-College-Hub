@@ -5,6 +5,8 @@ import { ApiError } from '@/features/auth/api'
 import { notificationsApi, type InboxItem } from '@/features/notifications/api'
 import { NotificationBell } from '@/features/notifications/NotificationBell'
 import { NotificationList } from '@/features/notifications/NotificationList'
+import { browse, owner, useBrowse } from '@/store/terms'
+import { useSettingsStore } from '@/store/useSettingsStore'
 import { isPlace, openPlace } from '@/features/notifications/openRoute'
 import { groupOf, relativeTime, useNotificationStore, visibleItems } from '@/features/notifications/store'
 import { setBadge } from '@/features/notifications/lifecycle'
@@ -186,6 +188,18 @@ describe('places a notification may open', () => {
     expect(window.location.hash).toBe('#overview')
     expect(openPlace('tasks')).toBe(true)
     expect(window.location.hash).toBe('#assignments')
+  })
+
+  it('shows the active term, which reminders are about, when another term was being browsed', () => {
+    const term = (id: string, past: boolean) => ({ id, name: id, start: '', past })
+    useSettingsStore.setState({ workspace: { active: 'second', terms: [term('first', true), term('second', false)] } })
+    browse('first')
+    openPlace('notifications')
+    expect(owner()).toBe('first')
+    openPlace('tasks')
+    expect(owner()).toBe('second')
+    useSettingsStore.setState({ workspace: undefined })
+    useBrowse.setState({ id: undefined })
   })
 })
 

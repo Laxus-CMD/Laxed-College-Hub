@@ -173,15 +173,18 @@ export function TermBar() {
                     variant="primary"
                     onClick={() => {
                       const updated = moveWork(tasks, w.active, term.id, moves)
-                      const seen = new Set<string>()
+                      // Only a task being moved can clash. Tasks that stay where they are never block activation.
+                      const seen = new Set(updated.filter((t) => !moves.includes(t.id)).map((t) => t.externalId))
                       for (const t of updated) {
-                        if (!t.externalId) continue
+                        if (!t.externalId || !moves.includes(t.id)) continue
                         if (seen.has(t.externalId)) {
                           warn(true)
                           return
                         }
                         seen.add(t.externalId)
                       }
+                      // An Undo from before would put every task back in the term that is closing.
+                      useUiStore.getState().hideToast()
                       useTaskStore.setState({ tasks: updated })
                       useSettingsStore.setState({
                         workspace: { active: term.id, terms: w.terms.map((t) => (t.id === w.active ? { ...t, past: true } : t)) },

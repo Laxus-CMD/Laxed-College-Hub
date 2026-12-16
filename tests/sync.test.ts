@@ -309,6 +309,35 @@ describe('saving', () => {
     expect(useSettingsStore.getState().workspace).toBeUndefined()
   })
 
+  it('forgets which term was being browsed when the account changes', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    browse('first')
+    e.close()
+    expect(useBrowse.getState().id).toBeUndefined()
+  })
+
+  it('recovers when another device activated a different term, and keeps the edits made here', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    const term = (id: string, past = false) => ({ id, name: id, start: '', past })
+    const terms = [term('first'), term('second'), term('third')]
+    useSettingsStore.setState({ workspace: { active: 'first', terms } })
+    expect(await e.flush()).toBe(true)
+    await otherDevice(a, { workspaceBase: { active: 'first', terms }, profile: { workspace: { active: 'third', terms: [term('first', true), term('second'), term('third')] } } })
+    useSettingsStore.setState({ workspace: { active: 'second', terms: [term('first', true), term('second'), term('third')] } })
+    addTask('written here')
+    await e.flush()
+    // The other device's choice stands, and this tab can still save.
+    expect(useSettingsStore.getState().workspace?.active).toBe('third')
+    expect(useUiStore.getState().toast?.message).toMatch(/another device/i)
+    addTask('written later')
+    expect(await e.flush()).toBe(true)
+    const data = await stored()
+    expect(data.profile.workspace.active).toBe('third')
+    expect(data.tasks.map((t: any) => t.title)).toEqual(expect.arrayContaining(['written here', 'written later']))
+  })
+
   it('keeps edits made while a save is on its way', async () => {
     const a = await signUp()
     const e = await openApp(a)

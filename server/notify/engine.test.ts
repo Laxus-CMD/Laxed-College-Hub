@@ -44,6 +44,26 @@ const addTask = (id: string, due: string, done = false, kind = 'assignment') => 
 const jobs = async (state?: string) => (await rig.db.query<{ id: string; state: string; run_at: Date; attempts: number; dedupe_key: string; category: string }>(`SELECT id::text, state, run_at, attempts, dedupe_key, category FROM notification_jobs ${state ? `WHERE state = '${state}'` : ''} ORDER BY id`)).rows
 
 describe('planning', () => {
+  it('activating a term switches reminders even when no task, class or course changes', async () => {
+    await rig.db.query("UPDATE student_profiles SET workspace = NULL WHERE user_id = $1", [studentId])
+    await optIn()
+    const soon = new Date(Date.now() + 30 * 3600_000 + 8 * 3600_000).toISOString().slice(0, 10)
+    await addTask('old', `${soon}T17:00`)
+    await addTask('new', `${soon}T17:00`)
+    await rig.db.query("UPDATE tasks SET term_id = 'second' WHERE id = 'new'")
+    await materialize(rig.db, studentId)
+    const waiting = async () => [...new Set((await rig.db.query<{ source_id: string }>("SELECT source_id FROM notification_jobs WHERE state = 'pending' AND source_kind = 'task'")).rows.map((r) => r.source_id))]
+    expect(await waiting()).toEqual(['old'])
+
+    const c = await signedIn(rig.base, STUDENT)
+    const { revision } = (await c.call('GET', '/data')).json
+    const term = (id: string, past: boolean) => ({ id, name: id, start: '', past })
+    const res = await c.call('POST', '/data/sync', { accountId: studentId, clientId: 'tab-activate-1', baseRevision: revision, profile: { workspace: { active: 'second', terms: [term('first', true), term('second', false)] } } })
+    expect(res.status).toBe(200)
+    expect(await waiting()).toEqual(['new'])
+    await rig.db.query("UPDATE student_profiles SET workspace = NULL WHERE user_id = $1", [studentId])
+  })
+
   it('a student who never opted in has no reminders, however much they have', async () => {
     await addClass()
     expect(await materialize(rig.db, studentId, NOW)).toMatchObject({ wanted: 0, created: 0 })

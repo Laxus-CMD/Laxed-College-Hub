@@ -1,3 +1,5 @@
+import { firstWorkspace, mergeWorkspace } from '../../shared/workspace'
+import { useBrowse } from '@/store/terms'
 import { accountsApi, ApiError, request, type Account } from '@/features/auth/api'
 import { API_FEATURES, type ApiFeature } from '@/types'
 import { uid } from '@/lib/cn'
@@ -404,7 +406,8 @@ export class SyncEngine {
     this.saving = null
     this.retryDelay = 0
     this.firstUnsavedAt = 0
-    // Undo, open dialogs and selections belong to the data that is leaving.
+    // Undo, open dialogs, selections and the term being browsed belong to the data that is leaving.
+    useBrowse.setState({ id: undefined })
     useUiStore.setState({ dialog: null, drawerSessionId: null, taskCourse: '', selectedNoteId: null, flashTaskId: null, toast: null })
   }
 
@@ -577,7 +580,41 @@ export class SyncEngine {
       if (epoch !== this.epoch) return
       // The server answered that it did not apply this (or never saw it): nothing to undo for it.
       if (isStatus(err, 400, 401, 409, 413, 422, 429)) this.touched = before
+      if (isStatus(err, 422) && changes.profile?.workspace && (await this.yieldActivation(open))) return
+      if (epoch !== this.epoch) return
       this.failed(err)
+    }
+  }
+
+  /**
+   * The server refuses a save that activates a term when another device has activated a different one.
+   * This tab would send the same activation with every later edit, and be refused each time, so it takes
+   * the other device's choice and saves the rest. Returns false when that was not why the save was refused.
+   *
+   * Only the terms are taken from the server. The base revision stays, so the next save still counts as
+   * stale and the server still keeps both versions of a note that was edited in two places.
+   */
+  private async yieldActivation(open: Open): Promise<boolean> {
+    const epoch = this.epoch
+    try {
+      const res = await withTimeout(request<LoadResponse>('GET', '/data'))
+      if (epoch !== this.epoch || res.accountId !== open.account.id || !res.data) return false
+      const theirs = this.fromServer(res.data).profile.workspace
+      const mine = readStores().profile.workspace
+      if (!theirs || !mine) return false
+      const { conflict, value } = mergeWorkspace(theirs, mine, open.base.profile.workspace ?? firstWorkspace)
+      if (!conflict) return false
+      open.base = { ...open.base, profile: { ...open.base.profile, workspace: theirs } }
+      this.quietly(() => useSettingsStore.setState({ workspace: value }))
+      this.retryDelay = 0
+      this.keepNow()
+      // Picked up again as soon as this save finishes.
+      useSyncStore.setState({ status: 'unsaved', message: null })
+      const name = value.terms.find((t) => t.id === value.active)?.name
+      useUiStore.getState().showToast({ message: `Another device activated ${name}, so it stays the active term. Your other changes are kept.` })
+      return true
+    } catch {
+      return false
     }
   }
 
