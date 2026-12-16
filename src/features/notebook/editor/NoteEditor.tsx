@@ -4,6 +4,7 @@ import { searchKeymap } from '@codemirror/search'
 import { Compartment, EditorSelection, EditorState, Prec, Transaction, type ChangeSet, type Extension } from '@codemirror/state'
 import { dropCursor, EditorView, keymap, placeholder } from '@codemirror/view'
 import { useEffect, useEffectEvent, useRef } from 'react'
+import { onFlush } from '@/lib/unsaved'
 import { MAX_NOTE_CHARS } from '@/sync/doc'
 import { backspace, clampToText, enter, indent, insertLink, left, newRow, nextCell, outdent, previousCell, setLines, togglePhrase, toggleTask } from './commands'
 import { find } from './find'
@@ -24,6 +25,8 @@ export interface NoteEditorProps {
   readOnly: boolean
   index: NoteIndex
   onChange: (body: string) => void
+  /** The stored text right now, which can be newer than `body`. */
+  stored?: () => string | undefined
   onOpen: (target: LinkTarget) => void
   /** The cursor went up past the first line. */
   onLeaveUp: () => void
@@ -49,6 +52,7 @@ export default function NoteEditor(props: NoteEditorProps) {
   const host = useRef<HTMLDivElement>(null)
   const live = useRef<{ view: EditorView; saved: string; pending: ChangeSet | null; access: Compartment; flush: () => void } | null>(null)
   const change = useEffectEvent((text: string) => props.onChange(text))
+  const stored = useEffectEvent(() => props.stored?.())
   const ready = useEffectEvent((view: EditorView | null) => props.onReady(view))
   const open = useEffectEvent((t: LinkTarget) => props.onOpen(t))
   const leaveUp = useEffectEvent(() => props.onLeaveUp())
@@ -69,6 +73,9 @@ export default function NoteEditor(props: NoteEditorProps) {
       window.clearTimeout(timer)
       const l = live.current
       if (!l?.pending) return
+      // The note changed underneath: only what was typed goes in, never this whole older text over it.
+      const now = stored()
+      if (now !== undefined) takeIn(l, unixLines(now))
       l.pending = null
       firstUnsaved = 0
       l.saved = l.view.state.doc.toString()
@@ -232,12 +239,14 @@ export default function NoteEditor(props: NoteEditorProps) {
     const hidden = () => {
       if (document.visibilityState === 'hidden') flush()
     }
+    const forget = onFlush(flush)
     window.addEventListener('pagehide', flush, true)
     document.addEventListener('visibilitychange', hidden, true)
     return () => {
       window.removeEventListener('pagehide', flush, true)
       document.removeEventListener('visibilitychange', hidden, true)
       flush()
+      forget()
       saveHistory(id, owner, view.state.doc.toString(), view.state.toJSON({ history: historyField }))
       savePlace(id, { c: view.state.selection.main.head, s: view.dom.closest<HTMLElement>('[data-note-scroll]')?.scrollTop ?? 0 })
       ready(null)
@@ -246,20 +255,12 @@ export default function NoteEditor(props: NoteEditorProps) {
     }
   }, [id, owner])
 
-  // The text changed somewhere else: another device, an undo, another tab. Only what differs is replaced,
-  // and anything typed in the last moment stays, moved to where it now belongs.
+  // The text changed somewhere else: another device, an undo, another tab.
   useEffect(() => {
     const l = live.current
     if (!l) return
-    const text = unixLines(body)
-    if (text === l.saved) return
-    const remote = EditorState.create({ doc: l.saved }).changes(difference(l.saved, text))
-    const changes = l.pending ? remote.map(l.pending) : remote
-    const pending = l.pending ? l.pending.map(remote, true) : null
-    l.saved = text
-    l.view.dispatch({ changes, annotations: [Transaction.remote.of(true), Transaction.addToHistory.of(false)] })
-    l.pending = pending
-    if (pending) l.flush()
+    takeIn(l, unixLines(body))
+    if (l.pending) l.flush()
   }, [body])
 
   useEffect(() => {
@@ -268,6 +269,19 @@ export default function NoteEditor(props: NoteEditorProps) {
   }, [readOnly])
 
   return <div ref={host} className="nt-editor" />
+}
+
+/**
+ * Brings a newer stored text into the editor. Only what differs is replaced, and anything typed in the
+ * last moment stays, moved to where it now belongs.
+ */
+function takeIn(l: { view: EditorView; saved: string; pending: ChangeSet | null }, text: string): void {
+  if (text === l.saved) return
+  const remote = EditorState.create({ doc: l.saved }).changes(difference(l.saved, text))
+  const changes = l.pending ? remote.map(l.pending) : remote
+  l.pending = l.pending ? l.pending.map(remote, true) : null
+  l.saved = text
+  l.view.dispatch({ changes, annotations: [Transaction.remote.of(true), Transaction.addToHistory.of(false)] })
 }
 
 const accessFor = (locked: boolean): Extension => [EditorState.readOnly.of(locked), EditorView.editable.of(!locked)]

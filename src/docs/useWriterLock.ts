@@ -7,6 +7,14 @@ import { useEffect, useState, type RefObject } from 'react'
  */
 export type Writer = 'checking' | 'writer' | 'reader' | 'unsupported'
 
+/** The notebooks open for writing in any tab, or null when this browser cannot say. */
+export async function openNotebooks(ownerKey: string): Promise<Set<string> | null> {
+  if (typeof navigator === 'undefined' || !navigator.locks?.query) return null
+  const prefix = `chdoc:${ownerKey}:`
+  const { held = [] } = await navigator.locks.query()
+  return new Set(held.flatMap((l) => (l.name?.startsWith(prefix) ? [l.name.slice(prefix.length)] : [])))
+}
+
 export function useWriterLock(ownerKey: string, docId: string, pending?: RefObject<Promise<unknown>>): Writer {
   const [state, setState] = useState<{ key: string; writer: Writer } | null>(null)
   const key = `chdoc:${ownerKey}:${docId}`

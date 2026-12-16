@@ -4,12 +4,17 @@ import {browse,initial,useBrowse} from '@/store/terms'
  * Lives outside src/ and server/ because it uses both.
  */
 import { createServer } from 'node:http'
+import { EditorView } from '@codemirror/view'
+import { act, render } from '@testing-library/react'
+import { createElement } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../server/app.ts'
 import { loadConfig } from '../server/config.ts'
 import { connectDb } from '../server/db.ts'
 import { migrate } from '../server/migrate.ts'
 import { accountsApi, type Account } from '@/features/auth/api'
+import NotebookPage from '@/features/notebook/NotebookPage'
+import { flushEditors, onFlush } from '@/lib/unsaved'
 import { clearAllData, deleteCourse, loadDemoData } from '@/store/actions'
 import { useAuthStore } from '@/store/useAuthStore'
 import { useGradeStore } from '@/store/useGradeStore'
@@ -751,6 +756,49 @@ describe('two devices', () => {
     useNoteStore.getState().updateNote(selected!, { body: 'done' })
     await e.flush()
     expect((await stored()).notes).toHaveLength(2)
+  })
+
+  it('keeps the other device\'s words when the student is mid-sentence in the real editor', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    useNoteStore.setState({ notes: [note('n1', 'start')] })
+    await e.flush()
+    window.history.replaceState(null, '', '#notes')
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('min-width'), addEventListener() {}, removeEventListener() {} }))
+    const page = render(createElement(NotebookPage))
+    cleanups.push(() => page.unmount())
+    const editor = () => EditorView.findFromDOM(document.querySelector<HTMLElement>('.cm-editor')!)!
+    await vi.waitFor(() => expect(document.querySelector('.cm-editor')).not.toBeNull(), 10_000)
+    const type = (text: string) => act(() => editor().dispatch({ changes: { from: editor().state.doc.length, insert: text }, userEvent: 'input.type' }))
+
+    await otherDevice(a, { upsert: { notes: [note('n1', 'start PHONE WORDS')] } })
+    type(' laptop one')
+    act(() => flushEditors())
+    let typed = false
+    afterServer = (method) => {
+      // The answer is on its way, and the student has not stopped.
+      if (!typed && method === 'POST') type(' two')
+      if (method === 'POST') typed = true
+    }
+    await act(async () => void (await e.flush()))
+    const bodies = () => useNoteStore.getState().notes.map((n) => n.body).sort()
+    await vi.waitFor(() => expect(bodies()).toEqual(['start PHONE WORDS', 'start laptop one two']))
+    // Opened by itself, the note was still the one the student was in, and they stay in their own words.
+    await vi.waitFor(() => expect(editor().state.doc.toString()).toBe('start laptop one two'))
+    expect(document.body.textContent).toContain('Also edited on another device.')
+    await act(async () => void (await e.flush()))
+    expect((await stored()).notes.map((n: { body: string }) => n.body).sort()).toEqual(['start PHONE WORDS', 'start laptop one two'])
+  })
+
+  it('keeps the last words when the session closes under an open editor', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    useNoteStore.setState({ notes: [note('n1', 'start')] })
+    await e.flush()
+    const done = onFlush(() => useNoteStore.getState().updateNote('n1', { body: 'start and the end' }))
+    cleanups.push(done)
+    e.close()
+    expect(JSON.stringify(listPending(a.id))).toContain('start and the end')
   })
 
   it('drops an Undo that would wipe out what another device just added', async () => {

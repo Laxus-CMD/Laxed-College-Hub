@@ -16,6 +16,17 @@ const extras: MarkdownConfig = {
   defineNodes: ['Highlight', 'HighlightMark', 'InlineMath', 'MathMark', { name: 'BlockMath', block: true }, 'WikiLink', 'WikiMark', 'Tag'],
   parseInline: [
     {
+      // A long run of spaces is stepped over once, not looked at again from every space in it.
+      name: 'Spaces',
+      before: 'HardBreak',
+      parse(cx, next, pos) {
+        if (next !== 32 || cx.char(pos + 1) !== 32) return -1
+        let end = pos + 2
+        while (cx.char(end) === 32) end++
+        return cx.char(end) === 10 ? -1 : end
+      },
+    },
+    {
       name: 'Highlight',
       after: 'Emphasis',
       parse(cx, next, pos) {

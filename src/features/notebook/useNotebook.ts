@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { useAuthStore } from '@/store/useAuthStore'
 import type { Scope } from './model'
 
 /**
@@ -50,4 +51,9 @@ export const useNotebook = create<NotebookState>()((set, get) => {
     setListHidden: (listHidden) => keep({ listHidden }),
     setLast: (last) => keep({ last }),
   }
+})
+
+// What one person searched for is not for the next one to see.
+useAuthStore.subscribe((now, before) => {
+  if (now.account?.id !== before.account?.id || now.guest !== before.guest) useNotebook.setState({ scope: 'all', query: '' })
 })

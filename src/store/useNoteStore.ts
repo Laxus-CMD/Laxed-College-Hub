@@ -17,6 +17,9 @@ interface NoteState {
   unlinkSession: (sessionId: string) => void
 }
 
+/** Notes started in this tab that nobody has written in yet. Only these may be cleared away when left empty. */
+export const untouched = new Set<string>()
+
 export const useNoteStore = create<NoteState>()(
   persist(
     (set) => ({
@@ -24,19 +27,22 @@ export const useNoteStore = create<NoteState>()(
       addNote: (data = {}) => {
         const id = uid('n')
         const now = new Date().toISOString()
+        if (!data.body) untouched.add(id)
         set((s) => ({
           notes: [{ title: '', body: '', ...data, id, createdAt: now, updatedAt: now }, ...s.notes],
         }))
         return id
       },
-      updateNote: (id, patch) =>
+      updateNote: (id, patch) => {
+        if (patch.body) untouched.delete(id)
         set((s) => ({
           notes: s.notes.map((n) =>
             n.id === id
               ? { ...n, ...patch, ...(patch.title !== undefined || patch.body !== undefined ? { updatedAt: new Date().toISOString() } : {}) }
               : n,
           ),
-        })),
+        }))
+      },
       removeNote: (id) => set((s) => ({ notes: s.notes.filter((n) => n.id !== id) })),
       unlinkCourse: (courseId) =>
         set((s) => ({

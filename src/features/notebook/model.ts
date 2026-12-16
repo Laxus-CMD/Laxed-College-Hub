@@ -80,6 +80,14 @@ export interface Group {
   entries: Entry[]
 }
 
+// Making one of these for every row is slow enough to feel with a thousand notes.
+const MONTH = new Intl.DateTimeFormat('en-US', { month: 'long' })
+const MONTH_YEAR = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' })
+const TIME = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
+const WEEKDAY = new Intl.DateTimeFormat('en-US', { weekday: 'short' })
+const DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
+const DAY_YEAR = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+
 /** Pinned first, then by when it was last touched, in the words people use for it. */
 export function groupEntries(entries: Entry[], now: Date, scope: Scope): Group[] {
   const sorted = [...entries].sort((a, b) => (scope === 'trash' ? (b.deletedAt ?? 0) - (a.deletedAt ?? 0) : b.at - a.at))
@@ -95,8 +103,7 @@ export function groupEntries(entries: Entry[], now: Date, scope: Scope): Group[]
     if (e.pinned) continue
     const d = new Date(e.at)
     const days = dayDiff(now, d)
-    const year = d.getFullYear() === now.getFullYear() ? undefined : 'numeric'
-    add(days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days < 7 ? 'This week' : days < 30 ? 'This month' : d.toLocaleDateString('en-US', { month: 'long', year }), e)
+    add(days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days < 7 ? 'This week' : days < 30 ? 'This month' : (d.getFullYear() === now.getFullYear() ? MONTH : MONTH_YEAR).format(d), e)
   }
   return groups
 }
@@ -105,9 +112,9 @@ export function groupEntries(entries: Entry[], now: Date, scope: Scope): Group[]
 export function shortWhen(at: number, now: Date): string {
   const d = new Date(at)
   const days = dayDiff(now, d)
-  if (days <= 0) return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
-  if (days < 7) return d.toLocaleDateString('en-US', { weekday: 'short' })
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
+  if (days <= 0) return TIME.format(d)
+  if (days < 7) return WEEKDAY.format(d)
+  return (d.getFullYear() === now.getFullYear() ? DAY : DAY_YEAR).format(d)
 }
 
 // --- Search -----------------------------------------------------------------------
@@ -133,7 +140,7 @@ export function matchNote(note: Pick<Note, 'title' | 'body'>, course: Pick<Cours
   const at = body.indexOf(inBody)
   const from = note.body.lastIndexOf('\n', at) + 1
   const end = note.body.indexOf('\n', at)
-  return { score, snippet: around(plainLine(note.body.slice(from, end < 0 ? undefined : end)), inBody) }
+  return { score, snippet: around(plainLine(note.body.slice(Math.max(from, at - 300), end < 0 ? at + 600 : Math.min(end, at + 600))), inBody) }
 }
 
 /** A stretch of text with the word in view, however far along the line it is. */
@@ -180,11 +187,19 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 export const noteByTitle = (notes: Note[], title: string): Note | undefined =>
   notes.filter((n) => !n.deletedAt && same(noteTitle(n), title)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]
 
+const linkCache = new WeakMap<Note, Set<string>>()
+/** The titles a note links to, in lower case. */
+function linksOf(note: Note): Set<string> {
+  let links = linkCache.get(note)
+  if (!links) linkCache.set(note, (links = new Set([...note.body.matchAll(/\[\[([^[\]\n]{1,200})\]\]/g)].map((m) => m[1]!.trim().toLowerCase()))))
+  return links
+}
+
 /** Notes that link to this one. */
 export function linkedFrom(notes: Note[], note: Note): Note[] {
   const title = note.title.trim().toLowerCase()
   if (!title) return []
-  return notes.filter((n) => n.id !== note.id && !n.deletedAt && n.body.toLowerCase().includes(`[[${title}]]`))
+  return notes.filter((n) => n.id !== note.id && !n.deletedAt && linksOf(n).has(title))
 }
 
 export function headingsOf(body: string): { level: number; text: string; line: number }[] {

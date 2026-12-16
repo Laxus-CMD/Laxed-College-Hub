@@ -20,11 +20,12 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react'
+import { memo, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Menu, type MenuEntry } from '@/components/ui/Menu'
 import type { PopoverAnchor } from '@/components/ui/placeNear'
 import { Preview } from '@/docs/Preview'
+import type { DocsStatus } from '@/docs/useDocsStore'
 import type { Db } from '@/docs/db'
 import { cn } from '@/lib/cn'
 import { plural } from '@/lib/time'
@@ -63,6 +64,8 @@ interface Props {
   onQuery: (q: string) => void
   searchRef: RefObject<HTMLInputElement | null>
   activeId: string | undefined
+  /** Handwriting lives in its own place on this device, which can fail to open on its own. */
+  ink: { status: DocsStatus; retry: () => void }
   courses: Course[]
   courseMap: Map<string, Course>
   now: Date
@@ -95,11 +98,32 @@ export function NoteList({ searchRef, ...p }: Props) {
   const backup = useRef<HTMLInputElement>(null)
   const total = p.groups.reduce((n, g) => n + g.entries.length, 0)
   const close = () => setMenu(null)
+  // The rows only show things; one set of listeners on the list works for all of them, so typing in a
+  // note with a thousand others beside it redraws one row.
+  const entryAt = (target: EventTarget) => {
+    const id = (target as Element).closest<HTMLElement>('[data-entry]')?.dataset.entry
+    return id ? p.groups.flatMap((g) => g.entries).find((e) => e.id === id) : undefined
+  }
+
+  // A row that leaves the list hands the keyboard to the one that takes its place.
+  const leaving = useRef<{ id: string; next: string | undefined } | null>(null)
+  const leave = (e: Entry) => {
+    const all = p.groups.flatMap((g) => g.entries)
+    const at = all.findIndex((x) => x.id === e.id)
+    leaving.current = { id: e.id, next: (all[at + 1] ?? all[at - 1])?.id }
+  }
+  useEffect(() => {
+    const left = leaving.current
+    if (!left || document.getElementById(rowId(left.id))) return
+    leaving.current = null
+    const lost = !document.activeElement || document.activeElement === document.body
+    if (lost) focusRow(left.next)
+  })
 
   const entryMenu = (e: Entry, anchor: PopoverAnchor): MenuEntry[] => {
     if (e.deletedAt !== null) {
       return [
-        { label: 'Put back', icon: Undo2, onSelect: () => p.actions.restore(e) },
+        { label: 'Put back', icon: Undo2, onSelect: () => (leave(e), p.actions.restore(e)) },
         { label: 'Delete now', icon: Trash2, danger: true, onSelect: () => setErasing(e.id) },
       ]
     }
@@ -112,8 +136,8 @@ export function NoteList({ searchRef, ...p }: Props) {
       ...(!ink && p.actions.duplicate ? [{ label: 'Duplicate', icon: Copy, onSelect: () => p.actions.duplicate?.(e) }] : []),
       ...(ink ? [{ label: 'Save a backup file', icon: Download, onSelect: () => p.actions.backup(e) }] : []),
       'line',
-      ...(file ? [{ label: e.archived ? 'Move back to notes' : 'Archive', icon: e.archived ? ArchiveRestore : Archive, onSelect: () => p.actions.archive(e) }] : []),
-      { label: file ? 'Move to Trash' : 'Delete', icon: Trash2, danger: true, onSelect: () => p.actions.trash(e) },
+      ...(file ? [{ label: e.archived ? 'Move back to notes' : 'Archive', icon: e.archived ? ArchiveRestore : Archive, onSelect: () => (leave(e), p.actions.archive(e)) }] : []),
+      { label: file ? 'Move to Trash' : 'Delete', icon: Trash2, danger: true, onSelect: () => (leave(e), p.actions.trash(e)) },
     ]
   }
 
@@ -121,13 +145,15 @@ export function NoteList({ searchRef, ...p }: Props) {
     if (p.canWrite || e.deletedAt !== null) setMenu({ anchor, kind: 'entry', entry: e })
   }
 
-  const onRowKey = (ev: KeyboardEvent, e: Entry) => {
-    if (ev.target !== ev.currentTarget) return
+  const onRowKey = (ev: KeyboardEvent) => {
+    const row = ev.target as HTMLElement
+    const e = row.matches('[data-note-row]') ? entryAt(row) : undefined
+    if (!e) return
     const step = ev.key === 'ArrowDown' ? 1 : ev.key === 'ArrowUp' ? -1 : 0
     if (step) {
       ev.preventDefault()
       const rows = [...document.querySelectorAll<HTMLElement>('[data-note-row]')]
-      const next = rows[rows.indexOf(ev.currentTarget as HTMLElement) + step]
+      const next = rows[rows.indexOf(row) + step]
       if (next) next.focus()
       else if (step < 0) searchRef.current?.focus()
     } else if (ev.key === 'Enter') {
@@ -138,14 +164,24 @@ export function NoteList({ searchRef, ...p }: Props) {
       setRenaming(e.id)
     } else if (ev.key === 'Delete' && p.canWrite && e.deletedAt === null) {
       ev.preventDefault()
-      const rows = [...document.querySelectorAll<HTMLElement>('[data-note-row]')]
-      const at = rows.indexOf(ev.currentTarget as HTMLElement)
-      ;(rows[at + 1] ?? rows[at - 1] ?? searchRef.current)?.focus()
+      leave(e)
       p.actions.trash(e)
     } else if (ev.key === 'ContextMenu' || (ev.key === 'F10' && ev.shiftKey)) {
       ev.preventDefault()
-      openEntryMenu(e, ev.currentTarget as HTMLElement)
+      openEntryMenu(e, row)
     }
+  }
+  const onRowClick = (ev: MouseEvent) => {
+    const e = entryAt(ev.target)
+    if (!e) return
+    const what = (ev.target as Element).closest<HTMLElement>('[data-do]')
+    if (what?.dataset.do === 'options') openEntryMenu(e, what)
+    else if (what?.dataset.do === 'keep') setErasing(null)
+    else if (what?.dataset.do === 'erase') {
+      setErasing(null)
+      leave(e)
+      p.actions.erase(e)
+    } else if ((ev.target as Element).closest('[data-note-row]')) p.actions.open(e)
   }
 
   return (
@@ -240,16 +276,36 @@ export function NoteList({ searchRef, ...p }: Props) {
           </button>
         ) : null}
 
-        {total === 0 ? <Empty {...p} /> : null}
+        {p.ink.status === 'failed' ? (
+          <div role="alert" className="mx-1 mb-2 rounded-xl bg-warn/10 px-3 py-2.5 text-[13px]">
+            Your handwritten notebooks could not be opened. Nothing was deleted.
+            <button type="button" onClick={p.ink.retry} className="ml-1.5 cursor-pointer font-medium text-accent hover:underline pointer-coarse:py-2">
+              Try again
+            </button>
+          </div>
+        ) : null}
+        {total === 0 && p.ink.status !== 'failed' && p.ink.status !== 'opening' ? <Empty {...p} /> : null}
 
+        <div
+          onClick={onRowClick}
+          onKeyDown={onRowKey}
+          onDoubleClick={(ev) => {
+            const e = (ev.target as Element).closest('[data-note-row]') ? entryAt(ev.target) : undefined
+            if (e && p.canWrite && e.deletedAt === null) setRenaming(e.id)
+          }}
+          onContextMenu={(ev) => {
+            const e = entryAt(ev.target)
+            if (!e) return
+            ev.preventDefault()
+            const { clientX: left, clientY: top } = ev
+            openEntryMenu(e, left || top ? { getBoundingClientRect: () => ({ top, bottom: top, left, right: left }) } : (ev.target as HTMLElement))
+          }}
+        >
         {p.groups.map((g) => (
           <div key={g.label || 'all'} role="group" aria-label={g.label || p.scopeName}>
             {g.label ? <h2 className="sticky top-0 z-[1] bg-surface px-3 pt-3 pb-1 text-xs font-medium text-faint">{g.label}</h2> : null}
             <ul>
               {g.entries.map((e) => {
-                const course = p.courseMap.get(e.courseId ?? '')
-                const active = p.activeId === e.id
-                const bits = p.terms
                 if (renaming === e.id)
                   return (
                     <li key={e.id}>
@@ -264,83 +320,23 @@ export function NoteList({ searchRef, ...p }: Props) {
                     </li>
                   )
                 return (
-                  <li key={e.id} className="nbk-row group relative">
-                    <button
-                      type="button"
-                      id={rowId(e.id)}
-                      data-note-row
-                      aria-current={active ? 'true' : undefined}
-                      onClick={() => p.actions.open(e)}
-                      onDoubleClick={() => p.canWrite && e.deletedAt === null && setRenaming(e.id)}
-                      onKeyDown={(ev) => onRowKey(ev, e)}
-                      onContextMenu={(ev: MouseEvent) => {
-                        ev.preventDefault()
-                        const { clientX: left, clientY: top } = ev
-                        openEntryMenu(e, left || top ? { getBoundingClientRect: () => ({ top, bottom: top, left, right: left }) } : (ev.currentTarget as HTMLElement))
-                      }}
-                      className={cn('flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left select-none focus-visible:-outline-offset-2', active ? 'bg-fill-strong' : 'hover:bg-fill')}
-                    >
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-1.5">
-                          {e.kind === 'ink' ? <PenLine className="size-3.5 shrink-0 text-faint" aria-label="Handwritten" /> : null}
-                          <span className="truncate text-[14.5px] font-medium">
-                            <Marked text={e.title} terms={bits} />
-                          </span>
-                        </span>
-                        <span className="mt-0.5 flex items-center gap-1.5 text-[13px] text-muted">
-                          {course ? (
-                            <>
-                              <i className="size-1.5 shrink-0 rounded-full" style={{ background: course.color }} />
-                              <span className="sr-only">{course.code}, </span>
-                            </>
-                          ) : null}
-                          <span className="shrink-0 tabular-nums">{e.deletedAt !== null ? leftIn(e.deletedAt, p.now) : shortWhen(e.at, p.now)}</span>
-                          <span className="truncate text-faint">
-                            <Marked text={e.snippet ?? e.preview} terms={bits} />
-                          </span>
-                        </span>
-                      </span>
-                      {e.kind === 'ink' && p.db && e.doc ? (
-                        <span className="nbk-thumb">
-                          <Preview key={e.at} db={p.db} docId={e.id} pageId={e.doc.pageOrder[e.doc.current] ?? e.doc.pageOrder[0]} />
-                        </span>
-                      ) : null}
-                    </button>
-                    {p.canWrite || e.deletedAt !== null ? (
-                      <IconButton
-                        label={`Options for ${e.title}`}
-                        aria-haspopup="menu"
-                        tabIndex={-1}
-                        onClick={(ev) => openEntryMenu(e, ev.currentTarget)}
-                        className="absolute top-1/2 right-2 -translate-y-1/2 bg-surface opacity-0 shadow-thumb group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:hidden"
-                      >
-                        <Ellipsis className="size-4" aria-hidden="true" />
-                      </IconButton>
-                    ) : null}
-                    {erasing === e.id ? (
-                      <div className="flex items-center gap-2 px-3 pb-2.5">
-                        <Button
-                          size="sm"
-                          variant="destructive"
-                          autoFocus
-                          onClick={() => {
-                            setErasing(null)
-                            p.actions.erase(e)
-                          }}
-                        >
-                          Delete for good
-                        </Button>
-                        <Button size="sm" onClick={() => setErasing(null)}>
-                          Keep
-                        </Button>
-                      </div>
-                    ) : null}
-                  </li>
+                  <NoteRow
+                    key={e.id}
+                    e={e}
+                    course={p.courseMap.get(e.courseId ?? '')}
+                    when={e.deletedAt !== null ? leftIn(e.deletedAt, p.now) : shortWhen(e.at, p.now)}
+                    active={p.activeId === e.id}
+                    terms={p.terms}
+                    db={e.kind === 'ink' ? p.db : null}
+                    options={p.canWrite || e.deletedAt !== null}
+                    erasing={erasing === e.id}
+                  />
                 )
               })}
             </ul>
           </div>
         ))}
+        </div>
       </div>
 
       <input
@@ -399,6 +395,80 @@ export function NoteList({ searchRef, ...p }: Props) {
     </section>
   )
 }
+
+interface RowProps {
+  e: Row
+  course: Course | undefined
+  when: string
+  active: boolean
+  terms: string[]
+  db: Db | null
+  options: boolean
+  /** Asking whether to delete it for good. */
+  erasing: boolean
+}
+
+const NoteRow = memo(function NoteRow({ e, course, when, active, terms, db, options, erasing }: RowProps) {
+  return (
+    <li data-entry={e.id} className="nbk-row group relative">
+      <button
+        type="button"
+        id={rowId(e.id)}
+        data-note-row
+        aria-current={active ? 'true' : undefined}
+        className={cn('flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left select-none focus-visible:-outline-offset-2', options && 'pointer-coarse:pr-13', active ? 'bg-fill-strong' : 'hover:bg-fill')}
+      >
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            {e.kind === 'ink' ? <PenLine className="size-3.5 shrink-0 text-faint" aria-label="Handwritten" /> : null}
+            <span className="truncate text-[14.5px] font-medium">
+              <Marked text={e.title} terms={terms} />
+            </span>
+          </span>
+          <span className="mt-0.5 flex items-center gap-1.5 text-[13px] text-muted">
+            {course ? (
+              <>
+                <i className="size-1.5 shrink-0 rounded-full" style={{ background: course.color }} />
+                <span className="sr-only">{course.code}, </span>
+              </>
+            ) : null}
+            <span className="shrink-0 tabular-nums">{when}</span>
+            <span className="truncate text-faint">
+              <Marked text={e.snippet ?? e.preview} terms={terms} />
+            </span>
+          </span>
+        </span>
+        {db && e.doc ? (
+          <span className="nbk-thumb">
+            <Preview key={e.at} db={db} docId={e.id} pageId={e.doc.pageOrder[e.doc.current] ?? e.doc.pageOrder[0]} />
+          </span>
+        ) : null}
+      </button>
+      {options ? (
+        // There when pointed at; always there on a touch screen, where nothing can be pointed at.
+        <IconButton
+          label={`Options for ${e.title}`}
+          aria-haspopup="menu"
+          data-do="options"
+          tabIndex={-1}
+          className="absolute top-[31px] right-2 -translate-y-1/2 pointer-fine:bg-surface pointer-fine:opacity-0 pointer-fine:shadow-thumb pointer-fine:group-hover:opacity-100 pointer-fine:focus-visible:opacity-100 pointer-coarse:right-1 pointer-coarse:text-faint"
+        >
+          <Ellipsis className="size-4" aria-hidden="true" />
+        </IconButton>
+      ) : null}
+      {erasing ? (
+        <div className="flex items-center gap-2 px-3 pb-2.5">
+          <Button size="sm" variant="destructive" autoFocus data-do="erase">
+            Delete for good
+          </Button>
+          <Button size="sm" data-do="keep">
+            Keep
+          </Button>
+        </div>
+      ) : null}
+    </li>
+  )
+})
 
 const leftIn = (deletedAt: number, now: Date) => {
   const days = Math.max(0, Math.ceil(TRASH_DAYS - (now.getTime() - deletedAt) / 86_400_000))

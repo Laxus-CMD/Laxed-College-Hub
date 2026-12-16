@@ -27,6 +27,8 @@ function inline(node: Node): string {
     return t.trim() && !t.includes('`') ? `\`${t}\`` : t
   }
   let text = [...node.childNodes].map(inline).join('')
+  // Where a block is read as part of one line, its words still do not run into the next block's.
+  if (BLOCK.test(tag)) text = `\n${text}\n`
   const style = node.getAttribute('style') ?? ''
   const weight = /font-weight:\s*(\w+)/i.exec(style)?.[1]
   // Google Docs wraps everything in a <b> that is not bold, and marks real bold by weight alone.
@@ -70,11 +72,12 @@ function list(el: Element, indent: string): string[] {
 }
 
 function table(el: Element): string {
-  const rows = [...el.querySelectorAll('tr')].map((tr) => [...tr.children].filter((c) => /^T[HD]$/.test(c.tagName)).map((c) => tidy(inline(c)).replace(/\n+/g, ' ').replace(/\|/g, '\\|')))
+  const cells = [...el.querySelectorAll('tr')].filter((tr) => tr.closest('table') === el).map((tr) => [...tr.children].filter((c) => /^T[HD]$/.test(c.tagName)))
+  const rows = cells.map((r) => r.map((c) => tidy(inline(c)).replace(/\n+/g, ' ').replace(/\|/g, '\\|')))
   const columns = Math.max(0, ...rows.map((r) => r.length))
   if (!columns) return ''
   // A one-column table is page layout, not data.
-  if (columns === 1) return rows.map((r) => r[0] ?? '').join('\n')
+  if (columns === 1) return cells.flatMap((r) => (r[0] ? blocks(r[0]) : [])).join('\n\n')
   const line = (r: string[]) => `| ${Array.from({ length: columns }, (_, i) => r[i] ?? '').join(' | ')} |`
   return [line(rows[0]!), `|${' --- |'.repeat(columns)}`, ...rows.slice(1).map(line)].join('\n')
 }

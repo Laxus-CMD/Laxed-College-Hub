@@ -19,7 +19,8 @@ import { SegmentedTabs } from '@/components/ui/Tabs'
 import { openDocument } from '@/lib/route'
 import { useAuthStore } from '@/store/useAuthStore'
 import type { DocMeta } from './db'
-import { gcAssets } from './assets'
+import { TRASH_DAYS } from '@/store/actions'
+import { tidy } from './tidy'
 import { COVERS, archiveDoc, createDoc, deleteDoc, updateDetails, setFavourite, type Cover } from './registry'
 import { currentOwner, useDocsStore } from './useDocsStore'
 
@@ -109,7 +110,7 @@ export default function LibraryPage() {
   // Defer maintenance until idle. Never run against a different owner's database.
   useEffect(()=>{
     if(!db)return
-    const timer=setTimeout(()=>{void gcAssets(db).catch(()=>{})},60000)
+    const timer=setTimeout(()=>{const who=useDocsStore.getState().owner;if(who)void tidy(db,who,TRASH_DAYS).catch(()=>{})},60000)
     return ()=>clearTimeout(timer)
   },[db])
 

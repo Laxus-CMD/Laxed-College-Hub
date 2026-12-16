@@ -1,6 +1,6 @@
 import { owner } from './terms'
 import { pruneSources, sourceOwner } from '@/terms/sources'
-import {readStores,writeStores} from '@/sync/doc'
+import {MAX_NOTE_CHARS,readStores,writeStores} from '@/sync/doc'
 import {withoutUntouchedSample} from '@/sync/deviceData'
 import { fieldsForStage, stageLabel, stageOf, type Stage } from '@/lib/stage'
 import { makeDemoData } from '@/data/demo'
@@ -207,6 +207,21 @@ export function trashNote(noteId: string): void {
   ui.showToast({ message: 'Moved to Trash.', undo: () => useNoteStore.getState().updateNote(noteId, { deletedAt: null }) })
 }
 
+/**
+ * Files a note under another course. Its class belongs to the old course, and so does its task unless the task
+ * is in the new one. Says so, with an Undo, when asked to or when something had to go.
+ */
+export function moveNote(noteId: string, courseId: string | undefined, say = false): void {
+  const note = useNoteStore.getState().notes.find((n) => n.id === noteId)
+  if (!note || note.courseId === courseId) return
+  const keepsTask = !note.taskId || useTaskStore.getState().tasks.find((t) => t.id === note.taskId)?.courseId === courseId
+  const before = { courseId: note.courseId, sessionId: note.sessionId, sessionDate: note.sessionDate, ...(keepsTask ? {} : { taskId: note.taskId }) }
+  useNoteStore.getState().updateNote(noteId, { courseId, sessionId: undefined, sessionDate: undefined, ...(keepsTask ? {} : { taskId: null }) })
+  if (!say && !note.sessionId && keepsTask) return
+  const code = useScheduleStore.getState().courses.find((c) => c.id === courseId)?.code
+  useUiStore.getState().showToast({ message: code ? `Moved to ${code}.` : 'Moved out of its course.', undo: () => useNoteStore.getState().updateNote(noteId, before) })
+}
+
 export function archiveNote(noteId: string, archive: boolean): void {
   const { updateNote } = useNoteStore.getState()
   updateNote(noteId, { archivedAt: archive ? new Date().toISOString() : null })
@@ -216,12 +231,12 @@ export function archiveNote(noteId: string, archive: boolean): void {
   })
 }
 
-/** Deletes notes that have been in Trash for `TRASH_DAYS`. Only once everything is saved, so an edit on the way from this device is never lost to it. */
+/** Deletes notes that have been in Trash, and not written in, for `TRASH_DAYS`. Only once everything is saved, so an edit on the way from this device is never lost to it. */
 export function emptyOldTrash(now: Date): void {
   const { accountId, phase, status } = useSyncStore.getState()
   if (accountId !== null && (phase !== 'ready' || status !== 'saved')) return
   const before = now.getTime() - TRASH_DAYS * 86_400_000
-  const old = new Set(useNoteStore.getState().notes.filter((n) => n.deletedAt && Date.parse(n.deletedAt) < before).map((n) => n.id))
+  const old = new Set(useNoteStore.getState().notes.filter((n) => n.deletedAt && Math.max(Date.parse(n.deletedAt), Date.parse(n.updatedAt) || 0) < before).map((n) => n.id))
   if (old.size) useNoteStore.setState((s) => ({ notes: s.notes.filter((n) => !old.has(n.id)) }))
 }
 
@@ -238,7 +253,8 @@ export function followRename(noteId: string, from: string, to: string): void {
   const link = new RegExp(`\\[\\[${old.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]\\]`, 'gi')
   const changed = notes.map((n) => {
     const body = n.body.replace(link, () => `[[${next}]]`)
-    return body === n.body ? n : { ...n, body }
+    // A note with no room for the longer name keeps the old link, never loses its last words.
+    return body === n.body || body.length > MAX_NOTE_CHARS ? n : { ...n, body }
   })
   if (changed.some((n, i) => n !== notes[i])) useNoteStore.setState({ notes: changed })
 }

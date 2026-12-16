@@ -194,6 +194,7 @@ interface SavedNote {
   body: string
   text_revision: number
   text_client: string
+  deleted_at: unknown
 }
 
 /** The most save-order records kept per student. Older ones are forgotten, never the one just written. */
@@ -283,7 +284,7 @@ async function saveInTransaction(db: Db, userId: string, body: SaveBody, sequenc
     const saved = new Map<string, SavedNote>()
     if (noteIds.length) {
       const found = await t.query<SavedNote>(
-        'SELECT id, title, body, text_revision, text_client FROM notes WHERE user_id = $1 AND id = ANY($2::text[])',
+        'SELECT id, title, body, text_revision, text_client, deleted_at FROM notes WHERE user_id = $1 AND id = ANY($2::text[])',
         [userId, noteIds],
       )
       for (const n of found.rows) saved.set(n.id, n)
@@ -360,7 +361,10 @@ async function saveInTransaction(db: Db, userId: string, body: SaveBody, sequenc
 
       if (note.title === undefined || note.body === undefined) {
         // Only the links changed. If the note is gone, there is nothing left to link.
-        if (old) notes.push({ ...note, title: old.title, body: old.body, textRevision: old.text_revision, textClient: old.text_client })
+        // Taking a note out of Trash counts as touching its text, so another device that still has it in
+        // Trash, and empties that, does not delete it.
+        const restored = old?.deleted_at != null && note.deletedAt === null
+        if (old) notes.push({ ...note, title: old.title, body: old.body, textRevision: restored ? revision : old.text_revision, textClient: restored ? body.clientId : old.text_client })
         else adjusted = true
         continue
       }

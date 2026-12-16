@@ -31,7 +31,7 @@ import { retryDeviceWrites, useStorageHealth } from '@/lib/storage'
 import { formatClock, parseDateKey, parseLocalIso, plural, toMinutes } from '@/lib/time'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { useSlow } from '@/lib/useSlow'
-import { archiveNote, followRename, trashNote } from '@/store/actions'
+import { archiveNote, followRename, moveNote, trashNote } from '@/store/actions'
 import { useAuthStore } from '@/store/useAuthStore'
 import { useNoteStore } from '@/store/useNoteStore'
 import { useUiStore } from '@/store/useUiStore'
@@ -92,7 +92,10 @@ export function NoteView(p: Props) {
   const showToast = useUiStore((s) => s.showToast)
   const quiet = useUiStore((s) => s.quiet)
   const setQuiet = useUiStore((s) => s.setQuiet)
-  const other = useUiStore((s) => s.noteConflicts[note.id])
+  // Either of two versions offers to compare them. `mine` is the one written on this device.
+  const mine = useUiStore((s) => (note.id in s.noteConflicts ? note.id : Object.keys(s.noteConflicts).find((k) => s.noteConflicts[k] === note.id)))
+  const theirs = useUiStore((s) => (mine ? s.noteConflicts[mine] : undefined))
+  const other = mine === note.id ? theirs : mine
   const [menu, setMenu] = useState<{ kind: 'more' | 'contents' | 'course' | 'class' | 'task'; anchor: PopoverAnchor } | null>(null)
   const [comparing, setComparing] = useState(false)
   const [printing, setPrinting] = useState(false)
@@ -225,10 +228,7 @@ export function NoteView(p: Props) {
   }
 
   const setCourse = (courseId: string | undefined) => {
-    if (courseId === note.courseId) return
-    // A class and a task belong to their course.
-    const task = p.tasks.find((t) => t.id === note.taskId)
-    updateNote(note.id, { courseId, sessionId: undefined, sessionDate: undefined, ...(note.taskId && task?.courseId !== courseId ? { taskId: null } : {}) })
+    moveNote(note.id, courseId)
   }
   const meetings = p.course ? recentMeetings(p.sessions.filter((s) => s.courseId === p.course!.id), p.now) : []
   const task = p.tasks.find((t) => t.id === note.taskId)
@@ -343,6 +343,7 @@ export function NoteView(p: Props) {
               readOnly={readOnly}
               index={index}
               onChange={(body) => updateNote(note.id, { body })}
+              stored={() => useNoteStore.getState().notes.find((n) => n.id === note.id)?.body}
               onOpen={open}
               onLeaveUp={() => {
                 const el = title.current
@@ -434,7 +435,7 @@ export function NoteView(p: Props) {
           ]}
         />
       ) : null}
-      {comparing && other ? <Compare mineId={note.id} theirsId={other} onClose={() => setComparing(false)} /> : null}
+      {comparing && mine && theirs ? <Compare mineId={mine} theirsId={theirs} onClose={() => setComparing(false)} /> : null}
       {printing
         ? createPortal(
             <div className="nbk-print">

@@ -108,8 +108,21 @@ export const setSubject = (db: Db, id: string, subjectId: string | null, now = D
 export const markOpened = (db: Db, id: string, now = Date.now()) => patch(db, id, { lastOpenedAt: now }, false, now)
 
 /** Removes the document, its pages and its queued writes in one transaction. All or nothing. */
-export async function deleteDoc(db: Db, id: string): Promise<void> {
+/**
+ * Deletes a notebook from Trash, if it is still there now: another tab may have put it back. With `before`,
+ * only when it was neither trashed nor written in since then. Says whether it went.
+ */
+export const purgeDoc = (db: Db, id: string, before = Infinity): Promise<boolean> => remove(db, id, (d) => !!d.deletedAt && Math.max(d.deletedAt, d.updatedAt) < before)
+
+export const deleteDoc = async (db: Db, id: string): Promise<void> => void (await remove(db, id, () => true))
+
+async function remove(db: Db, id: string, when: (doc: DocMeta) => boolean): Promise<boolean> {
   const tx = db.transaction(['docs', 'pages', 'outbox'], 'readwrite')
+  const doc = await tx.objectStore('docs').get(id)
+  if (!doc || !when(doc)) {
+    await tx.done
+    return false
+  }
   await tx.objectStore('docs').delete(id)
   for (const store of ['pages', 'outbox'] as const) {
     let cur = await tx.objectStore(store).index('by-doc').openCursor(id)
@@ -119,4 +132,5 @@ export async function deleteDoc(db: Db, id: string): Promise<void> {
     }
   }
   await tx.done
+  return true
 }

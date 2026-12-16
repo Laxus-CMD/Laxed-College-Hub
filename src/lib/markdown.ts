@@ -37,7 +37,7 @@ export const CALLOUTS: Record<string, string> = { definition: 'Definition', exam
 export const calloutName = (kind: string): string => CALLOUTS[kind] ?? kind[0]!.toUpperCase() + kind.slice(1)
 
 const INLINE =
-  /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)|(\b_[^_\s][^_]*_\b)|(\[([^\]]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\))|(~~[^~]+~~)|(==[^=\s](?:[^=]*[^=\s])?==)|(\[\[([^[\]\n]{1,200})\]\])|(\$)|(\\[!-/:-@[-`{-~])/
+  /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)|(\b_[^_\s][^_]*_\b)|(\[([^\]]{1,500})\]\(((?:https?:\/\/|mailto:)[^\s)]+)\))|(~~[^~]+~~)|(==[^=\s](?:[^=]*[^=\s])?==)|(\[\[([^[\]\n]{1,200})\]\])|(\$)|(\\[!-/:-@[-`{-~])/
 
 export function parseInline(src: string): Inline[] {
   const out: Inline[] = []
@@ -181,7 +181,9 @@ const LINE_START = /^(?:#{1,6}\s+|>\s*(?:\[![a-z]+\]\s*)?|[-*+]\s+(?:\[[ xX]\]\s
 
 /** One line of a note as plain words: no marks, and links by their text. */
 export const plainLine = (line: string): string =>
+  // No line shown as plain words needs more, and a pathological one must not hold up the list.
   line
+    .slice(0, 2000)
     .trim()
     .replace(LINE_START, '')
     .replace(/\[\[([^[\]]+)\]\]/g, '$1')

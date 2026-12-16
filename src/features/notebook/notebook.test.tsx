@@ -106,6 +106,20 @@ describe('renaming and Trash', () => {
     expect(get('b')!.body).toBe('See [[Trees]].')
   })
 
+  it('never cuts another note short to make room for a longer name', () => {
+    const body = `${'x'.repeat(99_980)} [[Trees]] end`
+    useNoteStore.setState((s) => ({ notes: [...s.notes, note('full', 'Full', body)] }))
+    followRename('a', 'Trees', 'A very much longer name for trees')
+    expect(get('full')!.body).toBe(body)
+  })
+
+  it('keeps a note in Trash that was written in since', () => {
+    const later = new Date(NOW.getTime() + 20 * 86_400_000).toISOString()
+    useNoteStore.setState((s) => ({ notes: s.notes.map((n) => (n.id === 'bin' ? { ...n, updatedAt: later } : n)) }))
+    emptyOldTrash(new Date(NOW.getTime() + 31 * 86_400_000))
+    expect(get('bin')).toBeDefined()
+  })
+
   it('deletes only what has been in Trash for 30 days', () => {
     emptyOldTrash(new Date(NOW.getTime() + 29 * 86_400_000))
     expect(get('bin')).toBeDefined()
@@ -157,7 +171,8 @@ describe('the Notebook', () => {
     expect(await title()).toHaveValue('Trees')
     expect(window.location.hash).toBe('#notes/a')
     act(() => useUiStore.getState().selectNote('not there'))
-    expect(window.location.hash).toBe('#notes')
+    // Gone, so the last one that can be shown is.
+    await waitFor(() => expect(window.location.hash).toBe('#notes/a'))
   })
 
   it('makes a note with one key in the course being looked at, and drops it if nothing is written', async () => {
@@ -217,9 +232,55 @@ describe('the Notebook', () => {
     await userEvent.click(screen.getByText('Limits'))
     expect(await title()).toHaveValue('Limits')
     expect(screen.queryByRole('searchbox')).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: /notes/i }))
+    const steps = window.history.length
+    await userEvent.click(screen.getByRole('button', { name: 'Notes' }))
     expect(await screen.findByRole('searchbox')).toBeInTheDocument()
-    expect(window.location.hash).toBe('#notes')
+    await waitFor(() => expect(window.location.hash).toBe('#notes'))
+    // The step into the note was taken back, not added to.
+    expect(window.history.length).toBe(steps)
+  })
+
+  it('never clears away a note that was already there, however empty', async () => {
+    useNoteStore.setState((s) => ({ notes: [note('bare', '', ''), ...s.notes] }))
+    window.history.replaceState(null, '', '#notes/bare')
+    render(<NotebookPage />)
+    await title()
+    act(() => useUiStore.getState().selectNote('a'))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(get('bare')).toBeDefined()
+  })
+
+  it('shows the list whenever no note is open, even if it was hidden', async () => {
+    useNotebook.setState({ listHidden: true })
+    useNoteStore.setState({ notes: [] })
+    useUiStore.getState().setQuiet(true)
+    render(<NotebookPage />)
+    expect(await screen.findByRole('searchbox')).toBeInTheDocument()
+    expect(useUiStore.getState().quiet).toBe(false)
+  })
+
+  it('moves a note to another course with an Undo that brings everything back', async () => {
+    useNoteStore.getState().updateNote('a', { sessionId: 's-cs101', sessionDate: '2026-10-26', taskId: 't-x' })
+    render(<NotebookPage />)
+    await title()
+    const u = userEvent.setup()
+    await u.click(screen.getByRole('button', { name: 'Options for Trees' }))
+    await u.click(screen.getByRole('menuitem', { name: 'Move to course' }))
+    await u.click(screen.getByRole('menuitemradio', { name: 'MATH 201' }))
+    expect(get('a')).toMatchObject({ courseId: 'c-math201', sessionId: undefined, taskId: null })
+    act(() => useUiStore.getState().toast!.undo!())
+    expect(get('a')).toMatchObject({ courseId: 'c-cs101', sessionId: 's-cs101', sessionDate: '2026-10-26', taskId: 't-x' })
+  })
+
+  it('hands the keyboard to the next row when one goes to Trash', async () => {
+    render(<NotebookPage />)
+    await title()
+    const row = document.querySelector<HTMLElement>('[data-note-row]')!
+    row.focus()
+    fireEvent.keyDown(row, { key: 'Delete' })
+    await waitFor(() => expect(listed()).toHaveLength(1))
+    expect(get('a')!.deletedAt).toBeTruthy()
+    expect(document.activeElement).toHaveTextContent('Limits')
   })
 
   it('finds any note with Ctrl+K, or starts one with that name', async () => {

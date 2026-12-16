@@ -27,17 +27,20 @@ export function cellsOf(row: string): Cell[] {
   return out
 }
 
-export const isDivider = (row: string) => /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(row) && row.includes('-')
+export const isDivider = (row: string) => row.includes('-') && /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$/.test(row.trim())
 
 export function alignments(divider: string): ('left' | 'center' | 'right' | undefined)[] {
   return cellsOf(divider).map(({ text }) => (/^:-*:$/.test(text) ? 'center' : text.endsWith(':') ? 'right' : text.startsWith(':') ? 'left' : undefined))
 }
 
+/** One long cell does not push every row out to its width. */
+const WIDEST = 40
+
 /** The same table with every column as wide as its widest cell, and every row with every column. */
 export function formatTable(rows: string[]): string[] {
   const cells = rows.map((r) => cellsOf(r).map((c) => c.text.replace(/\|/g, '\\|')))
   const columns = Math.max(...cells.map((c) => c.length))
-  const widths = Array.from({ length: columns }, (_, i) => Math.max(3, ...cells.map((c, r) => (r === 1 ? 3 : [...(c[i] ?? '')].length))))
+  const widths = Array.from({ length: columns }, (_, i) => Math.min(WIDEST, Math.max(3, ...cells.map((c, r) => (r === 1 ? 3 : [...(c[i] ?? '')].length)))))
   return cells.map((c, r) => {
     const parts = widths.map((w, i) => {
       const t = c[i] ?? (r === 1 ? '---' : '')

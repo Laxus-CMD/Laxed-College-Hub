@@ -6,10 +6,10 @@ import { openNoteForSession } from '@/features/notes/startNote'
 import { noteInAddress, openDocument, openNote } from '@/lib/route'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { useNow } from '@/lib/useNow'
-import { archiveNote, emptyOldTrash, followRename, trashNote } from '@/store/actions'
+import { archiveNote, emptyOldTrash, followRename, moveNote, trashNote } from '@/store/actions'
 import { useScheduleStore as useTermSchedule, useTaskStore as useTermTasks } from '@/store/scoped'
 import { browse, initial, useTerm } from '@/store/terms'
-import { useNoteStore } from '@/store/useNoteStore'
+import { untouched, useNoteStore } from '@/store/useNoteStore'
 import { useScheduleStore } from '@/store/useScheduleStore'
 import { useSettingsStore } from '@/store/useSettingsStore'
 import { useUiStore } from '@/store/useUiStore'
@@ -23,7 +23,16 @@ import { QuickFind } from './QuickFind'
 import { useNotebook } from './useNotebook'
 import './notebook.css'
 
+/** Marks a step from the list into a note, so leaving it can take that same step back. */
+const FROM_LIST = { fromList: true }
+const cameFromList = () => (window.history.state as { fromList?: boolean } | null)?.fromList === true
+
 const sameAddress = (id: string | null) => {
+  if (id === null && cameFromList()) {
+    // One step back, however often this is asked before the browser has taken it.
+    window.history.replaceState(null, '')
+    return window.history.back()
+  }
   const hash = id ? `#notes/${id}` : '#notes'
   if (window.location.hash !== hash) window.history.replaceState(window.history.state, '', hash)
 }
@@ -64,7 +73,9 @@ export default function NotebookPage() {
     const t = termOf(e.courseId)
     return t === undefined || t === term.id
   }
-  const noteEntries = notes.map(entryOfNote)
+  // The list can be a moment behind the words being typed; the note itself never is.
+  const listed = useDeferredValue(notes)
+  const noteEntries = listed.map(entryOfNote)
   const inkEntries = [...ink.docs, ...ink.archived, ...ink.trash].map(entryOfDoc)
   const entries = [...noteEntries, ...inkEntries].filter(here)
 
@@ -74,7 +85,7 @@ export default function NotebookPage() {
   const visible = entries.filter((e) => inScope(e, shown))
   let groups: { label: string; entries: Row[] }[]
   if (terms.length) {
-    const byId = new Map(notes.map((n) => [n.id, n]))
+    const byId = new Map(listed.map((n) => [n.id, n]))
     const hits = visible.flatMap((e): { row: Row; score: number }[] => {
       const course = courseMap.get(e.courseId ?? '')
       if (e.kind === 'note') {
@@ -115,12 +126,18 @@ export default function NotebookPage() {
     if (selectedId && !chosen) {
       // The note is gone: deleted here, or on another device.
       useUiStore.getState().selectNote(null)
-      sameAddress(null)
     } else if (selectedId !== at && (selectedId || at) && (window.location.hash.startsWith('#notes') || window.location.hash === '#library')) sameAddress(selectedId)
   }, [selectedId, chosen])
   useEffect(() => {
-    if (activeId) setLast(activeId)
-  }, [activeId, setLast])
+    if (!activeId) {
+      // Nothing to focus on, so nothing stays hidden for it.
+      useUiStore.getState().setQuiet(false)
+      return
+    }
+    setLast(activeId)
+    // Opened by itself or by hand, the open note is the selected one: sync needs to know which it is.
+    if (useUiStore.getState().selectedNoteId === null && wide) useUiStore.getState().selectNote(activeId)
+  }, [activeId, selectedId, setLast, wide])
 
   // A note left without a word in it was only a click, and goes without a trace.
   const openId = useRef<string | undefined>(undefined)
@@ -133,7 +150,7 @@ export default function NotebookPage() {
       window.setTimeout(() => {
         if (openId.current === activeId) return
         const note = useNoteStore.getState().notes.find((n) => n.id === activeId)
-        if (note && !note.deletedAt && isBlank(note, useScheduleStore.getState().courses)) removeNote(activeId)
+        if (note && untouched.has(activeId) && !note.deletedAt && !note.archivedAt && isBlank(note, useScheduleStore.getState().courses)) removeNote(activeId)
       })
     }
   }, [activeId, removeNote])
@@ -145,13 +162,19 @@ export default function NotebookPage() {
 
   // --- Doing things ---
 
+  /** Opens a note from the list. On a phone that is a step forward, and leaving the note is the step back. */
+  const show = (id: string) => {
+    const stepping = !wide && noteInAddress() === null
+    openNote(id)
+    if (stepping) window.history.replaceState(FROM_LIST, '')
+  }
   const create = (data: Parameters<typeof addNote>[0] = {}) => {
-    if (past) return
+    if (past) return showToast({ message: `${term.name} is over. Switch to the current term to add a note.` })
     const id = addNote({ courseId: courseOf(shown), ...data })
     if (shown === 'archive' || shown === 'trash') setScope('all')
     else setQuery('')
     setOpened({ id, how: 'fresh' })
-    openNote(id)
+    show(id)
   }
   const duplicate = (note: Note) => {
     const id = addNote({ title: `${noteTitle(note)} copy`.slice(0, 120), body: note.body, courseId: note.courseId, sessionId: note.sessionId, sessionDate: note.sessionDate, ...(canFile && note.taskId ? { taskId: note.taskId } : {}) })
@@ -171,7 +194,7 @@ export default function NotebookPage() {
       if (e.deletedAt === null) openDocument(e.id)
       return
     }
-    openNote(e.id)
+    show(e.id)
   }
 
   const actions: EntryActions = {
@@ -183,7 +206,7 @@ export default function NotebookPage() {
       setOpened({ id: e.id, how: 'write' })
       open(e)
       // Already open: nothing remounts, so put the cursor in it here.
-      if (e.id === activeId) document.querySelector<HTMLElement>('.nt-editor .cm-content')?.focus()
+      if (e.id === activeId) document.querySelector<HTMLElement>('[data-note-scroll] [aria-label="Note text"]')?.focus()
     },
     rename: (e, title) => {
       if (e.kind === 'ink') return onInk((db) => registry.renameDoc(db, e.id, title))
@@ -196,8 +219,14 @@ export default function NotebookPage() {
       const note = notes.find((n) => n.id === e.id)
       if (note) duplicate(note)
     },
-    move: (e, to) =>
-      e.kind === 'ink' ? onInk((db) => registry.setSubject(db, e.id, to ?? null)) : to !== e.courseId && updateNote(e.id, { courseId: to, sessionId: undefined, sessionDate: undefined, ...(canFile ? { taskId: null } : {}) }),
+    move: (e, to) => {
+      if (to === e.courseId) return
+      if (e.kind === 'note') return moveNote(e.id, to, true)
+      onInk(
+        (db) => registry.setSubject(db, e.id, to ?? null),
+        () => showToast({ message: to ? `Moved to ${courseMap.get(to)?.code ?? 'its course'}.` : 'Moved out of its course.', undo: () => onInk((db) => registry.setSubject(db, e.id, e.courseId ?? null)) }),
+      )
+    },
     archive: (e) => {
       if (e.kind === 'note') return archiveNote(e.id, !e.archived)
       onInk(
@@ -213,7 +242,7 @@ export default function NotebookPage() {
       )
     },
     restore: (e) => (e.kind === 'ink' ? onInk((db) => registry.trashDoc(db, e.id, false)) : updateNote(e.id, { deletedAt: null })),
-    erase: (e) => (e.kind === 'ink' ? onInk((db) => registry.deleteDoc(db, e.id)) : removeNote(e.id)),
+    erase: (e) => (e.kind === 'ink' ? onInk((db) => registry.purgeDoc(db, e.id)) : removeNote(e.id)),
     backup: (e) => void saveBackup(e.id, e.title).catch(() => showToast({ message: 'The backup could not be made. Your notebook is unchanged.' })),
   }
 
@@ -223,7 +252,7 @@ export default function NotebookPage() {
     const docs = gone.filter((e) => e.kind === 'ink')
     if (docs.length)
       onInk(async (db) => {
-        for (const d of docs) await registry.deleteDoc(db, d.id)
+        for (const d of docs) await registry.purgeDoc(db, d.id)
       })
   }
 
@@ -310,10 +339,10 @@ export default function NotebookPage() {
 
   const back = () => {
     useUiStore.getState().selectNote(null)
-    sameAddress(null)
     window.setTimeout(() => focusRow(activeId))
   }
-  const listShown = wide ? !listHidden && !quiet : !chosen
+  // With no note open there is nothing to make room for, and no button to bring the list back with.
+  const listShown = wide ? !active || (!listHidden && !quiet) : !chosen
   const noteShown = wide || !!chosen
 
   return (
@@ -333,6 +362,7 @@ export default function NotebookPage() {
           courseMap={courseMap}
           now={now}
           db={ink.db}
+          ink={ink}
           canWrite={!past}
           canFile={canFile}
           upcoming={upcoming && { ...upcoming, course: courseMap.get(upcoming.session.courseId) }}

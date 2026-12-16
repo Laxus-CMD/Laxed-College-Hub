@@ -31,15 +31,20 @@ export async function sha256Hex(bytes: ArrayBuffer | Uint8Array): Promise<string
 export async function putAsset(db: Db, bytes: ArrayBuffer, mime: string, now = Date.now()): Promise<string> {
   const hash = await sha256Hex(bytes)
   const tx = db.transaction('assets', 'readwrite')
-  if (!(await tx.store.get(hash))) await tx.store.put({ hash, mime, bytes, size: bytes.byteLength, createdAt: now })
+  // Adding the same file again counts as new, so a cleanup does not take it before its page is saved.
+  const had = await tx.store.get(hash)
+  await tx.store.put(had ? { ...had, createdAt: now } : { hash, mime, bytes, size: bytes.byteLength, createdAt: now })
   await tx.done
   return hash
 }
 
 export const getAsset = (db: Db, hash: string) => db.get('assets', hash)
 
-/** Deletes pictures no page uses any more. Run when the library opens, never while a page can still be undone. */
-export async function gcAssets(db: Db): Promise<number> {
+/**
+ * Deletes pictures no page uses any more, if they were added before `before`. Never run while any notebook
+ * is open for writing: Undo there can still bring one back. See `tidy`.
+ */
+export async function gcAssets(db: Db, before = Infinity): Promise<number> {
   const used=new Set<string>()
   const tx=db.transaction(['pages','assets'],'readwrite')
   const assets=tx.objectStore('assets')
@@ -53,7 +58,7 @@ export async function gcAssets(db: Db): Promise<number> {
   }
   let removed = 0
   for(const key of await assets.getAllKeys()){
-    if (!used.has(key)) {
+    if (!used.has(key) && ((await assets.get(key))?.createdAt ?? 0) < before) {
       await assets.delete(key)
       removed++
     }

@@ -702,6 +702,17 @@ describe('note details (Notebook)', () => {
     expect((await s.load()).notes).toEqual([base])
   })
 
+  it('does not let a device that still has a note in Trash delete it after another put it back', async () => {
+    const s = await student()
+    await s.save({ upsert: { notes: [{ ...base, deletedAt: when }] } })
+    const before = s.state.revision
+    const { title: _t, body: _b, ...links } = base
+    await s.save({ upsert: { notes: [{ ...links, deletedAt: null }] } })
+    const late = await s.send({ clientId: 'late-tab-xx', remove: { notes: ['n1'] } }, before)
+    expect(late.status).toBe(200)
+    expect((await s.load()).notes).toEqual([base])
+  })
+
   it('refuses a time or a task id it cannot read, and saves nothing', async () => {
     const s = await student()
     for (const bad of [{ deletedAt: 'yesterday' }, { taskId: 'a b' }, { pinned: 'yes' }]) {

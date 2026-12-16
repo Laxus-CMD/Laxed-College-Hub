@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { gcAssets, putAsset } from '@/docs/assets'
+import { putAsset } from '@/docs/assets'
 import type { Db } from '@/docs/db'
-import { createDoc, deleteDoc, listDocs } from '@/docs/registry'
+import { createDoc } from '@/docs/registry'
+import { tidy } from '@/docs/tidy'
 import { currentOwner, useDocsStore } from '@/docs/useDocsStore'
 import { uid } from '@/docs/pages'
 import { openDocument } from '@/lib/route'
@@ -16,7 +17,7 @@ export function useInk() {
   const account = useAuthStore((s) => s.account?.id)
   const guest = useAuthStore((s) => s.guest)
   const state = useDocsStore()
-  const { open, refresh, db } = state
+  const { open, refresh, db, owner } = state
 
   useEffect(() => {
     const owner = currentOwner()
@@ -33,20 +34,20 @@ export function useInk() {
 
   // Once things are quiet: what has been in Trash long enough goes, then pictures nothing uses any more.
   useEffect(() => {
-    if (!db) return
+    if (!db || !owner) return
     const timer = window.setTimeout(() => {
-      void (async () => {
-        const before = Date.now() - TRASH_DAYS * 86_400_000
-        const old = (await listDocs(db, { trashed: true })).filter((d) => d.deletedAt! < before)
-        for (const d of old) await deleteDoc(db, d.id)
-        await gcAssets(db)
-        if (old.length) await refresh()
-      })().catch(() => {})
+      void tidy(db, owner, TRASH_DAYS)
+        .then((gone) => (gone ? refresh() : undefined))
+        .catch(() => {})
     }, 60_000)
     return () => window.clearTimeout(timer)
-  }, [db, refresh])
+  }, [db, owner, refresh])
 
-  return state
+  const retry = () => {
+    const who = currentOwner()
+    if (who) void open(who).then(refresh)
+  }
+  return { ...state, retry }
 }
 
 /** Notebooks whose typed text or PDF text has every word, with the place it was found. Handwriting itself cannot be searched. */

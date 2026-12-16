@@ -331,7 +331,7 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
   }
   useEffect(()=>{
     if(!panel)return
-    const dismiss=(e:PointerEvent)=>{if(!menu.current?.contains(e.target as Node))openPanel(null)}
+    const dismiss=(e:PointerEvent)=>{const t=e.target as Element;if(!menu.current?.contains(t)&&!t.closest('[role=menu]'))openPanel(null)}
     const key=(e:KeyboardEvent)=>{if(e.key==='Escape')openPanel(null)}
     document.addEventListener('pointerdown',dismiss)
     document.addEventListener('keydown',key)

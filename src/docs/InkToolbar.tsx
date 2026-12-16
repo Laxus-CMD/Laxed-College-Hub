@@ -28,7 +28,7 @@ export function InkToolbar({pen,onPen,canUndo,canRedo,onUndo,onRedo,selected,onD
    }
  }
  useEffect(()=>{
-  const dismiss=(e:PointerEvent)=>{if(!ref.current?.contains(e.target as Node))setSettings(false)}
+  const dismiss=(e:PointerEvent)=>{const t=e.target as Element;if(!ref.current?.contains(t)&&!t.closest('[role=menu]'))setSettings(false)}
   const esc=(e:KeyboardEvent)=>{if(e.key==='Escape')setSettings(false)}
   document.addEventListener('pointerdown',dismiss);document.addEventListener('keydown',esc)
   return ()=>{document.removeEventListener('pointerdown',dismiss);document.removeEventListener('keydown',esc)}

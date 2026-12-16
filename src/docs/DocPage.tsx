@@ -6,7 +6,7 @@ import { openShelf } from '@/lib/route'
 import { useAuthStore } from '@/store/useAuthStore'
 import { Editor } from './Editor'
 import { loadDocument, type Loaded } from './pages'
-import { markOpened } from './registry'
+import { markOpened, trashDoc } from './registry'
 import { currentOwner, useDocsStore } from './useDocsStore'
 
 /**
@@ -48,8 +48,17 @@ export default function DocPage({ id }: { id: string }) {
     }
   }, [db, id])
 
+  const trashed = !!doc?.meta.deletedAt
+  const putBack = () => {
+    if (!db || !doc) return
+    trashDoc(db, id, false).then(
+      () => setLoaded((l) => (l?.id === id && l.doc ? { ...l, doc: { ...l.doc, meta: { ...l.doc.meta, deletedAt: null } } } : l)),
+      () => setLoaded({ id, owner, doc: null, failed: true }),
+    )
+  }
+
   // The editor owns the whole screen. Everything else (opening, failing, not found) sits in a plain page.
-  if (status !== 'failed' && doc && !switched) return <Editor key={doc.meta.id} db={db!} owner={owner!} initialMeta={doc.meta} initialPages={doc.pages} />
+  if (status !== 'failed' && doc && !switched && !trashed) return <Editor key={doc.meta.id} db={db!} owner={owner!} initialMeta={doc.meta} initialPages={doc.pages} />
 
   return (
     <div className="mx-auto flex min-h-svh max-w-[1180px] flex-col gap-4 px-4 py-4 sm:px-6">
@@ -69,6 +78,14 @@ export default function DocPage({ id }: { id: string }) {
         <div role="alert">
           <h1 className="text-2xl font-semibold">The account changed</h1>
           <p className="mt-1 text-muted">This notebook belongs to the account you were using. Go back to see the notebooks for this account.</p>
+        </div>
+      ) : trashed ? (
+        <div>
+          <h1 className="text-2xl font-semibold">{doc?.meta.title}</h1>
+          <p className="mt-1 text-muted">This notebook is in Trash.</p>
+          <Button variant="primary" className="mt-4" onClick={putBack}>
+            Put back
+          </Button>
         </div>
       ) : mine?.failed ? (
         <div role="alert">

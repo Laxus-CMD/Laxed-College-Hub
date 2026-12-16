@@ -158,13 +158,16 @@ const lineOf = (state: EditorState, n: number): Line | null => (n >= 1 && n <= s
 /** Numbers the items after `line` on from it, for as long as the list runs. */
 function renumber(state: EditorState, line: Line, indent: number, last: number): ChangeSpec[] {
   const out: ChangeSpec[] = []
+  let was = last - 1
   for (let l = lineOf(state, line.number + 1), n = last + 1; l; l = lineOf(state, l.number + 1)) {
     const { list } = lineKind(state, l)
     if (!list || list.indent < indent) break
     if (list.indent > indent) continue
     if (!list.ordered) break
     const digits = /\d+/.exec(l.text)!
-    if (Number(digits[0]) !== n) out.push({ from: l.from + digits.index, to: l.from + digits.index + digits[0].length, insert: String(n) })
+    // Numbers that did not follow on (years, question numbers) were chosen, and stay.
+    if (Number(digits[0]) !== ++was) break
+    if (was !== n) out.push({ from: l.from + digits.index, to: l.from + digits.index + digits[0].length, insert: String(n) })
     n++
   }
   return out
@@ -305,6 +308,8 @@ export function clampToText(state: EditorState, head: number): number {
 function tableAt(state: EditorState, pos: number): { from: number; to: number; rows: string[]; row: number } | null {
   for (let n: ReturnType<typeof syntaxTree>['topNode'] | null = syntaxTree(state).resolveInner(pos, -1); n; n = n.parent) {
     if (n.name !== 'Table') continue
+    // Inside a quote or a list every row has a start of its own. Those stay as they were typed.
+    if (n.parent?.name !== 'Document') return null
     const from = state.doc.lineAt(n.from).from
     const to = state.doc.lineAt(n.to).to
     return { from, to, rows: state.sliceDoc(from, to).split('\n'), row: state.doc.lineAt(pos).number - state.doc.lineAt(from).number }

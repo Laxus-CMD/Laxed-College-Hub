@@ -3,6 +3,7 @@ import { useBrowse } from '@/store/terms'
 import { accountsApi, ApiError, request, type Account } from '@/features/auth/api'
 import { API_FEATURES, type ApiFeature, type Task } from '@/types'
 import { uid } from '@/lib/cn'
+import { flushEditors } from '@/lib/unsaved'
 import { retryDeviceWrites, setDeviceStorage } from '@/lib/storage'
 import { useAuthStore } from '@/store/useAuthStore'
 import { useGradeStore } from '@/store/useGradeStore'
@@ -378,6 +379,7 @@ export class SyncEngine {
         open.base = res.data ? this.fromServer(res.data) : apply(open.base, changes)
         open.revision = res.revision
         dropPendingIfSame(p)
+        this.sayCopies(res.noteCopies)
         saved++
       } catch (err) {
         if (epoch !== this.epoch) break
@@ -427,6 +429,7 @@ export class SyncEngine {
   /** Stops syncing the open account. Anything unsaved stays in this browser for next time. */
   private leave(): void {
     clearTimeout(this.timer)
+    flushEditors()
     this.keepNow()
     this.open_ = null
     this.touched = null
@@ -436,7 +439,7 @@ export class SyncEngine {
     this.firstUnsavedAt = 0
     // Undo, open dialogs, selections and the term being browsed belong to the data that is leaving.
     useBrowse.setState({ id: undefined })
-    useUiStore.setState({ dialog: null, drawerSessionId: null, taskCourse: '', selectedNoteId: null, flashTaskId: null, toast: null })
+    useUiStore.setState({ dialog: null, drawerSessionId: null, taskCourse: '', selectedNoteId: null, noteConflicts: {}, flashTaskId: null, toast: null })
   }
 
   /** The session cookie belongs to someone else now. Show that account instead. */
@@ -785,6 +788,8 @@ export class SyncEngine {
 
   /** Takes the server's version, and puts edits made since `sent` back on top. */
   private rebase(open: Open, sent: Doc, data: ServerDoc, noteCopies: Record<string, string> = {}, withhold: readonly ApiFeature[] = []): void {
+    // The last words typed belong to this device's version. Later, the editor may be showing the other one.
+    flushEditors()
     const now = readStores()
     const server = this.fromServer(data)
     const next = apply(server, withoutGated(diff(sent, now), withhold), noteCopies)
@@ -797,10 +802,15 @@ export class SyncEngine {
       const copy = ui.selectedNoteId ? noteCopies[ui.selectedNoteId] : undefined
       if (copy) ui.selectNote(copy)
     }
-    if (Object.keys(noteCopies).length) {
-      useUiStore.setState((s) => ({ noteConflicts: { ...s.noteConflicts, ...Object.fromEntries(Object.entries(noteCopies).map(([original, copy]) => [copy, original])) } }))
-      useUiStore.getState().showToast({ message: 'A note was also edited on another device. Both versions were kept.' })
-    }
+    this.sayCopies(noteCopies)
+  }
+
+  /** Remembers which notes are two versions of one, so they can be compared, and says so. */
+  private sayCopies(noteCopies: Record<string, string> = {}): void {
+    const pairs = Object.entries(noteCopies).map(([original, copy]) => [copy, original])
+    if (!pairs.length) return
+    useUiStore.setState((s) => ({ noteConflicts: { ...s.noteConflicts, ...Object.fromEntries(pairs) } }))
+    useUiStore.getState().showToast({ message: 'A note was also edited on another device. Both versions were kept.' })
   }
 
   // --- Helpers --------------------------------------------------------------

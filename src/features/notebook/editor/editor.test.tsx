@@ -4,9 +4,12 @@ import { EditorState } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
 import { act, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushEditors } from '@/lib/unsaved'
 import { MAX_NOTE_CHARS } from '@/sync/doc'
 import { backspace, enter, indent, insertLink, newRow, nextCell, outdent, setLines, styleAt, togglePhrase, toggleTask } from './commands'
-import { noteLanguage } from './language'
+import { parseInline, plainPreview } from '@/lib/markdown'
+import { isDivider } from '@/lib/noteTable'
+import { noteLanguage, noteParser } from './language'
 import NoteEditor, { type NoteEditorProps } from './NoteEditor'
 import { htmlToMarkdown, markdownToHtml } from './richText'
 
@@ -106,7 +109,47 @@ describe('tables', () => {
   })
 })
 
+describe('what is left alone', () => {
+  it('does not rewrite a table inside a quote or a list', () => {
+    for (const doc of ['> | a | b |\n> | --- | --- |\n> | c | d |', '- item\n\n  | a | b |\n  | --- | --- |\n  | c | d |']) {
+      const state = EditorState.create({ doc, selection: { anchor: doc.length - 3 }, extensions: [noteLanguage] })
+      const dispatch = vi.fn()
+      expect([nextCell, newRow].map((c) => c({ state, dispatch }))).toEqual([false, false])
+      expect(dispatch).not.toHaveBeenCalled()
+    }
+  })
+
+  it('does not pad a whole table out to one long cell', () => {
+    const rows = Array.from({ length: 100 }, () => '| a | b |').join('\n')
+    const text = `| x| | y |\n| --- | --- |\n| ${'w'.repeat(900)} | z |\n${rows}`
+    expect(run(text, nextCell).length).toBeLessThan(8000)
+  })
+
+  it('leaves numbers that were chosen, such as years', () => {
+    expect(run('1990. War begins|\n1995. War ends', enter)).toBe('1990. War begins\n1991. |\n1995. War ends')
+  })
+
+  it('reads a pathological note in well under a second', () => {
+    const t = performance.now()
+    for (const s of ['['.repeat(1e5), '[[a'.repeat(33_000), '[0, 1) '.repeat(14_000), `a${' '.repeat(1e5)}b`]) {
+      plainPreview(s)
+      parseInline(s)
+      isDivider(s)
+      noteParser.parse(s)
+    }
+    expect(performance.now() - t).toBeLessThan(4000)
+  })
+})
+
 describe('moving text between apps', () => {
+  it('does not run the words of neighbouring blocks together', () => {
+    const md = (h: string) => htmlToMarkdown(h, '')
+    expect(md('<table><tr><td><p>One</p><p>Two</p></td><td><ul><li>x</li><li>y</li></ul></td></tr></table>')).toContain('| One Two | x y |')
+    expect(md('<ul><li><p>First para</p><p>Second para</p></li></ul>')).toBe('- First para Second para')
+    expect(md('<ul><li><div>Parent<ul><li>child</li></ul></div></li></ul>')).toContain('Parent child')
+    expect(md('<table><tr><td><h1>Title</h1><p>Hello</p><p>World</p></td></tr></table>')).toBe('# Title\n\nHello\n\nWorld')
+  })
+
   it('keeps the structure of pasted text and drops the rest', () => {
     const html =
       '<b id="docs-internal-guid-1" style="font-weight:normal"><h2><span style="font-weight:400">Heaps</span></h2><p>A <span style="font-weight:700">complete</span> tree.</p><ul><li><p>max</p><ul><li><p>root</p></li></ul></li><li>min</li></ul></b>'
@@ -220,6 +263,25 @@ describe('the editor', () => {
     // Undo takes back the student's own words, never the other device's.
     act(() => void undo(view!))
     expect(view!.state.doc.toString()).toBe('NEW alpha beta')
+  })
+
+  it('puts only what was typed into a note that changed underneath, never the older text over it', () => {
+    let now = 'alpha'
+    const p = props({ body: 'alpha', stored: () => now, onChange: vi.fn((t: string) => void (now = t)) })
+    const { unmount } = render(<NoteEditor {...p} />)
+    act(() => view!.dispatch({ selection: { anchor: 5 } }))
+    type(' mine')
+    now = 'THEIRS alpha'
+    unmount()
+    expect(now).toBe('THEIRS alpha mine')
+  })
+
+  it('hands over the last words when someone is about to replace the notes', () => {
+    const p = props()
+    render(<NoteEditor {...p} />)
+    type(' two')
+    act(() => flushEditors())
+    expect(p.onChange).toHaveBeenLastCalledWith('one two')
   })
 
   it('remembers undo when coming back to a note, but not for someone else', () => {
