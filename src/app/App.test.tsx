@@ -117,7 +117,7 @@ describe('Navigation and search', () => {
       ['Schedule', 'Schedule'],
       ['Tasks & Assignments', 'Tasks & Assignments'],
       ['Grade & GPA Calculator', 'Grade & GPA Calculator'],
-      ['Notebook', 'All notes'],
+      ['Notebook', 'Folders'],
       ['Overview', 'Good morning'],
     ]
     for (const [link, heading] of pages) {
@@ -382,6 +382,7 @@ describe('Notes', () => {
     const u = user()
     render(<App />)
     await u.click(screen.getByRole('link', { name: 'Notebook' }))
+    await u.click(await screen.findByRole('link', { name: 'Notes' }))
     await u.click(await screen.findByRole('button', { name: 'New note (N)' }))
     const title = await screen.findByRole('textbox', { name: 'Title' })
     expect(title).toHaveFocus()

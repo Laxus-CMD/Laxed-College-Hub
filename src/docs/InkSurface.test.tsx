@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createRef } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { History, newPage, type Page } from './ink'
@@ -17,7 +17,7 @@ function setup(initial: Pen = pen, start: Page = newPage('p1')) {
   const history = new History()
   const controls = createRef<InkControls>()
   let current = start
-  const ui = () => <InkSurface db={null} page={current} history={history} pen={p} controls={controls} onCommit={(n) => { commits.push(n); current = n }} />
+  const ui = () => <main><InkSurface db={null} page={current} history={history} pen={p} controls={controls} onCommit={(n) => { commits.push(n); current = n }} /></main>
   const view = render(ui())
   const canvas = () => screen.getByRole('img')
   const rerender = () => view.rerender(ui())
@@ -70,6 +70,18 @@ describe('InkSurface', () => {
     expect(commits).toHaveLength(1)
   })
 
+  it('with a pen for writing, a finger moves the page instead', () => {
+    const t = setup({ ...pen, stylusOnly: true })
+    const c = t.canvas()
+    const main = c.closest('main')!
+    expect(c.style.touchAction).toBe('none')
+    fireEvent.pointerDown(c, { pointerId: 1, pointerType: 'touch', clientX: 100, clientY: 300, button: 0 })
+    fireEvent.pointerMove(c, { pointerId: 1, pointerType: 'touch', clientX: 100, clientY: 220 })
+    expect(main.scrollTop).toBe(80)
+    fireEvent.pointerUp(c, { pointerId: 1, pointerType: 'touch', clientX: 100, clientY: 220 })
+    expect(t.commits).toHaveLength(0)
+  })
+
   it('ignores the right mouse button', () => {
     const { commits, canvas } = setup()
     fireEvent.pointerDown(canvas(), { pointerId: 1, pointerType: 'mouse', clientX: 10, clientY: 10, button: 2 })
@@ -117,36 +129,70 @@ describe('InkSurface', () => {
     expect(commits[1]!.strokes).toHaveLength(2)
   })
 
-  describe('selection', () => {
-    const lassoAround = (t: ReturnType<typeof setup>) => {
+  describe('held still', () => {
+    const wobbly = (c: Element) => {
+      fireEvent.pointerDown(c, { pointerId: 1, pointerType: 'mouse', clientX: 100, clientY: 100, button: 0 })
+      for (let i = 1; i <= 20; i++) fireEvent.pointerMove(c, { pointerId: 1, pointerType: 'mouse', clientX: 100 + i * 15, clientY: 100 + Math.sin(i) * 5 })
+    }
+    const ys = (p: Page) => new Set(p.strokes[0]!.pts.filter((_, i) => i % 3 === 1))
+    it('a wobbly line is straightened, and its end follows the pen until it lifts', () => {
+      vi.useFakeTimers()
+      const t = setup()
+      wobbly(t.canvas())
+      vi.advanceTimersByTime(600)
+      fireEvent.pointerMove(t.canvas(), { pointerId: 1, pointerType: 'mouse', clientX: 500, clientY: 104 })
+      fireEvent.pointerUp(t.canvas(), { pointerId: 1, pointerType: 'mouse', clientX: 500, clientY: 104 })
+      vi.useRealTimers()
+      expect(t.commits).toHaveLength(1)
+      expect(ys(t.commits[0]!).size).toBe(1)
+      expect(t.commits[0]!.strokes[0]!.pts.at(-3)).toBeCloseTo(500, 0)
+    })
+    it('lifted at once, it stays as it was drawn', () => {
+      const t = setup()
+      wobbly(t.canvas())
+      fireEvent.pointerUp(t.canvas(), { pointerId: 1, pointerType: 'mouse', clientX: 400, clientY: 104 })
+      expect(ys(t.commits[0]!).size).toBeGreaterThan(3)
+    })
+  })
+
+  it('a fast eraser misses nothing between two reports', () => {
+    const t = setup()
+    stroke(t.canvas(), [400, 50], [400, 60])
+    t.usePen({ ...pen, tool: 'eraser', radius: 4 })
+    stroke(t.canvas(), [100, 55], [700, 55])
+    expect(t.commits.at(-1)!.strokes).toHaveLength(0)
+  })
+
+    describe('selection', () => {
+    const boxAround = (t: ReturnType<typeof setup>) => {
       const c = t.canvas()
       fireEvent.pointerDown(c, { pointerId: 9, pointerType: 'mouse', clientX: 50, clientY: 50, button: 0 })
-      for (const [x, y] of [[400, 50], [400, 300], [50, 300]]) fireEvent.pointerMove(c, { pointerId: 9, pointerType: 'mouse', clientX: x, clientY: y })
-      fireEvent.pointerUp(c, { pointerId: 9, pointerType: 'mouse', clientX: 50, clientY: 300 })
+      for (const [x, y] of [[200, 100], [400, 300]]) fireEvent.pointerMove(c, { pointerId: 9, pointerType: 'mouse', clientX: x, clientY: y })
+      fireEvent.pointerUp(c, { pointerId: 9, pointerType: 'mouse', clientX: 400, clientY: 300 })
     }
     const withStroke = () => {
       const t = setup()
       stroke(t.canvas(), [100, 100], [300, 200])
-      t.usePen({ ...pen, tool: 'lasso' })
+      t.usePen({ ...pen, tool: 'select' })
       return t
     }
 
-    it('a lasso around a stroke selects it and shows handles', () => {
+    it('a box around a stroke selects it and shows handles', () => {
       const t = withStroke()
-      lassoAround(t)
+      boxAround(t)
       expect(screen.getByRole('group', { name: /1 stroke selected/ })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Rotate selection' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Resize selection' })).toBeInTheDocument()
     })
 
-    it('a lasso around nothing selects nothing, and the selection only shows with the lasso tool', () => {
+    it('a box around nothing selects nothing, and the selection only shows with the select tool', () => {
       const t = withStroke()
       const c = t.canvas()
       fireEvent.pointerDown(c, { pointerId: 9, pointerType: 'mouse', clientX: 600, clientY: 600, button: 0 })
-      for (const [x, y] of [[700, 600], [700, 700], [600, 700]]) fireEvent.pointerMove(c, { pointerId: 9, pointerType: 'mouse', clientX: x, clientY: y })
-      fireEvent.pointerUp(c, { pointerId: 9, pointerType: 'mouse', clientX: 600, clientY: 700 })
+      for (const [x, y] of [[650, 650], [700, 700]]) fireEvent.pointerMove(c, { pointerId: 9, pointerType: 'mouse', clientX: x, clientY: y })
+      fireEvent.pointerUp(c, { pointerId: 9, pointerType: 'mouse', clientX: 700, clientY: 700 })
       expect(screen.queryByRole('group', { name: /selected/ })).not.toBeInTheDocument()
-      lassoAround(t)
+      boxAround(t)
       expect(screen.getByRole('group', { name: /selected/ })).toBeInTheDocument()
       t.usePen(pen)
       expect(screen.queryByRole('group', { name: /selected/ })).not.toBeInTheDocument()
@@ -154,7 +200,7 @@ describe('InkSurface', () => {
 
     it('dragging the selection moves the stroke as one undoable step', () => {
       const t = withStroke()
-      lassoAround(t)
+      boxAround(t)
       const before = t.commits.at(-1)!.strokes[0]!.pts.slice(0, 2)
       const body = screen.getByRole('group', { name: /selected/ })
       fireEvent.pointerDown(body, { pointerId: 3, pointerType: 'mouse', clientX: 150, clientY: 150, button: 0 })
@@ -171,7 +217,7 @@ describe('InkSurface', () => {
 
     it('resizing about the top-left corner and rotating both commit one step', () => {
       const t = withStroke()
-      lassoAround(t)
+      boxAround(t)
       const grow = screen.getByRole('button', { name: 'Resize selection' })
       fireEvent.pointerDown(grow, { pointerId: 4, pointerType: 'mouse', clientX: 300, clientY: 200, button: 0 })
       fireEvent.pointerMove(grow, { pointerId: 4, pointerType: 'mouse', clientX: 500, clientY: 300 })
@@ -187,16 +233,35 @@ describe('InkSurface', () => {
 
     it('a drag that does not move commits nothing', () => {
       const t = withStroke()
-      lassoAround(t)
+      boxAround(t)
       const body = screen.getByRole('group', { name: /selected/ })
       fireEvent.pointerDown(body, { pointerId: 3, pointerType: 'mouse', clientX: 150, clientY: 150, button: 0 })
       fireEvent.pointerUp(body, { pointerId: 3, pointerType: 'mouse', clientX: 150, clientY: 150 })
       expect(t.commits).toHaveLength(1)
     })
 
-    it('delete removes the selection as one undo step, and it can be undone', () => {
+    it('a tap takes the stroke under it, and a tap beside lets go', () => {
       const t = withStroke()
-      lassoAround(t)
+      stroke(t.canvas(), [200, 150], [200, 150])
+      expect(screen.getByRole('group', { name: /1 stroke selected/ })).toBeInTheDocument()
+      stroke(t.canvas(), [700, 900], [700, 900])
+      expect(screen.queryByRole('group', { name: /selected/ })).not.toBeInTheDocument()
+    })
+
+    it('copies and recolors what is chosen', () => {
+      const t = withStroke()
+      boxAround(t)
+      t.controls.current!.recolorSelection('#dc2626')
+      t.rerender()
+      act(() => t.controls.current!.duplicateSelection())
+      t.rerender()
+      expect(t.commits.at(-1)!.strokes.map((s) => s.color)).toEqual(['#dc2626', '#dc2626'])
+      expect(screen.getByRole('group', { name: /1 stroke selected/ })).toBeInTheDocument()
+    })
+
+        it('delete removes the selection as one undo step, and it can be undone', () => {
+      const t = withStroke()
+      boxAround(t)
       t.controls.current!.deleteSelection()
       expect(t.commits.at(-1)!.strokes).toHaveLength(0)
       t.controls.current!.undo()
@@ -205,7 +270,7 @@ describe('InkSurface', () => {
 
     it('a stroke dropped far off the page is brought back so it can still be grabbed', () => {
       const t = withStroke()
-      lassoAround(t)
+      boxAround(t)
       const body = screen.getByRole('group', { name: /selected/ })
       fireEvent.pointerDown(body, { pointerId: 3, pointerType: 'mouse', clientX: 150, clientY: 150, button: 0 })
       fireEvent.pointerMove(body, { pointerId: 3, pointerType: 'mouse', clientX: 150, clientY: 5000 })

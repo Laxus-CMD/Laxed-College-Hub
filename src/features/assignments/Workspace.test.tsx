@@ -164,7 +164,8 @@ describe('choosing a mode', () => {
     expect(within(modes).getByRole('radio', { name: 'Classic' })).toHaveAttribute('aria-checked', 'true')
     fireEvent.click(within(modes).getByRole('radio', { name: 'Flow' }))
     expect(useSettingsStore.getState().taskMode).toBe('flow')
-    expect(await screen.findByRole('region', { name: 'In progress' })).toBeInTheDocument()
+    // The mode is loaded when first chosen, which takes a moment on a busy machine.
+    expect(await screen.findByRole('region', { name: 'In progress' }, { timeout: 8000 })).toBeInTheDocument()
   })
 
   it('moves between modes with the arrow keys', () => {

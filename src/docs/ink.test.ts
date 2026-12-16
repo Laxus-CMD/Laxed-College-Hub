@@ -80,7 +80,7 @@ describe('notebook model', () => {
   })
 })
 
-import { boundsOf, compose, keepCentreOn, move, polygonContains, rotateAbout, scaleAbout, strokesInPolygon, transformStroke, type Affine } from './ink'
+import { boundsOf, compose, keepCentreOn, move, rotateAbout, scaleAbout, transformStroke, type Affine } from './ink'
 
 const mk = (id: string, pts: number[], size = 2): Stroke => ({ id, tool: 'pen', color: '#000', size, pts })
 const near = (a: number[], b: number[]) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i]!, 6))
@@ -105,21 +105,19 @@ describe('selection and transforms', () => {
     expect(transformStroke(mk('a', [0, 0, 1], 100), scaleAbout(100, 0, 0)).size).toBe(200)
   })
 
-  it('tests a point against a polygon', () => {
-    const sq = [0, 0, 10, 0, 10, 10, 0, 10]
-    expect(polygonContains(sq, 5, 5)).toBe(true)
-    expect(polygonContains(sq, 15, 5)).toBe(false)
-    expect(polygonContains(sq, -1, 5)).toBe(false)
-  })
-
-  it('selects strokes mostly inside the lasso, ignores a lasso that is not a shape', () => {
-    const inside = mk('in', [1, 1, 1, 2, 2, 1, 3, 3, 1])
-    const out = mk('out', [50, 50, 1, 60, 60, 1])
-    const half = mk('half', [5, 5, 1, 6, 6, 1, 50, 50, 1, 60, 60, 1])
-    const sq = [0, 0, 10, 0, 10, 10, 0, 10]
-    expect([...strokesInPolygon([inside, out, half], sq)]).toEqual(['in', 'half'])
-    expect([...strokesInPolygon([inside], sq, 0.9)]).toEqual(['in'])
-    expect(strokesInPolygon([inside], [0, 0, 10, 10]).size).toBe(0)
+  it('adds copies and changes colors as one step each', () => {
+    const page = { ...newPage('p'), strokes: [mk('a', [0, 0, 1]), mk('b', [5, 5, 1])] }
+    const h = new History()
+    h.addAll(page, [mk('c', [1, 1, 1]), mk('d', [2, 2, 1])])
+    expect(h.recolor(page, new Set(['a', 'c']), '#ff0000')).toBe(2)
+    expect(h.recolor(page, new Set(['a']), '#ff0000')).toBe(0)
+    expect(page.strokes.map((s) => s.color)).toEqual(['#ff0000', '#000', '#ff0000', '#000'])
+    h.undo(page)
+    expect(page.strokes.every((s) => s.color === '#000')).toBe(true)
+    h.undo(page)
+    expect(page.strokes.map((s) => s.id)).toEqual(['a', 'b'])
+    h.redo(page)
+    expect(page.strokes.map((s) => s.id)).toEqual(['a', 'b', 'c', 'd'])
   })
 
   it('bounds include thickness; nothing has no bounds', () => {

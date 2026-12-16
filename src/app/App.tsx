@@ -144,7 +144,7 @@ export default function App() {
       className="grid min-h-svh grid-cols-[minmax(0,1fr)] lg:grid-cols-[var(--sidebar-w)_minmax(0,1fr)] lg:transition-[grid-template-columns] lg:duration-[400ms] lg:ease-[cubic-bezier(0.65,0,0.35,1)]"
       style={{ '--sidebar-w': notebook && quiet && desktop ? '0px' : rail ? '88px' : '280px' } as React.CSSProperties}
     >
-      <Sidebar route={notFound ? null : route === 'notebooks' ? 'notes' : route} hidden={notebook && quiet && desktop} />
+      <Sidebar route={notFound ? null : route === 'notes' && !CLASSIC_NOTES ? 'notebooks' : route} hidden={notebook && quiet && desktop} />
       {notebook ? (
         <main className="min-w-0 lg:col-start-2">
           <div className="px-4 empty:hidden lg:px-5 [&>*]:mt-4">

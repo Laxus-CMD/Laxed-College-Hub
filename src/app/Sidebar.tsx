@@ -53,7 +53,7 @@ const MENU: Item[] = [
         { route: 'notes' as const, label: 'Notes', short: 'Notes', icon: NotebookPen, more: true },
         { route: 'library' as const, label: 'Library', short: 'Library', icon: Library, more: true },
       ]
-    : [{ route: 'notes' as const, label: 'Notebook', short: 'Notes', icon: NotebookPen, more: true }]),
+    : [{ route: 'notebooks' as const, label: 'Notebook', short: 'Notebook', icon: NotebookPen, more: true }]),
 ]
 
 /** Only shown to admins. The API enforces the role; this just hides a page others cannot use. */

@@ -5,15 +5,17 @@ import { Menu } from '@/components/ui/Menu'
 import { closeDocument } from '@/lib/morph'
 import { useUiStore } from '@/store/useUiStore'
 import { ImageRefused, prepareImage, putAsset } from './assets'
-import { BoardHistory, STICKY_COLORS, boxOf, clampZoom, contentBox, dotGrid, eraseHits, fitTo, keepNear, keepObject, pickAt, pickIn, shapePoints, straighten, strokeBox, touches, transformScene, union, zoomAt, type Camera, type Scene, type Shape } from './board'
-import { keep, keepView, read, readKit, readView, type Kit } from './boardPrefs'
+import { BoardHistory, STICKY_COLORS, boxOf, clampZoom, contentBox, dotGrid, eraseHits, fitTo, keepNear, keepObject, pickAt, pickIn, recognise, shapePoints, snapPoints, stretch, strokeBox, touches, transformScene, union, zoomAt, type Camera, type Scene, type Shape, type Snap } from './board'
+import { PEN_SEEN, keep, keepView, read, readKit, readView, type Kit } from './boardPrefs'
 import { BoardThings } from './BoardThings'
 import type { Db, DocMeta } from './db'
 import { downloadBlob, fileNameFor } from './download'
 import { scaleAbout, simplify, type Affine, type Box, type Page, type Stroke } from './ink'
 import { MAX_OBJECTS, MAX_TEXT, fitImage, type PageObject } from './objects'
 import { uid } from './pages'
-import { COLORS, SIZES } from './penDefaults'
+import { COLORS, ERASER, MARKER, PEN, toRange } from './penDefaults'
+import { HOLD_MS, along, settling, shake, tick } from './feel'
+import { SizeBar, Swatch } from './SizeBar'
 import { cachedPath, paintStroke, strokePath } from './render'
 import { useAssetUrls } from './useAssetUrls'
 import { useBoardDoc } from './useBoardDoc'
@@ -42,8 +44,8 @@ const SHAPE_TOOLS: { shape: Shape; label: string; icon: Icon }[] = [
 /** Tools that put something down, which a finger does not do once there is a pen. */
 const WRITES: BoardTool[] = ['pen', 'highlighter', 'eraser', 'shape']
 const STICKY = 200
-const ERASER = 12
-const PEN_SEEN = 'college-hub.board-pen-seen'
+/** Tools with a tip that is shown instead of the pointer. */
+const TIPPED: BoardTool[] = ['pen', 'highlighter', 'eraser']
 const NONE: ReadonlySet<string> = new Set()
 
 const still = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -51,8 +53,8 @@ const still = () => typeof window.matchMedia === 'function' && window.matchMedia
 type Pt = [number, number]
 type Trail = { t: number; x: number; y: number }[]
 type Gesture = { id: number } & (
-  | { kind: 'draw'; stroke: Stroke; rest: number; from: Pt; snapped: boolean }
-  | { kind: 'erase'; gone: Set<string> }
+  | { kind: 'draw'; stroke: Stroke; ahead: number[]; rest: number; from: Pt; snap: { to: Snap; at: Pt; since: number } | null }
+  | { kind: 'erase'; gone: Set<string>; last: Pt }
   | { kind: 'shape'; stroke: Stroke; a: Pt; b: Pt }
   | { kind: 'pan'; at: Pt; trail: Trail }
   | { kind: 'box'; a: Pt; b: Pt; add: ReadonlySet<string> }
@@ -75,6 +77,11 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
   const [chosenTool, setTool] = useState<BoardTool>(() => (initialPage.strokes.length || initialPage.objects?.length ? 'select' : 'pen'))
   const tool: BoardTool = readOnly ? 'hand' : chosenTool
   const [kit, setKit] = useState(readKit)
+  const setUp = (patch: Partial<Kit>) => {
+    const next = { ...kit, ...patch }
+    setKit(next)
+    keep('college-hub.board-kit', next)
+  }
   const [selected, setSelected] = useState<ReadonlySet<string>>(NONE)
   const [editing, setEditing] = useState<string | null>(null)
   const [lost, setLost] = useState(false)
@@ -216,7 +223,11 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
     if (l) {
       aim(l)
       if (g?.kind === 'draw' || g?.kind === 'shape') {
-        if (g.stroke.pts.length) paintStroke(l, g.stroke, strokePath(g.stroke))
+        const wide = g.kind === 'draw' && g.snap ? settling(g.snap.since) : 1
+        // The few points the browser expects next close the gap between the tip and the ink. They are never kept.
+        const s = { ...g.stroke, size: g.stroke.size * wide, pts: g.kind === 'draw' && g.ahead.length ? [...g.stroke.pts, ...g.ahead] : g.stroke.pts }
+        if (s.pts.length) paintStroke(l, s, strokePath(s))
+        if (wide > 1 && !frame.current) frame.current = requestAnimationFrame(() => painter.current())
       } else if (g?.kind === 'box') {
         const r: [number, number, number, number] = [Math.min(g.a[0], g.b[0]), Math.min(g.a[1], g.b[1]), Math.abs(g.b[0] - g.a[0]), Math.abs(g.b[1] - g.a[1])]
         l.fillStyle = 'rgba(37, 99, 235, 0.07)'
@@ -227,11 +238,14 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
       } else if (shift.current) {
         l.transform(...shift.current)
         for (const s of latest.current.strokes) if (hidden.current.has(s.id)) paintStroke(l, s, cachedPath(s))
-      } else if (hover.current && tool === 'eraser') {
+      }
+      // The tip of the tool in its real size, under the pointer.
+      if (hover.current && TIPPED.includes(tool) && !(g && g.kind !== 'erase')) {
+        const rubber = tool === 'eraser'
         l.beginPath()
-        l.arc(hover.current[0], hover.current[1], ERASER / z, 0, Math.PI * 2)
-        l.fillStyle = 'rgba(120, 130, 145, 0.14)'
-        l.strokeStyle = 'rgba(80, 90, 105, 0.6)'
+        l.arc(hover.current[0], hover.current[1], rubber ? kit.eraser / 2 / z : Math.max(1.5 / z, (tool === 'pen' ? kit.size : kit.marker) / 2), 0, Math.PI * 2)
+        l.fillStyle = rubber ? (g ? 'rgba(120, 130, 145, 0.26)' : 'rgba(120, 130, 145, 0.12)') : tool === 'pen' ? kit.pen : `${kit.highlighter}66`
+        l.strokeStyle = rubber ? 'rgba(80, 90, 105, 0.6)' : 'rgba(255, 255, 255, 0.9)'
         l.lineWidth = 1.25 / z
         l.fill()
         l.stroke()
@@ -504,26 +518,30 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
     }
     draw()
   }
-  const rub = (g: Extract<Gesture, { kind: 'erase' }>, [x, y]: Pt) => {
-    let more = false
-    for (const id of eraseHits(latest.current.strokes, x, y, ERASER / cam.current.z)) {
-      more ||= !g.gone.has(id)
-      g.gone.add(id)
-    }
-    if (!more) return
+  const rub = (g: Extract<Gesture, { kind: 'erase' }>, to: Pt) => {
+    const before = g.gone.size
+    const r = kit.eraser / 2 / cam.current.z
+    along(g.last, to, r * 0.7, (x, y) => {
+      for (const id of eraseHits(latest.current.strokes, x, y, r)) g.gone.add(id)
+    })
+    g.last = to
+    if (g.gone.size === before) return
     hidden.current = g.gone
     draw(true)
   }
-  /** Held still at the end of a stroke: if it looks like a shape, it becomes one. */
+  /** Held still, a stroke that was meant to be straight, round or square becomes it, and then follows the pen. */
   const rest = (g: Extract<Gesture, { kind: 'draw' }>) =>
     window.setTimeout(() => {
-      if (gesture.current !== g || g.snapped) return
-      const clean = straighten(g.stroke.pts)
-      if (!clean) return
-      g.stroke = { ...g.stroke, pts: clean }
-      g.snapped = true
+      if (gesture.current !== g || g.snap) return
+      const to = recognise(g.stroke.pts)
+      if (!to) return
+      const n = g.stroke.pts.length
+      g.snap = { to, at: [g.stroke.pts[n - 3]!, g.stroke.pts[n - 2]!], since: performance.now() }
+      g.stroke = { ...g.stroke, pts: snapPoints(to) }
+      g.ahead = []
+      tick()
       draw()
-    }, 480)
+    }, HOLD_MS)
 
   const startPinch = () => {
     const [[a, p], [b, q]] = [...fingers.current] as [[number, Pt], [number, Pt]]
@@ -564,7 +582,7 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
     if (tool !== 'select') setSelected(NONE)
     // The other end of a pen that has one.
     if (tool === 'eraser' || (e.pointerType === 'pen' && e.button === 5)) {
-      const g = { id, kind: 'erase' as const, gone: new Set<string>() }
+      const g = { id, kind: 'erase' as const, gone: new Set<string>(), last: at }
       gesture.current = g
       hover.current = at
       rub(g, at)
@@ -572,8 +590,8 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
     }
     if (tool !== 'select') {
       const marker = tool === 'highlighter'
-      const stroke: Stroke = { id: uid(), tool: marker ? 'highlighter' : 'pen', color: marker ? kit.highlighter : kit.pen, size: kit.size * (marker ? 6 : 1), pts: tool === 'shape' ? [] : [...at, pressure(e.nativeEvent)] }
-      gesture.current = tool === 'shape' ? { id, kind: 'shape', stroke, a: at, b: at } : { id, kind: 'draw', stroke, rest: 0, from: s, snapped: false }
+      const stroke: Stroke = { id: uid(), tool: marker ? 'highlighter' : 'pen', color: marker ? kit.highlighter : kit.pen, size: marker ? kit.marker : kit.size, pts: tool === 'shape' ? [] : [...at, pressure(e.nativeEvent)] }
+      gesture.current = tool === 'shape' ? { id, kind: 'shape', stroke, a: at, b: at } : { id, kind: 'draw', stroke, ahead: [], rest: 0, from: s, snap: null }
       return draw()
     }
     if (target.closest('[data-handle]') && box.current) {
@@ -621,7 +639,7 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
     const at = world(s)
     const g = gesture.current
     if (!g) {
-      if (tool !== 'eraser' || e.pointerType === 'touch') return
+      if (!TIPPED.includes(tool) || e.pointerType === 'touch') return
       hover.current = at
       return draw()
     }
@@ -636,9 +654,14 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
         g.trail = [...g.trail.slice(-12), { t: performance.now(), x: s[0], y: s[1] }]
         return
       case 'draw':
-        if (g.snapped) return
+        if (e.pointerType === 'mouse') hover.current = at
+        if (g.snap) {
+          g.stroke = { ...g.stroke, pts: snapPoints(stretch(g.snap.to, g.snap.at, at)) }
+          return draw()
+        }
         for (const q of points) g.stroke.pts.push(...world(local(q)), pressure(q))
-        if (!g.rest || Math.hypot(s[0] - g.from[0], s[1] - g.from[1]) > 4) {
+        g.ahead = e.pointerType === 'mouse' ? [] : (e.nativeEvent.getPredictedEvents?.() ?? []).slice(0, 2).flatMap((q) => [...world(local(q)), pressure(q)])
+        if (!g.rest || Math.hypot(s[0] - g.from[0], s[1] - g.from[1]) > shake(e.pointerType)) {
           g.from = s
           window.clearTimeout(g.rest)
           g.rest = rest(g)
@@ -697,7 +720,7 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
         return coast(g.trail)
       case 'draw':
         window.clearTimeout(g.rest)
-        commit({ ...s, strokes: [...s.strokes, g.snapped ? g.stroke : { ...g.stroke, pts: simplify(g.stroke.pts, 0.25 / cam.current.z) }] })
+        commit({ ...s, strokes: [...s.strokes, g.snap ? g.stroke : { ...g.stroke, pts: simplify(g.stroke.pts, 0.25 / cam.current.z) }] })
         return draw(true)
       case 'erase':
         hidden.current = NONE
@@ -804,6 +827,13 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
       else if (!readOnly) choose('select')
       return
     }
+    if ((e.key === '[' || e.key === ']') && !readOnly) {
+      const by = e.key === ']' ? 1 : -1
+      if (tool === 'eraser') did(() => setUp({ eraser: toRange(kit.eraser + by * 4, ERASER) }))
+      else if (tool === 'highlighter') did(() => setUp({ marker: toRange(kit.marker + by * 2, MARKER) }))
+      else if (tool === 'pen' || tool === 'shape') did(() => setUp({ size: toRange(kit.size + by * 0.5, PEN) }))
+      return
+    }
     const next = e.shiftKey || readOnly ? undefined : TOOLS.find((t) => t.key === key)
     if (next) did(() => choose(next.tool))
   })
@@ -862,11 +892,6 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
     }
   }
 
-  const setUp = (patch: Partial<Kit>) => {
-    const next = { ...kit, ...patch }
-    setKit(next)
-    keep('college-hub.board-kit', next)
-  }
   const inkColor = tool === 'highlighter' ? kit.highlighter : kit.pen
   const pickInk = (c: string) => setUp(tool === 'highlighter' ? { highlighter: c } : { pen: c })
   const framed = !!selection.box && !editing && tool === 'select'
@@ -985,7 +1010,7 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
       {readOnly ? null : (
         // A press here leaves the keyboard where it is, so Space and the letters go on working.
         <div className="brd-foot" onMouseDown={(e) => e.preventDefault()}>
-          {['pen', 'highlighter', 'shape', 'sticky', 'text'].includes(tool) ? (
+          {['pen', 'highlighter', 'eraser', 'shape', 'sticky', 'text'].includes(tool) ? (
             <div key={tool} className="brd-glass brd-options">
               {tool === 'shape' ? (
                 <>
@@ -997,7 +1022,7 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
                   <span className="brd-rule" />
                 </>
               ) : null}
-              <div className="brd-colors" role="group" aria-label="Color">
+              {tool === 'eraser' ? null : <div className="brd-colors" role="group" aria-label="Color">
                 {tool === 'sticky' ? (
                   STICKY_COLORS.map((c) => <Swatch key={c.value} color={c.value} name={c.name} on={kit.sticky === c.value} onPick={() => setUp({ sticky: c.value })} />)
                 ) : (
@@ -1010,15 +1035,17 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
                     </label>
                   </>
                 )}
-              </div>
-              {tool === 'sticky' || tool === 'text' ? null : (
+              </div>}
+              {tool === 'eraser' ? (
+                <SizeBar label="Eraser size" kind="eraser" range={ERASER} value={kit.eraser} onChange={(eraser) => setUp({ eraser })} />
+              ) : tool === 'sticky' || tool === 'text' ? null : (
                 <>
                   <span className="brd-rule" />
-                  {SIZES.map((s) => (
-                    <IconButton key={s.name} label={s.name} aria-pressed={kit.size === s.value} onClick={() => setUp({ size: s.value })}>
-                      <span className="rounded-full bg-current" style={{ width: s.value * 2 + 1, height: s.value * 2 + 1 }} />
-                    </IconButton>
-                  ))}
+                  {tool === 'highlighter' ? (
+                    <SizeBar label="Highlighter size" kind="highlighter" range={MARKER} color={kit.highlighter} value={kit.marker} onChange={(marker) => setUp({ marker })} />
+                  ) : (
+                    <SizeBar label="Pen size" range={PEN} color={kit.pen} value={kit.size} onChange={(size) => setUp({ size })} />
+                  )}
                 </>
               )}
             </div>
@@ -1074,14 +1101,6 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
         />
       ) : null}
     </div>
-  )
-}
-
-function Swatch({ color, name, on, onPick }: { color: string; name: string; on: boolean; onPick: () => void }) {
-  return (
-    <button type="button" className="brd-swatch" aria-label={name} title={name} aria-pressed={on} onClick={onPick}>
-      <i style={{ background: color }} />
-    </button>
   )
 }
 

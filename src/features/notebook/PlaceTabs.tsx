@@ -2,11 +2,11 @@ import { navigate } from '@/lib/route'
 import { cn } from '@/lib/cn'
 
 const PLACES = [
-  { at: 'notes', label: 'Notes' },
   { at: 'notebooks', label: 'Notebooks' },
+  { at: 'notes', label: 'Notes' },
 ] as const
 
-/** The two halves of the Notebook: typed notes in a list, and notebooks and whiteboards in folders. */
+/** The two halves of the Notebook: notebooks and whiteboards in folders, and typed notes in a list. */
 export function PlaceTabs({ at }: { at: 'notes' | 'notebooks' }) {
   return (
     <nav aria-label="Notebook" className="flex w-fit rounded-[12px] bg-fill p-[3px]">

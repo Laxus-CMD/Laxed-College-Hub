@@ -6,7 +6,7 @@
 import { paperGeometry } from './paper'
 import { cleanBackground, cleanObjects, type PageObject, type PdfBackground } from './objects'
 
-export type Tool = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'objects' | 'move'
+export type Tool = 'pen' | 'highlighter' | 'eraser' | 'select' | 'objects' | 'move'
 export type Template = 'blank' | 'lined' | 'grid' | 'dotted' | 'engineering' | 'cornell'
 export const TEMPLATES: Template[] = ['blank', 'lined', 'grid', 'dotted', 'engineering', 'cornell']
 
@@ -53,6 +53,7 @@ export const newPage = (id: string, template: Template = 'lined'): Page => ({ id
 
 type Op =
   | { t: 'add'; stroke: Stroke }
+  | { t: 'adds'; strokes: Stroke[] }
   | { t: 'erase'; removed: { stroke: Stroke; index: number }[] }
   /** Strokes replaced by id: `before` and `after` hold the same ids in the same order. */
   | { t: 'xform'; before: Stroke[]; after: Stroke[] }
@@ -82,6 +83,21 @@ export class History {
     page.strokes = page.strokes.filter((s) => !ids.has(s.id))
     this.record(page, { t: 'erase', removed })
     return removed.length
+  }
+
+  /** Several strokes at once, as one undo step. */
+  addAll(page: Page, strokes: Stroke[]): void {
+    page.strokes.push(...strokes)
+    this.record(page, { t: 'adds', strokes })
+  }
+
+  recolor(page: Page, ids: ReadonlySet<string>, color: string): number {
+    const before = page.strokes.filter((s) => ids.has(s.id) && s.color !== color)
+    if (!before.length) return 0
+    const after = before.map((s) => ({ ...s, color }))
+    replaceById(page, after)
+    this.record(page, { t: 'xform', before, after })
+    return after.length
   }
 
   /** Moves, scales or rotates the given strokes as one undo step. Returns how many changed. */
@@ -132,6 +148,9 @@ export class History {
       case 'add':
         page.strokes = page.strokes.filter((s) => s.id !== op.stroke.id)
         break
+      case 'adds':
+        page.strokes = page.strokes.filter((s) => !op.strokes.some((o) => o.id === s.id))
+        break
       case 'xform':
         replaceById(page, op.before)
         break
@@ -162,6 +181,9 @@ export class History {
     switch (op.t) {
       case 'add':
         page.strokes.push(op.stroke)
+        break
+      case 'adds':
+        page.strokes.push(...op.strokes)
         break
       case 'xform':
         replaceById(page, op.after)
@@ -243,32 +265,6 @@ function replaceById(page: Page, next: Stroke[]): void {
   const by = new Map(next.map((s) => [s.id, s]))
   page.strokes = page.strokes.map((s) => by.get(s.id) ?? s)
   page.rev++
-}
-
-/** Ray casting. `poly` is a flat x, y list. */
-export function polygonContains(poly: number[], x: number, y: number): boolean {
-  let inside = false
-  for (let i = 0, j = poly.length - 2; i < poly.length; j = i, i += 2) {
-    const xi = poly[i]!
-    const yi = poly[i + 1]!
-    const xj = poly[j]!
-    const yj = poly[j + 1]!
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside
-  }
-  return inside
-}
-
-/** Strokes with at least `fraction` of their points inside the lasso. */
-export function strokesInPolygon(strokes: Stroke[], poly: number[], fraction = 0.5): Set<string> {
-  const out = new Set<string>()
-  if (poly.length < 6) return out
-  for (const s of strokes) {
-    let inside = 0
-    const n = s.pts.length / 3
-    for (let i = 0; i < s.pts.length; i += 3) if (polygonContains(poly, s.pts[i]!, s.pts[i + 1]!)) inside++
-    if (n > 0 && inside / n >= fraction) out.add(s.id)
-  }
-  return out
 }
 
 export interface Box {

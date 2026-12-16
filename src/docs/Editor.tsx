@@ -1,5 +1,6 @@
 import { ArrowLeft, ChevronDown, ChevronUp, Copy, Download, FileText, Plus, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Field'
 import { Picker } from '@/components/ui/Menu'
@@ -8,12 +9,14 @@ import { closeDocument } from '@/lib/morph'
 import { useUiStore } from '@/store/useUiStore'
 import type { Db, DocMeta } from './db'
 import { History, SPACINGS, TEMPLATES, pageSize, type Page, type Spacing, type Template } from './ink'
-import { InkSurface, type InkControls, type Pen } from './InkSurface'
+import { ERASER_RADIUS, HIGHLIGHTER_FACTOR, InkSurface, type InkControls, type Pen } from './InkSurface'
 import { InkToolbar } from './InkToolbar'
-import { DEFAULT_PEN } from './penDefaults'
+import { DEFAULT_PEN, ERASER, MARKER, PEN, sizeOr, toRange } from './penDefaults'
+import { PEN_SEEN, keep, read } from './boardPrefs'
 import {Preview} from './Preview'
 import {Bookmark,CheckCheck,ChevronLeft,ChevronRight,PanelLeft,SlidersHorizontal,Minimize2,Maximize2,Undo2,Redo2,Minus} from 'lucide-react'
 import type {TextObject} from './objects'
+import { tick as tap } from './feel'
 import './notebook.css'
 import { loadDocument, addPage, duplicatePage, insertPage, insertPages, uid, movePage, removePage, savePage, setCurrentPage } from './pages'
 import { describeError } from './errors'
@@ -28,11 +31,13 @@ import { renameDoc, setBookmarks } from './registry'
 type Status = 'saved' | 'saving' | 'failed'
 
 const PEN_KEY = 'college-hub.pen'
+/** A stored size, if the tool can have it. */
+const sizeFor = (tool: Pen['tool'], v: unknown) => (tool === 'highlighter' ? sizeOr(typeof v === 'number' ? v * HIGHLIGHTER_FACTOR : v, MARKER, 24) / HIGHLIGHTER_FACTOR : sizeOr(v, PEN, 3))
 function readPen(): Pen {
   try {
     const v = JSON.parse(localStorage.getItem(PEN_KEY) ?? 'null') as Partial<Pen> | null
-    const ok = v && /^#[0-9a-f]{6}$/i.test(v.color??'')&&[2,3,6].includes(v.size??0)&& ['pen', 'highlighter', 'eraser'].includes(v.tool as string) && typeof v.color === 'string' && typeof v.size === 'number'
-    return ok ? { ...DEFAULT_PEN, ...v } : DEFAULT_PEN
+    const ok = v && /^#[0-9a-f]{6}$/i.test(v.color ?? '') && ['pen', 'highlighter', 'eraser'].includes(v.tool as string)
+    return ok ? { ...DEFAULT_PEN, ...v, size: sizeFor(v.tool!, v.size), radius: sizeOr((v.radius ?? ERASER_RADIUS) * 2, ERASER, ERASER_RADIUS * 2) / 2 } : DEFAULT_PEN
   } catch {
     return DEFAULT_PEN
   }
@@ -115,13 +120,27 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
       const key='nb-preset-'+next.tool
       if(next.tool!==pen.tool&&['pen','highlighter'].includes(next.tool)){
         const saved=JSON.parse(localStorage.getItem(key)??'null')
-        if(saved&&/^#[0-9a-f]{6}$/i.test(saved.color)&&[2,3,6].includes(saved.size))next={...next,color:saved.color,size:saved.size}
+        if(saved&&/^#[0-9a-f]{6}$/i.test(saved.color))next={...next,color:saved.color,size:sizeFor(next.tool,saved.size)}
         else if(next.tool==='highlighter')next={...next,color:'#f59e0b',size:6}
       }
       if(['pen','highlighter'].includes(next.tool))localStorage.setItem(key,JSON.stringify({size:next.size,color:next.color}))
     }catch{/*Preferences are optional.*/}
     setPenState(next)
     savePen(next)
+  }
+  /** The size of whatever is in hand, a step up or down. */
+  const resize = (by: number) => {
+    if (pen.tool === 'eraser') setPen({ ...pen, radius: toRange((pen.radius ?? ERASER_RADIUS) * 2 + by * 4, ERASER) / 2 })
+    else if (pen.tool === 'highlighter') setPen({ ...pen, size: toRange(pen.size * HIGHLIGHTER_FACTOR + by * 2, MARKER) / HIGHLIGHTER_FACTOR })
+    else if (pen.tool === 'pen') setPen({ ...pen, size: toRange(pen.size + by * 0.5, PEN) })
+  }
+  /** From the first time a real pen is used, a resting hand does not write. It can be turned off again. */
+  const penSeen = () => {
+    if (read<unknown>(PEN_SEEN, false) === true) return
+    keep(PEN_SEEN, true)
+    if (pen.stylusOnly) return
+    setPen({ ...pen, stylusOnly: true })
+    showToast({ message: 'Your pen writes and your fingers scroll.' })
   }
 
   // Keep the failing operation at the head. Later successes cannot clear its error.
@@ -322,7 +341,28 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
   const railRef=useRef<HTMLElement>(null)
   const size=pageSize(page)
   const pinch=useRef<{distance:number;zoom:number;x:number;y:number}|null>(null)
+  /** Two fingers that came down together: a quick tap with them takes the last change back. */
+  const pair=useRef<{at:number;x:number;y:number;far:number}|null>(null)
   const zoomTo=(z:number)=>setZoom(Math.max(.4,Math.min(4,z)))
+  // Ctrl and the wheel, or a trackpad pinch, zoom the page about the pointer instead of the whole app.
+  const onWheel=useEffectEvent((e:WheelEvent)=>{
+    const s=scroll.current
+    if(!s||!(e.ctrlKey||e.metaKey))return
+    e.preventDefault()
+    const z=Math.max(.4,Math.min(4,zoom*Math.exp(-Math.max(-60,Math.min(60,e.deltaY))*.005)))
+    const r=s.getBoundingClientRect()
+    const [x,y]=[e.clientX-r.left,e.clientY-r.top]
+    const [left,top]=[(s.scrollLeft+x)*z/zoom-x,(s.scrollTop+y)*z/zoom-y]
+    flushSync(()=>setZoom(z))
+    s.scrollLeft=left;s.scrollTop=top
+  })
+  useEffect(()=>{
+    const s=scroll.current
+    const wheel=(e:WheelEvent)=>onWheel(e)
+    // React listens passively, and then the browser would zoom everything.
+    s?.addEventListener('wheel',wheel,{passive:false})
+    return ()=>s?.removeEventListener('wheel',wheel)
+  },[])
   const fit=(height:boolean)=>{
     const s=scroll.current
     if(!s)return
@@ -389,9 +429,10 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
       if(e.key==='Escape'){focus(false);if(typeof matchMedia!=='undefined'&&matchMedia('(max-width:850px)').matches)toggleRail(false)}
       if ((e.target as HTMLElement | null)?.matches('input, textarea, select, [contenteditable]')) return
       if(!frozen&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
-         const shortcuts={p:'pen',h:'highlighter',e:'eraser',v:'lasso',t:'objects',m:'move'} as const
+         const shortcuts={p:'pen',h:'highlighter',e:'eraser',v:'select',t:'objects',m:'move'} as const
          const tool=shortcuts[e.key.toLowerCase() as keyof typeof shortcuts]
          if(tool){setPen({...pen,tool});return}
+         if(e.key==='['||e.key===']'){resize(e.key===']'?1:-1);return}
       }
       if(frozen && !['PageUp','PageDown'].includes(e.key))return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
@@ -565,19 +606,17 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
           {!pages.some((p,i)=>hit(p,i)&&(!stars||bookmarks.includes(p.id)))&&<p className="text-sm text-muted">No matching pages</p>}
         </nav>
         <div className="nb-stage">
-          <div hidden={continuous} className="nb-toolwrap" inert={frozen||undefined}>
-          <InkToolbar pen={pen} text={text} format={p=>controls.current?.format(p)} onPen={setPen} canUndo={history.canUndo} canRedo={history.canRedo} onUndo={() => controls.current?.undo()} onRedo={() => controls.current?.redo()} selected={selected} onDeleteSelection={() => controls.current?.deleteSelection()} onAddText={addText} onAddPicture={(f) => void addPicture(f)} />
-          
-          </div>
           <main ref={scroll} className="nb-scroll"
            onTouchStart={e=>{
              const a=e.touches[0],b=e.touches[1]
+             if(a&&b&&e.touches.length===2)pair.current={at:performance.now(),x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2,far:0};else pair.current=null
              if(a&&b)pinch.current={distance:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),zoom,x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2}
            }}
            onTouchMove={e=>{
              const a=e.touches[0],b=e.touches[1],p=pinch.current
              if(!a||!b||!p||!p.distance)return
              const x=(a.clientX+b.clientX)/2,y=(a.clientY+b.clientY)/2
+             if(pair.current)pair.current.far=Math.max(pair.current.far,Math.hypot(x-pair.current.x,y-pair.current.y)+Math.abs(Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)-p.distance))
              const s=e.currentTarget
              const z=Math.max(.4,Math.min(4,p.zoom*Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)/p.distance))
              const rect=s.getBoundingClientRect()
@@ -585,11 +624,18 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
              zoomTo(z);p.x=x;p.y=y
              requestAnimationFrame(()=>{s.scrollLeft=left;s.scrollTop=top})
            }}
-           onTouchEnd={()=>{pinch.current=null}}>
+           onTouchEnd={()=>{
+             const p=pair.current
+             if(p&&!frozen&&!continuous&&p.far<12&&performance.now()-p.at<260){controls.current?.undo();tap()}
+             pair.current=null;pinch.current=null
+           }}>
             {continuous?<div className="nb-reading" style={{width:'min('+zoom*100+'%, '+size.w*zoom+'px)'}}>{pages.map((item,i)=><button type="button" key={item.id} data-page={item.id} aria-label={'Edit page '+(i+1)} onClick={()=>{choose(i);readContinuously(false)}}><Preview db={db} page={item}/></button>)}</div>:<div ref={sheet} data-id={page.id} className="nb-paper" style={{width:'min('+zoom*100+'%, '+size.w*zoom+'px)'}} inert={frozen||undefined}>
-             <InkSurface key={page.id} db={db} page={page} history={history} pen={pen} onCommit={onInk} controls={controls} onSelect={setSelected} onText={setText}/>
+             <InkSurface key={page.id} db={db} page={page} history={history} pen={pen} onCommit={onInk} controls={controls} onSelect={setSelected} onText={setText} onPen={penSeen}/>
             </div>}
           </main>
+          <div hidden={continuous} className="nb-toolwrap" inert={frozen||undefined}>
+            <InkToolbar pen={pen} text={text} onPen={setPen} canUndo={history.canUndo} canRedo={history.canRedo} selected={selected} act={run=>{if(controls.current)run(controls.current)}} onAddText={addText} onAddPicture={(f) => void addPicture(f)} />
+          </div>
           {continuous&&<Button className="nb-exit" onClick={()=>readContinuously(false)}>Edit page</Button>}<div className="nb-zoom nb-row">
            <IconButton label="Zoom out" onClick={()=>zoomTo(zoom-.2)}><Minus size={15}/></IconButton>
            <button title="Fit width" onClick={()=>fit(false)}>{Math.round(zoom*100)}%</button>

@@ -16,7 +16,7 @@ export function ToastHost() {
   return (
     <div
       role="status"
-      className="fixed bottom-6 left-1/2 z-[70] flex -translate-x-1/2 animate-[pop-in_220ms_var(--ease-apple)] items-center gap-3.5 rounded-full border border-line bg-raised/90 py-2 pr-2 pl-5 text-[13px] font-medium shadow-pop backdrop-blur-xl max-lg:bottom-[calc(76px+env(safe-area-inset-bottom))] dark:border-line-strong"
+      className="toast fixed bottom-6 left-1/2 z-[70] flex w-max max-w-[calc(100vw-32px)] -translate-x-1/2 animate-[pop-in_220ms_var(--ease-apple)] items-center gap-3.5 rounded-full border border-line bg-raised/90 py-2 pr-2 pl-5 text-[13px] font-medium shadow-pop backdrop-blur-xl max-lg:bottom-[calc(76px+env(safe-area-inset-bottom))] dark:border-line-strong"
     >
       <span>{toast.message}</span>
       {toast.undo ? (

@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { openDB } from 'idb'
 import { PDFDocument } from 'pdf-lib'
 import { describe, expect, it } from 'vitest'
-import { BoardHistory, contentBox, dotGrid, eraseHits, fitTo, keepNear, keepObject, pickAt, pickIn, REACH, shapePoints, sheetOf, straighten, strokeBox, transformScene, zoomAt, type Scene } from './board'
+import { BoardHistory, contentBox, dotGrid, eraseHits, fitTo, keepNear, keepObject, pickAt, pickIn, pickMost, REACH, recognise, shapePoints, sheetOf, snapPoints, stretch, strokeBox, transformScene, zoomAt, type Scene } from './board'
 import { exportChdoc, importChdoc } from './chdoc'
 import { dbName, openDocsDb } from './db'
 import { decodePage, encodePage, pageSize, type Stroke } from './ink'
@@ -81,13 +81,28 @@ describe('shapes', () => {
     const line = shapePoints('line', [0, 0], [100, 6], true)
     expect(line.at(-2)).toBeCloseTo(0)
   })
-  it('straightens a rough line, circle and box, and leaves writing alone', () => {
-    const line = straighten(rough((t) => [t * 300, Math.sin(t * 20) * 2]))!
-    expect(Math.max(...line.filter((_, i) => i % 3 === 1).map(Math.abs))).toBeLessThan(3)
-    expect(straighten(rough((t) => [Math.cos(t * 6.2) * 80, Math.sin(t * 6.2) * 60]))).not.toBeNull()
-    expect(straighten(rough((t) => (t < 0.25 ? [t * 800, 2] : t < 0.5 ? [200, (t - 0.25) * 800] : t < 0.75 ? [200 - (t - 0.5) * 800, 200] : [1, 200 - (t - 0.75) * 800])))).not.toBeNull()
-    expect(straighten(rough((t) => [t * 200, Math.sin(t * 40) * 30]))).toBeNull()
-    expect(straighten([0, 0, 0.5])).toBeNull()
+  it('knows a rough line, circle and box, and leaves writing alone', () => {
+    const line = recognise(rough((t) => [t * 300, Math.sin(t * 20) * 4]))!
+    expect(line).toMatchObject({ shape: 'line' })
+    expect(line.a[1]).toBe(line.b[1])
+    expect(snapPoints(line).filter((_, i) => i % 3 === 1).every((y) => y === line.a[1])).toBe(true)
+    // A hand that shakes on a tablet that reports every move is still a hand drawing a line.
+    expect(recognise(rough((t) => [t * 300, t * 200 + (Math.round(t * 400) % 2)], 400))).toMatchObject({ shape: 'line' })
+    expect(recognise(rough((t) => [Math.cos(t * 6.2) * 80, Math.sin(t * 6.2) * 60]))).toMatchObject({ shape: 'ellipse' })
+    expect(recognise(rough((t) => (t < 0.25 ? [t * 800, 2] : t < 0.5 ? [200, (t - 0.25) * 800] : t < 0.75 ? [200 - (t - 0.5) * 800, 200] : [1, 200 - (t - 0.75) * 800])))).toMatchObject({ shape: 'rect' })
+    expect(recognise(rough((t) => [t * 200, Math.sin(t * 40) * 30]))).toBeNull()
+    expect(recognise([0, 0, 0.5])).toBeNull()
+  })
+  it('lets a shape that is still held follow the pen', () => {
+    const line = stretch({ shape: 'line', a: [0, 0], b: [100, 0] }, [100, 3], [200, 103])
+    expect(line.b).toEqual([200, 100])
+    const round = stretch({ shape: 'ellipse', a: [-50, -50], b: [50, 50] }, [50, 0], [100, 0])
+    expect([round.a, round.b]).toEqual([[-100, -100], [100, 100]])
+  })
+  it('catches words that are mostly in the box', () => {
+    const word = ink('w', rough((t) => [t * 100, 0]))
+    expect([...pickMost([word], { x: -5, y: -5, w: 70, h: 10 })]).toEqual(['w'])
+    expect(pickMost([word], { x: -5, y: -5, w: 30, h: 10 }).size).toBe(0)
   })
 })
 

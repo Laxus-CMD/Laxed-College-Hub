@@ -1,12 +1,18 @@
 import { MAX_ZOOM, MIN_ZOOM, SHAPES, STICKY_COLORS, type Camera, type Shape } from './board'
-import { COLORS, SIZES } from './penDefaults'
+import { COLORS, ERASER, MARKER, PEN, sizeOr } from './penDefaults'
 
 /** What a whiteboard remembers on this device: the pens as they were left, and where each board was being looked at. */
+
+/** A real pen has been used on this device. Notebooks and whiteboards both go by it. */
+export const PEN_SEEN = 'college-hub.board-pen-seen'
 
 export interface Kit {
   pen: string
   highlighter: string
+  /** Widths in pixels. */
   size: number
+  marker: number
+  eraser: number
   shape: Shape
   sticky: string
 }
@@ -34,7 +40,9 @@ export function readKit(): Kit {
     pen: color(v.pen, COLORS[0].value),
     highlighter: color(v.highlighter, '#f59e0b'),
     sticky: color(v.sticky, STICKY_COLORS[0].value),
-    size: SIZES.find((s) => s.value === v.size)?.value ?? 3,
+    size: sizeOr(v.size, PEN, 3),
+    marker: sizeOr(v.marker, MARKER, 18),
+    eraser: sizeOr(v.eraser, ERASER, 24),
     shape: SHAPES.find((s) => s === v.shape) ?? 'rect',
   }
 }

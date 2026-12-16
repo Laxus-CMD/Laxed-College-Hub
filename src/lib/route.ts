@@ -34,8 +34,8 @@ function read(): Route {
   const hash = hashOf()
   if (noteIdOf(hash)) return 'notes'
   if (onShelf(hash)) return CLASSIC_NOTES ? 'library' : 'notebooks'
-  // Handwritten notebooks moved in with the notes. Old links to the library still work.
-  if (hash === 'library' && !CLASSIC_NOTES) return 'notes'
+  // The library became the shelf. Old links to it still work.
+  if (hash === 'library' && !CLASSIC_NOTES) return 'notebooks'
   return (ROUTES as readonly string[]).includes(hash) ? (hash as Route) : 'overview'
 }
 

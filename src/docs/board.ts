@@ -1,4 +1,4 @@
-import { boundsOf, strokesHit, transformStroke, type Affine, type Box, type Page, type Stroke } from './ink'
+import { boundsOf, simplify, strokesHit, transformStroke, type Affine, type Box, type Page, type Stroke } from './ink'
 import { MAX_COORD, MAX_TEXT_SIZE, MIN_BOX, MIN_TEXT_SIZE, type PageObject } from './objects'
 
 /** A whiteboard without a screen: where the student is looking, what is where, shapes, and undo. Pure. */
@@ -105,6 +105,18 @@ export function pickAt(s: Scene, x: number, y: number, r: number): string | null
 export const pickIn = (s: Scene, b: Box): Set<string> =>
   new Set([...s.strokes.map((k) => [k.id, strokeBox(k)] as const), ...s.objects.map((o) => [o.id, boxOf(o)] as const)].filter(([, k]) => k.x >= b.x && k.y >= b.y && k.x + k.w <= b.x + b.w && k.y + k.h <= b.y + b.h).map(([id]) => id))
 
+/** Strokes that are mostly in the box, so a word is caught without going round every tail. */
+export function pickMost(strokes: Stroke[], b: Box): Set<string> {
+  const found = new Set<string>()
+  for (const s of strokes) {
+    if (!touches(strokeBox(s), b)) continue
+    let within = 0
+    for (let i = 0; i < s.pts.length; i += 3) if (inside(b, s.pts[i]!, s.pts[i + 1]!)) within++
+    if (within * 6 >= s.pts.length) found.add(s.id)
+  }
+  return found
+}
+
 /** A stored object outside these bounds would be refused when the board is read again, so it never gets there. */
 export function keepObject<T extends PageObject>(o: T): T {
   const edge = MAX_COORD - 100
@@ -195,24 +207,52 @@ export function shapePoints(shape: Shape, a: Pt, b: Pt, even = false): number[] 
   return out
 }
 
+/** A stroke that was recognised as a shape, from one corner or end to the other. */
+export interface Snap {
+  shape: Shape
+  a: Pt
+  b: Pt
+}
+
+/** Within a few degrees of level or upright, it is. */
+function level(a: Pt, b: Pt): Pt {
+  const [dx, dy] = [Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])]
+  if (dy < dx * 0.06) return [b[0], a[1]]
+  return dx < dy * 0.06 ? [a[0], b[1]] : b
+}
+
 /** The shape a rough stroke was meant to be, when the pen is held still at the end of it. Null when it is just writing. */
-export function straighten(pts: number[]): number[] | null {
+export function recognise(raw: number[]): Snap | null {
+  if (raw.length < 12) return null
+  // A hand's small shaking would make any line look long.
+  const pts = simplify(raw, 1.5)
   const n = pts.length / 3
-  if (n < 4) return null
   const at = (i: number): Pt => [pts[i * 3]!, pts[i * 3 + 1]!]
-  let [length, area] = [0, 0]
+  const [a, z] = [at(0), at(n - 1)]
+  const gap = Math.hypot(z[0] - a[0], z[1] - a[1])
+  let [length, area, off] = [0, 0, 0]
   for (let i = 0; i < n; i++) {
     const [p, q] = [at(i), at((i + 1) % n)]
     if (i < n - 1) length += Math.hypot(q[0] - p[0], q[1] - p[1])
     area += (p[0] * q[1] - q[0] * p[1]) / 2
+    off = Math.max(off, Math.abs((p[0] - a[0]) * (z[1] - a[1]) - (p[1] - a[1]) * (z[0] - a[0])) / Math.max(gap, 1))
   }
-  const [a, z] = [at(0), at(n - 1)]
-  const gap = Math.hypot(z[0] - a[0], z[1] - a[1])
-  if (gap > 24 && length < gap * 1.12) return shapePoints('line', a, z)
+  if (gap > 20 && length < gap * 1.3 && off < Math.max(6, gap * 0.16)) return { shape: 'line', a, b: level(a, z) }
   const b = boundsOf([{ id: '', tool: 'pen', color: '', size: 0, pts }])!
   if (gap > length * 0.2 || Math.min(b.w, b.h) < 24) return null
   const full = Math.abs(area) / (b.w * b.h)
-  return full > 0.6 ? shapePoints(full > 0.87 ? 'rect' : 'ellipse', [b.x, b.y], [b.x + b.w, b.y + b.h]) : null
+  return full > 0.6 ? { shape: full > 0.87 ? 'rect' : 'ellipse', a: [b.x, b.y], b: [b.x + b.w, b.y + b.h] } : null
+}
+
+export const snapPoints = (s: Snap): number[] => shapePoints(s.shape, s.a, s.b)
+
+/** Still held, a shape follows the pen: a line by its end, a closed one by growing about its middle. */
+export function stretch(s: Snap, from: Pt, to: Pt): Snap {
+  if (s.shape === 'line') return { ...s, b: level(s.a, [s.b[0] + to[0] - from[0], s.b[1] + to[1] - from[1]]) }
+  const [cx, cy] = [(s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2]
+  const k = between(Math.hypot(to[0] - cx, to[1] - cy) / Math.max(8, Math.hypot(from[0] - cx, from[1] - cy)), 0.2, 8)
+  const at = ([x, y]: Pt): Pt => [cx + (x - cx) * k, cy + (y - cy) * k]
+  return { ...s, a: at(s.a), b: at(s.b) }
 }
 
 // --- Undo -----------------------------------------------------------------------------
