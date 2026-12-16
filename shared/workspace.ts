@@ -39,9 +39,9 @@ export const workspace = z
 export const entry = z.object({
   kind: z.enum(['Grades', 'Weekly Plan', 'Assessments']),
   name: text,
-  weight: z.string(),
-  week: z.string(),
-  date: z.string(),
+  weight: text,
+  week: text,
+  date: text,
   coverage: text,
   page: z.number().int().positive(),
   excerpt: text,

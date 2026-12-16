@@ -3,6 +3,7 @@ import type { Draft, Syllabus } from '../../shared/workspace'
 import { useScheduleStore } from '@/store/useScheduleStore'
 import { useTaskStore } from '@/store/useTaskStore'
 import { useGradeStore } from '@/store/useGradeStore'
+import { useUiStore } from '@/store/useUiStore'
 import { uid } from '@/lib/cn'
 import { owner } from '@/store/terms'
 
@@ -47,6 +48,8 @@ export function commitSetup(id: string, d: Syllabus) {
     name: course && old?.name === d.name ? course.name : d.name,
     syllabus: { ...confirmed, pendingFrom: old ?? null },
   }
+  // An Undo from before would take back the new tasks and grades, but not the syllabus they came from.
+  useUiStore.getState().hideToast()
   // Stable row keys are saved first. A retry fills missing children even after a partial device write.
   if (course) sc.updateCourse(id, updates)
   else useScheduleStore.setState({ courses: [...sc.courses, { id, ...updates, termId, units: 0, color: '#5776ce' }] })

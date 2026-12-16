@@ -1,4 +1,4 @@
-import { firstWorkspace, mergeWorkspace } from '../../shared/workspace'
+import { firstWorkspace, mergeWorkspace, type Study } from '../../shared/workspace'
 import { useBrowse } from '@/store/terms'
 import { accountsApi, ApiError, request, type Account } from '@/features/auth/api'
 import { API_FEATURES, type ApiFeature, type Task } from '@/types'
@@ -667,7 +667,13 @@ export class SyncEngine {
   private returnMoves(base: Doc, server: Doc, refused: string): Task[] | null {
     const before = new Map(base.tasks.map((t) => [t.id, t]))
     const saved = new Map(server.tasks.map((t) => [t.id, t]))
-    const place = (t: Task) => ({ termId: t.termId, courseId: t.courseId, externalId: t.externalId, study: t.study })
+    // Where a task belongs, with the links that go with it. Its checklist is the student's own edit and stays.
+    const place = (at: Task, topics: Study['topics']) => ({
+      termId: at.termId,
+      courseId: at.courseId,
+      externalId: at.externalId,
+      study: at.study || topics ? { ...at.study, topics } : undefined,
+    })
     let moved = false
     const tasks = readStores().tasks.map((t) => {
       const was = before.get(t.id)
@@ -676,12 +682,12 @@ export class SyncEngine {
       // Unchanged apart from the move: no difference from the base, so nothing is sent and the server's copy stands.
       // Not when an earlier save of it has an unknown outcome: the move may have landed, and has to be reversed.
       const unsure = this.touched?.ids.tasks.includes(t.id)
-      if (!unsure && docsEqual({ ...base, tasks: [was] }, cleanDoc({ ...base, tasks: [{ ...t, ...place(was) }] }))) return was
+      if (!unsure && docsEqual({ ...base, tasks: [was] }, cleanDoc({ ...base, tasks: [{ ...t, ...place(was, t.study?.topics) }] }))) return was
       // It is sent, so it goes where the server has it now, unless that is the refused term. The first term is
       // named, because the server keeps the saved term when none is given.
       const now = saved.get(t.id) ?? was
       const to = now.termId === refused ? was : now
-      return { ...t, ...place(to), termId: to.termId ?? 'first' }
+      return { ...t, ...place(to, t.study?.topics), termId: to.termId ?? 'first' }
     })
     return moved ? tasks : null
   }

@@ -338,6 +338,19 @@ describe('saving', () => {
     expect(data.tasks.map((t: any) => t.title)).toEqual(expect.arrayContaining(['written here', 'written later']))
   })
 
+  it('saves a syllabus whose PDF text holds characters Postgres cannot store', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    const id = useScheduleStore.getState().addCourse({ code: 'MATH101', name: 'Algebra', units: 3, color: '#5776ce' })
+    const row = { key: 'r1', kind: 'Assessments' as const, name: 'Quiz\u0000 1', weight: '30\u0000', week: '', date: '', coverage: 'Vectors \ud83d', page: 1, excerpt: 'A\u0000A' }
+    useScheduleStore.getState().updateCourse(id, { syllabus: { file: 'f1', code: 'MATH101', name: 'Algebra', section: '', term: '', rules: 'x\u0000', rows: [row] } })
+    useTaskStore.getState().addTask({ kind: 'assignment', title: 'Quiz', study: { topics: [{ name: 'V\u0000', status: 'Ready', note: '' }] } })
+    expect(await e.flush()).toBe(true)
+    const data = await stored()
+    expect(data.courses[0].syllabus.rows[0]).toMatchObject({ name: 'Quiz 1', weight: '30', coverage: 'Vectors \ufffd', excerpt: 'AA' })
+    expect(data.tasks[0].study.topics[0].name).toBe('V')
+  })
+
   it('saves a term name that ends in half an emoji or holds a NUL', async () => {
     const a = await signUp()
     const e = await openApp(a)
@@ -399,6 +412,19 @@ describe('saving', () => {
       expect(data.profile.workspace.active).toBe('third')
       expect(data.tasks[0].termId).toBe('third')
       expect(useUiStore.getState().toast?.message ?? '').not.toMatch(/another device/i)
+    })
+
+    it('restores the grade link of a task it puts back, and keeps its checklist edits', async () => {
+      const { a, e, ids } = await twoTasks()
+      const topic = (status: 'Ready' | 'Unreviewed') => [{ name: 'Vectors', status, note: '' }]
+      useTaskStore.getState().updateTask(ids[0]!, { study: { grade: 'g1', topics: topic('Unreviewed') } })
+      expect(await e.flush()).toBe(true)
+      await otherActivates(a, [])
+      useSettingsStore.setState({ workspace: active('second') })
+      move(ids[0]!, 'second')
+      useTaskStore.getState().updateTask(ids[0]!, { study: { topics: topic('Ready') } })
+      expect(await e.flush()).toBe(true)
+      expect((await stored()).tasks[0]).toMatchObject({ study: { grade: 'g1', topics: topic('Ready') } })
     })
 
     it('puts a task back even when its move had landed and the answer was lost', async () => {

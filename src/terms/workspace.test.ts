@@ -1,3 +1,5 @@
+import { z } from 'zod'
+import { draft } from '../../shared/workspace'
 import { act, renderHook } from '@testing-library/react'
 import { vi } from 'vitest'
 import { useTaskStore as scopedTasks } from '@/store/scoped'
@@ -42,6 +44,12 @@ it('recovers a pending edit in the original term after switching, with a v1 back
   expect(restored.components[0].score).toBe(81)
   expect(restored.sessions).toEqual(base.sessions)
   expect(restored.profile.workspace?.active).toBe('first')
+})
+it('drops an earlier Undo when a syllabus is applied, and describes the draft to the browser model', () => {
+  useUiStore.getState().showToast({ message: 'Task deleted.', undo: () => {} })
+  commitSetup('math', prepare(lines([page]), 'file'))
+  expect(useUiStore.getState().toast?.undo).toBeUndefined()
+  expect(() => z.toJSONSchema(draft, { io: 'input' })).not.toThrow()
 })
 it('retries a partial setup, accepts revised fields and keeps scores, manual titles and completed tasks', () => {
   const original = prepare(lines([page]), 'file')

@@ -87,7 +87,7 @@ export async function extract(file: Blob, ai: boolean) {
       })
       try {
         const result = draft.parse(
-          JSON.parse(await session.prompt([{ role: 'user', content }], { responseConstraint: z.toJSONSchema(draft) })),
+          JSON.parse(await session.prompt([{ role: 'user', content }], { responseConstraint: z.toJSONSchema(draft, { io: 'input' }) })),
         )
         if (result.rows.some((r) => r.page > pages.length)) throw Error()
         return result
