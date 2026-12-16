@@ -1,4 +1,5 @@
 import { owner } from './terms'
+import { pruneSources, sourceOwner } from '@/terms/sources'
 import {readStores,writeStores} from '@/sync/doc'
 import {withoutUntouchedSample} from '@/sync/deviceData'
 import { fieldsForStage, stageLabel, stageOf, type Stage } from '@/lib/stage'
@@ -52,7 +53,20 @@ export function restoreSnapshot(snap: Snapshot): void {
 
 /** Shows a toast with an Undo button that puts everything back as it was. */
 export function toastWithUndo(message: string, before: Snapshot): void {
-  useUiStore.getState().showToast({ message, undo: () => restoreSnapshot(before) })
+  const account = sourceOwner()
+  const courses = before.schedule.courses
+  const undo = () => restoreSnapshot(before)
+  useUiStore.getState().showToast({ message, undo })
+  if (!courses.some((c) => c.syllabus) || courses === useScheduleStore.getState().courses) return
+  // The local PDF of a deleted course goes once Undo is no longer on offer.
+  const stop = useUiStore.subscribe(({ toast }) => {
+    if (toast?.undo === undo) return
+    stop()
+    if (account !== sourceOwner()) return
+    void pruneSources(account, courses, useScheduleStore.getState().courses).catch(() =>
+      useUiStore.getState().showToast({ message: 'Could not remove the local PDF.' }),
+    )
+  })
 }
 
 /** A grade component that was just removed, with where it was, so Undo can put it back exactly. */

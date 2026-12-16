@@ -4,6 +4,7 @@ export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6 // 0 = Sunday
 
 export interface Course {
   termId?: string
+  syllabus?: import('../../shared/workspace').Syllabus
   id: string
   code: string // e.g. FNDMATH
   name: string
@@ -41,7 +42,7 @@ export type TaskMode = (typeof TASK_MODES)[number]
  * What an account's API can store beyond 1.9.0, as it reports with every load. Guests store
  * everything in the browser. Must match FEATURES in server/dataSchema.ts.
  */
-export const API_FEATURES = ['taskMode', 'progress', 'estimate', 'workspace'] as const
+export const API_FEATURES = ['taskMode', 'progress', 'estimate', 'workspace', 'syllabus'] as const
 export type ApiFeature = (typeof API_FEATURES)[number]
 
 /** How far along an open task is. Not started when missing; completion is `done`. */
@@ -49,6 +50,7 @@ export type TaskProgress = 'started'
 
 export interface Task {
   termId?: string
+  study?: import('../../shared/workspace').Study
   id: string
   kind: TaskKind
   title: string

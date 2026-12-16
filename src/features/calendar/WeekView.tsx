@@ -145,7 +145,7 @@ function DayColumn({
   const { setNodeRef, isOver } = useDroppable({ id: `grid:${key}`, data: { date: key, kind: 'grid' } })
   const blocks = layoutLanes<Block>([
     ...items.classes.map((session) => ({ item: { kind: 'class' as const, session }, start: toMinutes(session.start), end: toMinutes(session.end) })),
-    ...items.timed.map(({ task, minutes }) => ({ item: { kind: 'task' as const, task, due: minutes }, ...timedSpan(minutes, startHour) })),
+    ...items.timed.map(({ task, minutes }) => ({ item: { kind: 'task' as const, task, due: minutes }, ...(task.study?.parent ? {start:minutes,end:minutes+(task.estimate??30)} : timedSpan(minutes, startHour)) })),
   ])
 
   /** A press on an empty part of the day: something new at that time. */

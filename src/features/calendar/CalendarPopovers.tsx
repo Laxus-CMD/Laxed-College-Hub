@@ -121,7 +121,7 @@ export function TaskDetails({ id, onClose }: { id: string; onClose: () => void }
             openDialog({ type: 'task', id })
           }}
         >
-          More options
+          {task.study?.parent ? 'Study material & focus' : 'More options'}
         </Button>
       </div>
     </div>

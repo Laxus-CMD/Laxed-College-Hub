@@ -36,7 +36,32 @@ export const workspace = z
       .max(100),
   })
   .refine((w) => w.terms.some((t) => t.id === w.active) && new Set(w.terms.map((t) => t.id)).size === w.terms.length)
+export const entry = z.object({
+  kind: z.enum(['Grades', 'Weekly Plan', 'Assessments']),
+  name: text,
+  weight: z.string(),
+  week: z.string(),
+  date: z.string(),
+  coverage: text,
+  page: z.number().int().positive(),
+  excerpt: text,
+})
+export const draft = z.object({ code: text, name: text, section: text, term: text, rules: text, rows: z.array(entry).max(300) })
+const savedSetup = draft.extend({
+  file: id,
+  rows: z.array(entry.extend({ key: id, gradeId: id.optional(), taskId: id.optional() })).max(300),
+})
+export const syllabus = savedSetup.extend({ pendingFrom: savedSetup.nullable().optional() })
+export const study = z.object({
+  parent: id.optional(),
+  grade: id.optional(),
+  plannedFor: text.optional(),
+  topics: z.array(z.object({ name: text, status: z.enum(['Unreviewed', 'Needs practice', 'Ready']), note: text })).optional(),
+})
 export type Workspace = z.infer<typeof workspace>
+export type Draft = z.infer<typeof draft>
+export type Syllabus = z.infer<typeof syllabus>
+export type Study = z.infer<typeof study>
 
 export const firstWorkspace: Workspace = { active: 'first', terms: [{ id: 'first', name: 'Term 1', start: '', past: false }] }
 

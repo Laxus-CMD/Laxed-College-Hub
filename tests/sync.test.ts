@@ -641,6 +641,25 @@ describe('what the API can store', () => {
     }
   })
 
+  it('holds syllabus data back from an API that knows terms but not syllabi, and sends it after the upgrade', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    const id = useScheduleStore.getState().addCourse({ code: 'MATH101', name: 'Linear Algebra', units: 3, color: '#5776ce' })
+    expect(await e.flush()).toBe(true)
+    // PR #32 shipped terms first. That API drops the syllabus without an error.
+    useSyncStore.setState({ features: API_FEATURES.filter((f) => f !== 'syllabus') })
+    const syllabus = { file: 'manual1', code: 'MATH101', name: 'Linear Algebra', section: '', term: '', rules: '', rows: [] }
+    useScheduleStore.getState().updateCourse(id, { syllabus })
+    const before = saves.length
+    expect(await e.flush()).toBe(false)
+    expect(saves.length).toBe(before)
+    expect(status()).toBe('blocked')
+    expect(useScheduleStore.getState().courses.find((c) => c.id === id)?.syllabus).toMatchObject(syllabus)
+    useSyncStore.setState({ features: [...API_FEATURES] })
+    expect(await e.flush()).toBe(true)
+    expect((await stored()).courses.find((c: any) => c.id === id).syllabus).toMatchObject(syllabus)
+  })
+
   it('starts over for each account', async () => {
     const a = await signUp()
     useSyncStore.setState({ features: ['progress'] })

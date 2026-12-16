@@ -1,3 +1,4 @@
+import { copyGuestSources } from '@/terms/sources'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
@@ -78,6 +79,7 @@ export function ImportDialog() {
     let now = mergeImport(readStores(), source)
     setStep('saving')
     setError(null)
+    const owner = useSyncStore.getState().accountId
     const outcome = await sync.addAll(() => (now = mergeImport(readStores(), source)).doc)
     if (typeof outcome === 'object' && 'error' in outcome) {
       setError(outcome.error)
@@ -86,12 +88,29 @@ export function ImportDialog() {
     }
     setResult(summary(now))
     // Only once the server has all of it: what the account cannot keep yet stays in this browser.
-    if (outcome === 'saved' && fromDevice && removeAfter) clearDeviceData()
+    if (outcome === 'saved' && fromDevice && owner) {
+      try {
+        await copyGuestSources(owner, source.courses)
+        if (removeAfter) clearDeviceData()
+      } catch {
+        setError('Account saved. Device copy kept because the PDFs could not be copied.')
+        setStep('choose')
+        return
+      }
+    }
     if (typeof outcome === 'object' && 'unstored' in outcome) setUnstored(outcome.unstored.map((f) => (f === 'progress' ? 'task progress' : 'time estimates')))
     setStep(outcome === 'saved' ? 'done' : outcome === 'pending' ? 'pending' : 'partly')
   }
 
-  const onRemove = () => {
+  const onRemove = async () => {
+    const owner = useSyncStore.getState().accountId
+    if (!owner || !source) return
+    try {
+      await copyGuestSources(owner, source.courses)
+    } catch {
+      setError('Could not copy the PDFs. Device copy kept.')
+      return
+    }
     clearDeviceData()
     setDevice(null)
     close()

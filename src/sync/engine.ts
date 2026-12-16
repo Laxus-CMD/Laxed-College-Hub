@@ -79,8 +79,17 @@ function withoutTaskFields(changes: Changes, fields: readonly ApiFeature[]): Cha
   return { ...changes, upsert: { ...changes.upsert, tasks: changes.upsert.tasks.map(trim) as Changes['upsert']['tasks'] } }
 }
 
-const needsWorkspace=(changes:Changes)=>!useSyncStore.getState().features.includes('workspace')&&(
- !!changes.profile?.workspace||changes.upsert.courses.some(c=>c.termId)||changes.upsert.tasks.some(t=>t.termId))
+/**
+ * True when these changes hold term or syllabus data the account's API has not said it can store.
+ * An API that does not know a field drops it without an error, so such a save has to wait.
+ * Syllabus data is listed on its own: an API can know terms (migration 015) but not syllabi (017).
+ */
+const needsWorkspace = ({ profile, upsert }: Changes): boolean => {
+  const { features } = useSyncStore.getState()
+  const terms = !!profile?.workspace || upsert.courses.some((c) => c.termId) || upsert.tasks.some((x) => x.termId)
+  const syllabus = upsert.courses.some((c) => c.syllabus) || upsert.tasks.some((x) => x.study)
+  return (terms && !features.includes('workspace')) || (syllabus && !features.includes('syllabus'))
+}
 const upgrade='This account needs a newer server to save term data. Your copy stays on this device.'
 function forApi(changes: Changes): Changes {
   const { features } = useSyncStore.getState()
@@ -658,7 +667,7 @@ export class SyncEngine {
   private returnMoves(base: Doc, server: Doc, refused: string): Task[] | null {
     const before = new Map(base.tasks.map((t) => [t.id, t]))
     const saved = new Map(server.tasks.map((t) => [t.id, t]))
-    const place = (t: Task) => ({ termId: t.termId, courseId: t.courseId, externalId: t.externalId })
+    const place = (t: Task) => ({ termId: t.termId, courseId: t.courseId, externalId: t.externalId, study: t.study })
     let moved = false
     const tasks = readStores().tasks.map((t) => {
       const was = before.get(t.id)

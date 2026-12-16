@@ -1,3 +1,5 @@
+import {lazy,Suspense} from 'react'
+import {useCanStore} from '@/sync/useSyncStore'
 import { useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Choice, ChoiceGroup, Input, Label } from '@/components/ui/Field'
@@ -7,8 +9,12 @@ import { deleteCourse } from '@/store/actions'
 import { useScheduleStore } from '@/store/scoped'
 import { useUiStore } from '@/store/useUiStore'
 
+const Setup=lazy(()=>import('@/terms/Setup'))
+
 /** Add or edit a course. */
 export function CourseDialog({ id }: { id?: string }) {
+  const enabled=useCanStore('syllabus')
+  const [setup,showSetup]=useState(false)
   const close = useUiStore((s) => s.closeDialog)
   const courses = useScheduleStore((s) => s.courses)
   const addCourse = useScheduleStore((s) => s.addCourse)
@@ -41,6 +47,7 @@ export function CourseDialog({ id }: { id?: string }) {
     close()
   }
 
+  if(setup&&existing)return <Dialog title={existing.code} wide="document" onClose={close}><div className="term-tools"><Suspense fallback="Loading syllabus..."><Setup courseId={existing.id} close={close}/></Suspense></div></Dialog>
   return (
     <Dialog title={existing ? 'Edit course' : 'Add course'} onClose={close}>
       <form onSubmit={onSubmit} className="flex flex-col gap-4">
@@ -82,6 +89,7 @@ export function CourseDialog({ id }: { id?: string }) {
         <Label label="Office hours (optional)">
           <Input maxLength={80} value={hours} onChange={(e) => setHours(e.target.value)} placeholder="Tuesdays, 2:00 to 4:00 PM" />
         </Label>
+        {existing&&enabled&&<Button type="button" onClick={()=>showSetup(true)}>Syllabus and study plans</Button>}
         {existing ? (
           <p className="text-xs text-faint">Deleting a course also deletes its classes and grade components. Its tasks and notes stay.</p>
         ) : null}
