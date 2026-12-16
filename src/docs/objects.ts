@@ -13,6 +13,10 @@ export interface TextObject {
   size: number
   color: string
   text: string
+  bold?:boolean
+  italic?:boolean
+  underline?:boolean
+  align?:'left'|'center'|'right'
 }
 
 export interface ImageObject {
@@ -36,6 +40,7 @@ export interface PdfBackground {
   asset: string
   /** 1-based page number inside that PDF. */
   page: number
+  text?:string
   /** Page size in page units: the PDF page fitted to the notebook's width. */
   w: number
   h: number
@@ -49,7 +54,7 @@ export function cleanBackground(raw: unknown): PdfBackground | null {
   if (typeof b.asset !== 'string' || !SHA256.test(b.asset)) return null
   if (!Number.isInteger(b.page) || (b.page as number) < 1 || (b.page as number) > MAX_PDF_PAGES) return null
   if (!num(b.w, 100, 4000) || !num(b.h, 100, 8000)) return null
-  return { asset: b.asset, page: b.page as number, w: b.w, h: b.h }
+  return { asset: b.asset, page: b.page as number,...(str(b.text,12000)?{text:b.text}:{}), w: b.w, h: b.h }
 }
 
 export const MAX_OBJECTS = 200
@@ -71,7 +76,7 @@ export function cleanObject(raw: unknown): PageObject | null {
   if (!str(o.id, 80) || !o.id || !num(o.x, -MAX_COORD, MAX_COORD) || !num(o.y, -MAX_COORD, MAX_COORD) || !num(o.w, MIN_BOX, MAX_COORD)) return null
   if (o.kind === 'text') {
     if (!str(o.text, MAX_TEXT) || !num(o.size, MIN_TEXT_SIZE, MAX_TEXT_SIZE) || typeof o.color !== 'string' || !COLOR.test(o.color)) return null
-    return { kind: 'text', id: o.id, x: o.x, y: o.y, w: o.w, size: o.size, color: o.color, text: o.text }
+    return { kind: 'text', id: o.id, x: o.x, y: o.y, w: o.w, size: o.size, color: o.color, text: o.text, ...(o.bold===true?{bold:true}:{}), ...(o.italic===true?{italic:true}:{}), ...(o.underline===true?{underline:true}:{}), ...(o.align==='center'||o.align==='right'?{align:o.align as 'center'|'right'}:{}) }
   }
   if (o.kind === 'image') {
     if (!num(o.h, MIN_BOX, MAX_COORD) || typeof o.asset !== 'string' || !SHA256.test(o.asset) || !str(o.alt, 500)) return null

@@ -80,11 +80,15 @@ async function getMeta(tx: ReturnType<typeof begin>, docId: string): Promise<Doc
 }
 
 /** Saves one page (strokes or template changed). Resolves only after the transaction completed. */
-export function savePage(db: Db, docId: string, page: Page, now = Date.now()): Promise<void> {
+export function savePage(db: Db, docId: string, page: Page, now = Date.now(), expectedRev?:number): Promise<void> {
   if (page.locked) return Promise.reject(new Error('This page was made by a newer version of College Hub and is kept untouched.'))
   return atomic(db, async (tx) => {
     const meta = await getMeta(tx, docId)
     if (!meta.pageOrder.includes(page.id)) throw new Error('That page is no longer in this notebook.')
+    if(expectedRev!==undefined){
+      const stored=await tx.objectStore('pages').get([docId,page.id])
+      if((stored?.data.rev??0)!==expectedRev) throw new Error('This page changed in another tab. Reopen the notebook before editing.')
+    }
     await writePage(tx, docId, page, now)
     await tx.objectStore('docs').put({ ...meta, updatedAt: now })
   })

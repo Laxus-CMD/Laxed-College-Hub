@@ -21,6 +21,7 @@ export interface PdfDocument {
   numPages: number
   /** Page sizes in PDF points. */
   sizes: { w: number; h: number }[]
+  text?:(page:number)=>Promise<string>
   render: (page: number, canvas: HTMLCanvasElement, cssWidth: number) => { done: Promise<void>; cancel: () => void }
   destroy: () => void
 }
@@ -56,6 +57,11 @@ export const loadWithPdfJs: PdfLoader = async (bytes) => {
   return {
     numPages: doc.numPages,
     sizes,
+    async text(pageNo){
+      const page=await doc.getPage(pageNo)
+      const content=await page.getTextContent()
+      return content.items.map(item=>'str' in item?item.str:'').join(' ').slice(0,12000)
+    },
     render(pageNo, canvas, cssWidth) {
       let task: { promise: Promise<void>; cancel: () => void } | null = null
       let cancelled = false
@@ -98,12 +104,16 @@ export async function readPdf(file: Blob, load: PdfLoader = loadWithPdfJs): Prom
   try {
     if (doc.numPages < 1) throw new PdfRefused('That PDF has no pages.')
     if (doc.numPages > MAX_PDF_PAGES) throw new PdfRefused(`That PDF has ${doc.numPages} pages. Up to ${MAX_PDF_PAGES} can be imported at once.`)
-    const pages = doc.sizes.map((s, i) => {
+    const pages:PdfImport['pages'] = doc.sizes.map((s, i) => {
       if (!(s.w > 0) || !(s.h > 0)) throw new PdfRefused(`Page ${i + 1} of that PDF has no size.`)
       // Fitted to the notebook's width; a very tall or wide page is limited so it stays usable.
       const ratio = Math.max(0.25, Math.min(4, s.h / s.w))
       return { page: i + 1, w: PORTRAIT.w, h: Math.round(PORTRAIT.w * ratio) }
     })
+    if(doc.text)for(const page of pages){
+      const text=await doc.text(page.page).catch(()=>'')
+      if(text)page.text=text
+    }
     return { bytes, pages }
   } finally {
     doc.destroy()

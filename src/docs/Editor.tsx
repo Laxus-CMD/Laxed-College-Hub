@@ -10,8 +10,11 @@ import { History, SPACINGS, TEMPLATES, pageSize, type Page, type Spacing, type T
 import { InkSurface, type InkControls, type Pen } from './InkSurface'
 import { InkToolbar } from './InkToolbar'
 import { DEFAULT_PEN } from './penDefaults'
-import { PaperCanvas } from './PaperCanvas'
-import { addPage, duplicatePage, insertPage, insertPages, uid, movePage, removePage, savePage, setCurrentPage } from './pages'
+import {Preview} from './Preview'
+import {Bookmark,CheckCheck,ChevronLeft,ChevronRight,PanelLeft,SlidersHorizontal,Minimize2,Maximize2,Undo2,Redo2,Minus} from 'lucide-react'
+import type {TextObject} from './objects'
+import './notebook.css'
+import { loadDocument, addPage, duplicatePage, insertPage, insertPages, uid, movePage, removePage, savePage, setCurrentPage } from './pages'
 import { describeError } from './errors'
 import { useStorageHealth } from './useStorageHealth'
 import { useWriterLock } from './useWriterLock'
@@ -19,7 +22,6 @@ import { ImageRefused, prepareImage, putAsset } from './assets'
 import type { ChdocError as ChdocErrorType } from './chdoc'
 import { downloadBlob, fileNameFor } from './download'
 import { PdfRefused, readPdf } from './pdf'
-import { releasePdf } from './pdfCache'
 import { renameDoc } from './registry'
 
 type Status = 'saved' | 'saving' | 'failed'
@@ -28,7 +30,7 @@ const PEN_KEY = 'college-hub.pen'
 function readPen(): Pen {
   try {
     const v = JSON.parse(localStorage.getItem(PEN_KEY) ?? 'null') as Partial<Pen> | null
-    const ok = v && ['pen', 'highlighter', 'eraser'].includes(v.tool as string) && typeof v.color === 'string' && typeof v.size === 'number'
+    const ok = v && /^#[0-9a-f]{6}$/i.test(v.color??'')&&[2,3,6].includes(v.size??0)&& ['pen', 'highlighter', 'eraser'].includes(v.tool as string) && typeof v.color === 'string' && typeof v.size === 'number'
     return ok ? { ...DEFAULT_PEN, ...v } : DEFAULT_PEN
   } catch {
     return DEFAULT_PEN
@@ -61,10 +63,14 @@ const TEMPLATE_LABEL: Record<Template, string> = {
  */
 export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner: string; initialMeta: DocMeta; initialPages: Page[] }) {
   const showToast = useUiStore((s) => s.showToast)
-  const writer = useWriterLock(owner, initialMeta.id)
+  const chain = useRef<Promise<unknown>>(Promise.resolve())
+  const writer = useWriterLock(owner, initialMeta.id,chain)
+  const [ready,enable] = useState(false)
+  const [lockError,lockFailed]=useState(false)
+  const versions=useRef(new Map(initialPages.map(p=>[p.id,p.rev])))
   const storage = useStorageHealth()
   // Until this tab knows it is the only writer, it only reads. A second tab never writes over the first.
-  const readOnly = writer === 'reader' || writer === 'checking'
+  const readOnly = writer !== 'unsupported' && (writer !== 'writer'||!ready)
   const [meta, setMeta] = useState(initialMeta)
   const [pages, setPages] = useState(initialPages)
   const [status, setStatus] = useState<Status>('saved')
@@ -80,44 +86,82 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
   const controls = useRef<InkControls>(null)
   const latest = useRef(new Map<string, Page>())
   const queued = useRef(new Set<string>())
-  const chain = useRef<Promise<unknown>>(Promise.resolve())
-  const retry = useRef<(() => Promise<void>) | null>(null)
+  const jobs=useRef<Array<()=>Promise<void>>>([])
+  const running=useRef(false)
+  const failed=useRef(false)
+  useEffect(()=>{
+    if(writer!=='writer')return
+    let live=true
+    void loadDocument(db,initialMeta.id).then(fresh=>{
+      if(!live)return
+      if(!fresh){lockFailed(true);return}
+      versions.current=new Map(fresh.pages.map(p=>[p.id,p.rev]))
+      setMeta(fresh.meta);setPages(fresh.pages);setTitle(fresh.meta.title);enable(true)
+    }).catch(()=>{if(live)lockFailed(true)})
+    return ()=>{live=false}
+  },[writer,db,initialMeta.id])
 
   const index = Math.max(0, Math.min(meta.current, pages.length - 1))
   const page = pages[index]!
   // A page from a newer version, shown but never edited, so nothing here can damage it.
   const frozen = readOnly || !!page.locked
   // Landscape pages are wider, so they get more room on a large screen.
-  const maxWidth = pageSize(page).w > 900 ? 'max-w-[1060px]' : 'max-w-[820px]'
   const history = histories.get(page.id) ?? histories.set(page.id, new History()).get(page.id)!
 
   const setPen = (next: Pen) => {
+    // Keep individual pen and marker settings across tool switches.
+    try{
+      const key='nb-preset-'+next.tool
+      if(next.tool!==pen.tool&&['pen','highlighter'].includes(next.tool)){
+        const saved=JSON.parse(localStorage.getItem(key)??'null')
+        if(saved&&/^#[0-9a-f]{6}$/i.test(saved.color)&&[2,3,6].includes(saved.size))next={...next,color:saved.color,size:saved.size}
+        else if(next.tool==='highlighter')next={...next,color:'#f59e0b',size:6}
+      }
+      if(['pen','highlighter'].includes(next.tool))localStorage.setItem(key,JSON.stringify({size:next.size,color:next.color}))
+    }catch{/*Preferences are optional.*/}
     setPenState(next)
     savePen(next)
   }
 
-  /** Runs one change after the previous one finished. `job` does the database write; `apply` updates the screen on success. */
-  const commit = useCallback(
-    (job: () => Promise<void>) => {
-      setStatus('saving')
-      setProblem(null)
-      const run = async () => {
-        try {
-          await job()
-          retry.current = null
-          setStatus('saved')
-        } catch (err) {
-          // Retrying runs the same job again through `commit`, so the status is set once, by the retry.
-          retry.current = job
-          setProblem(describeError(err))
-          setStatus('failed')
+  // Keep the failing operation at the head. Later successes cannot clear its error.
+  const channelRef=useRef<BroadcastChannel|null>(null)
+  useEffect(()=>{
+    if(typeof BroadcastChannel==='undefined')return
+    const c=new BroadcastChannel('hub-notebooks')
+    channelRef.current=c
+    return ()=>{channelRef.current=null;c.close()}
+  },[])
+  const drain=useCallback(()=>{
+    if(running.current)return chain.current
+    running.current=true
+    failed.current=false
+    setStatus('saving')
+    setProblem(null)
+    chain.current=Promise.resolve().then(async()=>{
+      try{
+        while(jobs.current.length){
+          await jobs.current[0]!()
+          jobs.current.shift()
         }
-      }
-      chain.current = chain.current.then(run)
-      return chain.current
-    },
-    [],
-  )
+        setStatus('saved')
+        channelRef.current?.postMessage(owner)
+      }catch(err){
+        failed.current=true
+        setProblem(describeError(err));setStatus('failed')
+      }finally{running.current=false}
+    })
+    return chain.current
+  },[owner])
+  const commit=(job:()=>Promise<void>)=>{
+    if(readOnly)return Promise.resolve(false)
+    jobs.current.push(job)
+    if(failed.current)return Promise.resolve(false)
+    return drain().then(()=>!failed.current)
+  }
+  const persist=async(next:Page)=>{
+    await savePage(db,meta.id,next,Date.now(),versions.current.get(next.id)??0)
+    versions.current.set(next.id,next.rev)
+  }
 
   /** After a stroke, erase, undo or redo: show it now, and save the newest version of that page once. */
   const onInk = (next: Page) => {
@@ -128,7 +172,7 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
     queued.current.add(next.id)
     void commit(async () => {
       queued.current.delete(next.id)
-      await savePage(db, meta.id, latest.current.get(next.id)!)
+      await persist(latest.current.get(next.id)!)
     })
   }
 
@@ -137,9 +181,11 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
   }
 
   const addPicture = async (file: File) => {
+    const target=page.id
     try {
       const img = await prepareImage(file)
       const asset = await putAsset(db, img.bytes, img.mime)
+      if(sheet.current?.dataset.id!==target){showToast({message:'The page changed. Add the picture again.'});return}
       const alt = file.name.replace(/\.[^.]+$/, '').slice(0, 200)
       if (!controls.current?.addImage({ asset, width: img.width, height: img.height, alt })) showToast({ message: 'This page already holds the most text boxes and pictures it can.' })
     } catch (err) {
@@ -154,12 +200,13 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
       const pdf = await readPdf(file)
       const asset = await putAsset(db, pdf.bytes, 'application/pdf')
       const added: Page[] = pdf.pages.map((bg) => ({ id: uid(), template: 'blank', strokes: [], rev: 0, background: { asset, ...bg } }))
+      openPanel(null)
       const at = index + 1
-      await commit(async () => {
+      const ok=await commit(async () => {
         setMeta(await insertPages(db, meta.id, at, added))
         setPages((p) => [...p.slice(0, at), ...added, ...p.slice(at)])
       })
-      showToast({ message: `Added ${added.length} PDF ${added.length === 1 ? 'page' : 'pages'}.` })
+      if(ok)showToast({ message: `Added ${added.length} PDF ${added.length === 1 ? 'page' : 'pages'}.` })
     } catch (err) {
       showToast({ message: err instanceof PdfRefused ? err.message : 'That PDF could not be added. Nothing was changed.' })
     } finally {
@@ -172,6 +219,7 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
     setExporting(kind)
     try {
       await chain.current
+      if(failed.current||jobs.current.length)return
       if (kind === 'pdf') {
         // Loaded only now: the PDF writer and the zip library are not needed to open or write in a notebook.
         const { exportPdf } = await import('./pdfExport')
@@ -199,6 +247,7 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
   const add = () =>
     commit(async () => {
       const r = await addPage(db, meta.id, index + 1, page)
+      versions.current.set(r.page.id,r.page.rev)
       setMeta(r.meta)
       setPages((p) => [...p.slice(0, index + 1), r.page, ...p.slice(index + 1)])
     })
@@ -206,6 +255,7 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
   const duplicate = () =>
     commit(async () => {
       const r = await duplicatePage(db, meta.id, page, index + 1)
+      versions.current.set(r.page.id,r.page.rev)
       setMeta(r.meta)
       setPages((p) => [...p.slice(0, index + 1), r.page, ...p.slice(index + 1)])
     })
@@ -240,21 +290,14 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
     })
   }
 
-  const setTemplate = (template: Template) =>
-    commit(async () => {
-      const next: Page = { ...page, template, rev: page.rev + 1 }
-      await savePage(db, meta.id, next)
-      setPages((p) => p.map((x) => (x.id === next.id ? next : x)))
-    })
-
-  const setPaper = (change: Partial<Pick<Page, 'spacing' | 'landscape'>>) =>
-    commit(async () => {
-      const next: Page = { ...page, ...change, rev: page.rev + 1 }
-      await savePage(db, meta.id, next)
-      setPages((p) => p.map((x) => (x.id === next.id ? next : x)))
-    })
+  const setPaper=(change:Partial<Pick<Page,'spacing'|'landscape'|'template'>>)=>{
+   const base=latest.current.get(page.id)??page
+   onInk({...base,...change,rev:base.rev+1})
+  }
+  const setTemplate=(template:Template)=>setPaper({template})
 
   const rename = () => {
+    if(readOnly)return
     const wanted = title
     if (wanted.trim() === meta.title) return setTitle(meta.title)
     void commit(async () => {
@@ -265,10 +308,76 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
     })
   }
 
+  const [continuous,readContinuously]=useState(false)
+  const [rail,toggleRail]=useState(()=>typeof matchMedia==='undefined'||!matchMedia('(max-width: 850px)').matches)
+  const [panel,openPanel]=useState<'page'|'export'|null>(null)
+  const [zoom,setZoom]=useState(1)
+  const [text,setText]=useState<TextObject>()
+  const [query,search]=useState('')
+  const [focusMode,focus]=useState(false)
+  const sheet=useRef<HTMLDivElement>(null)
+  const scroll=useRef<HTMLElement>(null)
+  const menu=useRef<HTMLDivElement>(null)
+  const railRef=useRef<HTMLElement>(null)
+  const size=pageSize(page)
+  const pinch=useRef<{distance:number;zoom:number;x:number;y:number}|null>(null)
+  const zoomTo=(z:number)=>setZoom(Math.max(.4,Math.min(4,z)))
+  const fit=(height:boolean)=>{
+    const s=scroll.current
+    if(!s)return
+    const width=Math.min(s.clientWidth-32,size.w)
+    zoomTo(height?Math.min(1,((s.clientHeight-106)*size.w)/(size.h*width)):1)
+  }
+  useEffect(()=>{
+    if(!panel)return
+    const dismiss=(e:PointerEvent)=>{if(!menu.current?.contains(e.target as Node))openPanel(null)}
+    const key=(e:KeyboardEvent)=>{if(e.key==='Escape')openPanel(null)}
+    document.addEventListener('pointerdown',dismiss)
+    document.addEventListener('keydown',key)
+    return ()=>{document.removeEventListener('pointerdown',dismiss);document.removeEventListener('keydown',key)}
+  },[panel])
+  useEffect(()=>{
+    if(scroll.current){scroll.current.scrollTop=0;scroll.current.scrollLeft=0}
+    const rail=railRef.current
+    const current=rail?.querySelector<HTMLElement>('[aria-current=page]')
+    if(rail&&current)rail.scrollTop=current.offsetTop-rail.clientHeight/2+current.offsetHeight/2
+    if(continuous&&scroll.current){
+      const target=Array.from(scroll.current.querySelectorAll<HTMLElement>('[data-page]')).find(el=>el.dataset.page===page.id)
+      if(target)scroll.current.scrollTop=target.offsetTop
+    }
+  },[page.id,rail,continuous])
+  useEffect(()=>{
+    if(!text||!scroll.current||!sheet.current)return
+    const el=sheet.current.querySelector('textarea:focus')
+    if(!el)return
+    if(el.getBoundingClientRect().width&&parseFloat(getComputedStyle(el).fontSize)<16)zoomTo(zoom*16/parseFloat(getComputedStyle(el).fontSize))
+    const frame=requestAnimationFrame(()=>el.scrollIntoView?.({block:'nearest',inline:'nearest'}))
+    return ()=>cancelAnimationFrame(frame)
+  },[text,zoom])
+  const choose=(i:number)=>{
+    goTo(i);openPanel(null)
+    if(typeof matchMedia!=='undefined'&&matchMedia('(max-width:850px)').matches)toggleRail(false)
+  }
+  const turn=(i:number)=>{if(i>=0&&i<pages.length)choose(i)}
+  const hit=(p:Page,i:number)=>!query.trim()||String(i+1)===query.trim()||p.background?.text?.toLowerCase().includes(query.toLowerCase().trim())||p.objects?.some(o=>(o.kind==='text'?o.text:o.alt).toLowerCase().includes(query.toLowerCase().trim()))
+  const [paperTone,tone]=useState(()=>{try{return localStorage.getItem('nb-paper')??'white'}catch{return 'white'}})
+  const [bookmarks,mark]=useState<string[]>(()=>{try{return JSON.parse(localStorage.getItem('nb-stars-'+owner+meta.id)??'[]')}catch{return []}})
+  const [stars,onlyStars]=useState(false)
+  const bookmark=()=>{
+    const next=bookmarks.includes(page.id)?bookmarks.filter(id=>id!==page.id):[...bookmarks,page.id]
+    mark(next);try{localStorage.setItem('nb-stars-'+owner+meta.id,JSON.stringify(next))}catch{/*Only this visit.*/}
+  }
   // Page Up and Page Down turn pages, except while typing in a field.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if(e.key==='Escape'){focus(false);if(typeof matchMedia!=='undefined'&&matchMedia('(max-width:850px)').matches)toggleRail(false)}
       if ((e.target as HTMLElement | null)?.matches('input, textarea, select, [contenteditable]')) return
+      if(!frozen&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+         const shortcuts={p:'pen',h:'highlighter',e:'eraser',v:'lasso',t:'objects',m:'move'} as const
+         const tool=shortcuts[e.key.toLowerCase() as keyof typeof shortcuts]
+         if(tool){setPen({...pen,tool});return}
+      }
+      if(frozen && !['PageUp','PageDown'].includes(e.key))return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         if (e.shiftKey) controls.current?.redo()
         else controls.current?.undo()
@@ -286,25 +395,25 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
     return () => window.removeEventListener('keydown', onKey)
   })
 
-  // The open PDF is released when the notebook closes.
-  useEffect(() => releasePdf, [])
 
   // Closing the tab while a change is being written is the one thing a student can do to lose it.
   useEffect(() => {
-    if (status !== 'saving') return
+    if (status === 'saved') return
     const warn = (e: BeforeUnloadEvent) => e.preventDefault()
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [status])
 
   return (
-    <div className="flex min-h-svh flex-col bg-canvas">
-      <header className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-line bg-surface/95 px-3 py-2 backdrop-blur sm:px-5">
-        <IconButton label="Back to library" onClick={() => navigate('library')}>
+    <div className={cn('nb-shell',rail&&!focusMode&&'nb-expanded',focusMode&&'nb-focus')} data-tone={paperTone}>
+      <header className="nb-header">
+        <IconButton label="Back to library" onClick={async () => {await chain.current;if(!failed.current&&!jobs.current.length)navigate("library")}}>
           <ArrowLeft className="size-4" aria-hidden="true" />
         </IconButton>
+        
+        <span className="nb-rule"/>
         <Input
-          aria-label="Notebook title"
+          aria-label="Notebook title" readOnly={readOnly}
           value={title}
           maxLength={120}
           className="h-9 max-w-xs min-w-0 flex-1 border-transparent bg-transparent font-semibold hover:bg-fill focus:bg-surface"
@@ -315,82 +424,41 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
             if (e.key === 'Escape') setTitle(meta.title)
           }}
         />
-        <p className="text-[13px] text-muted tabular-nums" aria-live="polite">
-          Page {index + 1} of {pages.length}
-        </p>
-        <div className="ml-auto flex items-center gap-1.5">
-          <Button size="sm" disabled={exporting !== null} onClick={() => void exportAs('pdf')}>
+        
+        <div className="nb-saved" title={status==='saved'?'Saved on this device':undefined}>
+        {status==='saved'&&<CheckCheck size={16}/>}
+        {status!=='failed'&&<span role="status">{status==='saved'?'Saved on this device':'Saving…'}</span>}
+        </div>
+        <div className="nb-row nb-mobile">
+        <IconButton label="Undo edit" disabled={frozen||!history.canUndo} onClick={()=>controls.current?.undo()}><Undo2 size={18}/></IconButton>
+        <IconButton label="Redo edit" disabled={frozen||!history.canRedo} onClick={()=>controls.current?.redo()}><Redo2 size={18}/></IconButton>
+        </div>
+        <div ref={menu} className="nb-menus">
+        <div className="nb-strip">
+          <Button size="sm" variant="subtle" aria-expanded={rail&&!focusMode} onClick={()=>{focus(false);toggleRail(!rail||focusMode)}}><PanelLeft size={16}/><span>Page {index+1} of {pages.length}</span></Button>
+          <IconButton label="Previous page" disabled={index===0} onClick={()=>turn(index-1)}><ChevronLeft size={17}/></IconButton>
+          <IconButton label="Next page" disabled={index===pages.length-1} onClick={()=>turn(index+1)}><ChevronRight size={17}/></IconButton>
+          <IconButton label="Bookmark page" aria-pressed={bookmarks.includes(page.id)} onClick={bookmark}><Bookmark size={16} fill={bookmarks.includes(page.id)?'currentColor':'none'}/></IconButton>
+          <span className="nb-rule"/>
+          <Button size="sm" disabled={readOnly||importing||status!=="saved"} onClick={()=>void add()}><Plus size={16}/>Add page</Button>
+          <IconButton label="Page settings" aria-expanded={panel==='page'} onClick={()=>openPanel(panel==='page'?null:'page')}><SlidersHorizontal size={17}/></IconButton>
+        </div>
+        <IconButton label={focusMode?'Exit focus':'Focus on page'} className="nb-desktop" onClick={()=>focus(!focusMode)}>{focusMode?<Minimize2 size={17}/>:<Maximize2 size={17}/>}</IconButton>
+        <Button className="nb-share" variant="primary" size="sm" aria-label="Export and backup" aria-expanded={panel==='export'} onClick={()=>openPanel(panel==='export'?null:'export')}><Download size={16}/><span>Export</span></Button>
+        <div className={cn("nb-menu",panel==='export'&&"is-open")}>
+          <Button size="sm" disabled={exporting !== null||status==='failed'} onClick={() => void exportAs('pdf')}>
             <Download className="size-4" aria-hidden="true" />
             {exporting === 'pdf' ? 'Making PDF…' : 'Export PDF'}
           </Button>
-          <Button size="sm" variant="subtle" disabled={exporting !== null} onClick={() => void exportAs('backup')}>
+          <Button size="sm" variant="subtle" disabled={exporting !== null||status==='failed'} onClick={() => void exportAs('backup')}>
             {exporting === 'backup' ? 'Making backup…' : 'Backup'}
           </Button>
+        
         </div>
-        <p
-          role={status === 'failed' ? 'alert' : 'status'}
-          className={cn('text-[13px]', status === 'failed' ? 'font-medium text-bad' : 'text-muted')}
-        >
-          {status === 'saved' ? 'Saved on this device' : status === 'saving' ? 'Saving…' : `Not saved: ${problem ?? 'try again'}`}
-        </p>
-        {status === 'failed' ? (
-          <Button size="sm" variant="danger" onClick={() => retry.current && void commit(retry.current)}>
-            Try again
-          </Button>
-        ) : null}
-      </header>
-
-      {writer === 'reader' ? (
-        <p role="status" className="border-b border-line bg-fill px-5 py-2 text-[13px]">
-          This notebook is open in another tab, so it is read-only here. Close the other tab and this one becomes editable.
-        </p>
-      ) : null}
-      {writer === 'unsupported' ? (
-        <p role="status" className="border-b border-line bg-fill px-5 py-2 text-[13px]">
-          This browser cannot tell whether this notebook is open in another tab. Keep it open in one tab at a time.
-        </p>
-      ) : null}
-      {page.locked ? (
-        <p role="alert" className="border-b border-line bg-fill px-5 py-2 text-[13px]">
-          This page was made by a newer version of College Hub. It is kept exactly as it is and cannot be edited here. Update the app to open it.
-        </p>
-      ) : null}
-      {storage.low ? (
-        <p role="alert" className="border-b border-line bg-fill px-5 py-2 text-[13px] text-bad">
-          This device is almost out of space for notebooks. Download a backup and free some space so your writing keeps saving.
-        </p>
-      ) : null}
-
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <nav aria-label="Pages" className="flex shrink-0 gap-2 overflow-auto border-b border-line p-2 lg:w-40 lg:flex-col lg:border-r lg:border-b-0">
-          {pages.map((p, i) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => goTo(i)}
-              aria-label={`Page ${i + 1}, ${TEMPLATE_LABEL[p.template]}`}
-              aria-current={i === index ? 'page' : undefined}
-              className={cn(
-                'shrink-0 cursor-pointer rounded-lg border p-1 text-left transition-colors',
-                i === index ? 'border-accent-fill bg-fill' : 'border-line hover:bg-fill',
-              )}
-            >
-              <PaperCanvas page={p} dark={false} width={96} className="block w-24 rounded-[4px]" />
-              <span className="mt-1 block text-center text-[11px] text-muted tabular-nums">{i + 1}</span>
-            </button>
-          ))}
-        </nav>
-
-        <main className="flex min-w-0 flex-1 flex-col items-center gap-4 overflow-auto p-3 sm:p-6">
-          <div inert={frozen || undefined}>
-          <InkToolbar pen={pen} onPen={setPen} canUndo={history.canUndo} canRedo={history.canRedo} onUndo={() => controls.current?.undo()} onRedo={() => controls.current?.redo()} selected={selected} onDeleteSelection={() => controls.current?.deleteSelection()} onAddText={addText} onAddPicture={(f) => void addPicture(f)} />
-          </div>
-          <div inert={readOnly || undefined} className={cn('flex w-full flex-wrap items-center gap-2', maxWidth)} role="toolbar" aria-label="Page actions">
-            <Button size="sm" variant="primary" onClick={() => void add()}>
-              <Plus className="size-4" aria-hidden="true" />
-              Add page
-            </Button>
-            <Button size="sm" disabled={!!page.locked} onClick={() => void duplicate()}>
+        <div className={cn("nb-menu nb-settings",panel==='page'&&"is-open")}>
+          <strong>Page settings</strong>
+          <div role="toolbar" aria-label="Page actions" inert={readOnly||undefined} className="nb-row">
+          <Button size="sm" disabled={!!page.locked} onClick={() => {openPanel(null);void duplicate()}}>
               <Copy className="size-4" aria-hidden="true" />
               Duplicate
             </Button>
@@ -438,20 +506,98 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
             </Select>
             <Button
               size="sm"
-              disabled={page.strokes.length > 0 || !!page.background || !!page.locked}
+              disabled={page.strokes.length > 0 || !!page.objects?.length || !!page.background || !!page.locked}
               title={page.background ? 'A PDF page keeps its own shape' : page.strokes.length ? 'Turn the page before writing on it: ink cannot be rotated with the paper' : undefined}
               onClick={() => void setPaper({ landscape: !page.landscape })}
             >
               {page.landscape ? 'Portrait' : 'Landscape'}
             </Button>
-            <IconButton label="Delete page" className="ml-auto" disabled={pages.length === 1 || !!page.locked} title={page.locked ? 'This page is kept untouched' : undefined} onClick={remove}>
+            <IconButton label="Delete page" className="ml-auto" disabled={pages.length === 1 || !!page.locked} title={page.locked ? 'This page is kept untouched' : undefined} onClick={()=>{openPanel(null);remove()}}>
               <Trash2 className="size-4" aria-hidden="true" />
             </IconButton>
+          
           </div>
-          <div inert={frozen || undefined} className={cn('w-full overflow-hidden rounded-lg shadow-card ring-1 ring-line', maxWidth)}>
-            <InkSurface key={page.id} db={db} page={page} history={history} pen={pen} onCommit={onInk} controls={controls} onSelect={setSelected} />
+          <div className="nb-row">
+          <span>Paper tint</span>
+          {['white','warm','cool'].map(t=><button key={t} className="nb-tone" aria-label={t+' paper'} data-color={t} aria-pressed={paperTone===t} onClick={()=>{tone(t);try{localStorage.setItem('nb-paper',t)}catch{/*Session only*/}}}/>)}
           </div>
-        </main>
+          <Button size="sm" onClick={()=>{readContinuously(!continuous);openPanel(null)}}>{continuous?'Edit page':'Continuous reading'}</Button>
+          <Button size="sm" onClick={()=>{fit(true);openPanel(null)}}>Fit page</Button>
+          <Button size="sm" onClick={()=>{fit(false);openPanel(null)}}>Fit width</Button>
+        </div>
+        </div>
+      </header>
+      {status==='failed'&&<div className="nb-warning" role="alert">Not saved: {problem??'try again'} <Button size="sm" variant="danger" onClick={()=>void drain()}>Try again</Button></div>}
+      {lockError&&<p role="alert">Could not reload this notebook. Reopen it to continue.</p>}
+      {writer === 'reader' ? (
+        <p role="status" className="border-b border-line bg-fill px-5 py-2 text-[13px]">
+          This notebook is open in another tab, so it is read-only here. Close the other tab and this one becomes editable.
+        </p>
+      ) : null}
+      {writer === 'unsupported' ? (
+        <p role="status" className="border-b border-line bg-fill px-5 py-2 text-[13px]">
+          This browser cannot tell whether this notebook is open in another tab. Keep it open in one tab at a time.
+        </p>
+      ) : null}
+      {page.locked ? (
+        <p role="alert" className="border-b border-line bg-fill px-5 py-2 text-[13px]">
+          This page was made by a newer version of College Hub. It is kept exactly as it is and cannot be edited here. Update the app to open it.
+        </p>
+      ) : null}
+      {storage.low ? (
+        <p role="alert" className="border-b border-line bg-fill px-5 py-2 text-[13px] text-bad">
+          This device is almost out of space for notebooks. Download a backup and free some space so your writing keeps saving.
+        </p>
+      ) : null}
+
+      
+      <div className="nb-work">
+        {rail&&!focusMode&&<button className="nb-scrim" aria-label="Close pages" onClick={()=>toggleRail(false)}/>}
+        <nav ref={railRef} aria-label="Pages" className="nb-rail">
+          <div className="nb-filter">
+            <input placeholder="Find page" aria-label="Search pages" value={query} onChange={e=>search(e.target.value)}/>
+            <IconButton label="Bookmarks" aria-pressed={stars} onClick={()=>onlyStars(!stars)}><Bookmark size={15}/></IconButton>
+          </div>
+          {pages.map((p,i)=>hit(p,i)&&(!stars||bookmarks.includes(p.id))&&
+            <button key={p.id} className="nb-thumb" onClick={()=>choose(i)} aria-label={`Page ${i+1}, ${TEMPLATE_LABEL[p.template]}`} aria-current={i===index?'page':undefined}>
+              <Preview page={p} db={db}/>
+              <span>{bookmarks.includes(p.id)&&<Bookmark size={11} fill="currentColor"/>}{i+1}</span>
+            </button>
+          )}
+          {!pages.some((p,i)=>hit(p,i)&&(!stars||bookmarks.includes(p.id)))&&<p className="text-sm text-muted">No matching pages</p>}
+        </nav>
+        <div className="nb-stage">
+          <div hidden={continuous} className="nb-toolwrap" inert={frozen||undefined}>
+          <InkToolbar pen={pen} text={text} format={p=>controls.current?.format(p)} onPen={setPen} canUndo={history.canUndo} canRedo={history.canRedo} onUndo={() => controls.current?.undo()} onRedo={() => controls.current?.redo()} selected={selected} onDeleteSelection={() => controls.current?.deleteSelection()} onAddText={addText} onAddPicture={(f) => void addPicture(f)} />
+          
+          </div>
+          <main ref={scroll} className="nb-scroll"
+           onTouchStart={e=>{
+             const a=e.touches[0],b=e.touches[1]
+             if(a&&b)pinch.current={distance:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),zoom,x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2}
+           }}
+           onTouchMove={e=>{
+             const a=e.touches[0],b=e.touches[1],p=pinch.current
+             if(!a||!b||!p||!p.distance)return
+             const x=(a.clientX+b.clientX)/2,y=(a.clientY+b.clientY)/2
+             const s=e.currentTarget
+             const z=Math.max(.4,Math.min(4,p.zoom*Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)/p.distance))
+             const rect=s.getBoundingClientRect()
+             const left=(s.scrollLeft+p.x-rect.left)*z/zoom-x+rect.left,top=(s.scrollTop+p.y-rect.top)*z/zoom-y+rect.top
+             zoomTo(z);p.x=x;p.y=y
+             requestAnimationFrame(()=>{s.scrollLeft=left;s.scrollTop=top})
+           }}
+           onTouchEnd={()=>{pinch.current=null}}>
+            {continuous?<div className="nb-reading" style={{width:'min('+zoom*100+'%, '+size.w*zoom+'px)'}}>{pages.map((item,i)=><button type="button" key={item.id} data-page={item.id} aria-label={'Edit page '+(i+1)} onClick={()=>{choose(i);readContinuously(false)}}><Preview db={db} page={item}/></button>)}</div>:<div ref={sheet} data-id={page.id} className="nb-paper" style={{width:'min('+zoom*100+'%, '+size.w*zoom+'px)'}} inert={frozen||undefined}>
+             <InkSurface key={page.id} db={db} page={page} history={history} pen={pen} onCommit={onInk} controls={controls} onSelect={setSelected} onText={setText}/>
+            </div>}
+          </main>
+          {continuous&&<Button className="nb-exit" onClick={()=>readContinuously(false)}>Edit page</Button>}<div className="nb-zoom nb-row">
+           <IconButton label="Zoom out" onClick={()=>zoomTo(zoom-.2)}><Minus size={15}/></IconButton>
+           <button title="Fit width" onClick={()=>fit(false)}>{Math.round(zoom*100)}%</button>
+           <IconButton label="Zoom in" onClick={()=>zoomTo(zoom+.2)}><Plus size={15}/></IconButton>
+          </div>
+        </div>
       </div>
     </div>
   )

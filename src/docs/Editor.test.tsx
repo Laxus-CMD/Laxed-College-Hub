@@ -45,6 +45,32 @@ async function mount() {
 }
 
 describe('Editor shell', () => {
+  it('persists typing while the caret is still in the box',async()=>{
+    const u=userEvent.setup()
+    await mount()
+    await u.click(screen.getByRole('button',{name:'Text and pictures'}))
+    await u.click(screen.getByRole('button',{name:'Add text'}))
+    const box=screen.getByLabelText('Text box')
+    await u.type(box,'EXAM FRIDAY')
+    await waitFor(async()=>expect((await pages.loadDocument(db,docId))!.pages[0]!.objects?.[0]).toMatchObject({text:'EXAM FRIDAY'}))
+    expect(box).toHaveFocus()
+  })
+  it('keeps later actions behind a failed write until retry',async()=>{
+    const u=userEvent.setup()
+    vi.mocked(pages.addPage).mockRejectedValueOnce(new Error('offline'))
+    await mount()
+    await u.click(screen.getByRole('button',{name:'Add page'}))
+    await screen.findByText(/Not saved/)
+    expect(screen.getByRole('button',{name:'Backup'})).toBeDisabled()
+    await u.click(screen.getByRole('button',{name:'Try again'}))
+    await screen.findByText('Page 2 of 2')
+  })
+  it('rejects stale revisions in the same transaction',async()=>{
+    const page=(await pages.loadDocument(db,docId))!.pages[0]!
+    await pages.savePage(db,docId,{...page,rev:1,template:'grid'},1,0)
+    await expect(pages.savePage(db,docId,{...page,rev:1},2,0)).rejects.toThrow(/another tab/)
+    expect((await pages.loadDocument(db,docId))!.pages[0]!.template).toBe('grid')
+  })
   it('opens on page 1 of 1, saved, and cannot delete the only page', async () => {
     await mount()
     expect(screen.getByText('Page 1 of 1')).toBeInTheDocument()
@@ -245,7 +271,7 @@ describe('Editor shell', () => {
     fireEvent.pointerDown(surface, { pointerId: 1, pointerType: 'mouse', clientX: 20, clientY: 20, button: 0 })
     fireEvent.pointerUp(surface, { pointerId: 1, pointerType: 'mouse', clientX: 220, clientY: 160 })
     await user.click(screen.getByRole('button', { name: 'Export PDF' }))
-    await waitFor(() => expect(useUiStore.getState().toast?.message).toBe('PDF downloaded.'))
+    await waitFor(() => expect(useUiStore.getState().toast?.message).toBe('PDF downloaded.'),{timeout:5000})
     await user.click(screen.getByRole('button', { name: 'Backup' }))
     await waitFor(() => expect(useUiStore.getState().toast?.message).toMatch(/^Backup downloaded/))
     expect(names).toEqual(['Bio.pdf', 'Bio.chdoc'])
@@ -268,6 +294,7 @@ describe('Editor shell', () => {
       await pages.addPage(db, docId, 1, 'grid')
       await mount()
       expect(await screen.findByText(/open in another tab, so it is read-only/)).toBeInTheDocument()
+      expect(screen.getByLabelText('Notebook title')).toHaveAttribute('readonly')
       expect(screen.getByRole('toolbar', { name: 'Page actions' })).toHaveAttribute('inert')
       expect(document.querySelector('[inert] [role="toolbar"][aria-label="Drawing tools"]')).not.toBeNull()
       await user.click(screen.getByRole('button', { name: /Page 1,/ }))

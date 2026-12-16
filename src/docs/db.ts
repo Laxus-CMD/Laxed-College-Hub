@@ -20,6 +20,7 @@ export interface DocMeta {
   /** Last page the student was on. */
   current: number
   subjectId: string | null
+  cloud?:{id:string;revision:string;saved:number}
   favourite: boolean
   archivedAt: number | null
   createdAt: number

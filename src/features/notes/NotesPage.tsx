@@ -1,3 +1,5 @@
+import {currentOwner,useDocsStore} from '@/docs/useDocsStore'
+import {openDocument} from '@/lib/route'
 import { useMemo, useState } from 'react'
 import { ArrowLeft, Plus, Search, Trash2 } from 'lucide-react'
 import type { Note } from '@/types'
@@ -22,6 +24,30 @@ const shortDate = (key: string) =>
   parseDateKey(key).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 
 function NoteEditor({ note }: { note: Note }) {
+  const [copying,copy]=useState(false)
+  const toNotebook=async()=>{
+    if(copying)return
+    const owner=currentOwner()
+    if(!owner)return
+    copy(true)
+    try{
+      const store=useDocsStore.getState()
+      await store.open(owner)
+      const {db}=useDocsStore.getState()
+      if(!db)throw Error()
+      const {createDoc}=await import('@/docs/registry')
+      const {uid}=await import('@/docs/pages')
+      const lines=note.body.split('\n').flatMap(line=>line.match(/.{1,50}/gu)??[''])
+      const pages=[]
+      for(let i=0;i<lines.length;i+=32){
+        const page={id:uid(),template:'lined' as const,rev:0,strokes:[],objects:[{id:uid(),kind:'text' as const,x:60,y:52,w:704,size:21,color:'#1f2937',text:lines.slice(i,i+32).join('\n')}]}
+        pages.push(page)
+      }
+      const doc=await createDoc(db,{title:note.title,subjectId:note.courseId??null},Date.now(),pages)
+      openDocument(doc.id)
+    }catch{useUiStore.getState().showToast({message:'Could not copy this note. Your original is safe.'})}
+    finally{copy(false)}
+  }
   const updateNote = useNoteStore((s) => s.updateNote)
   const selectNote = useUiStore((s) => s.selectNote)
   const courses = useScheduleStore((s) => s.courses)
@@ -102,7 +128,7 @@ function NoteEditor({ note }: { note: Note }) {
             { value: 'preview', label: 'Preview' },
           ]}
         />
-        <p className="text-xs text-faint">Markdown works here. Saves as you type.</p>
+        <Button size="sm" disabled={copying} onClick={()=>void toNotebook()}>{copying?"Copying…":"Copy to notebook"}</Button>
       </div>
       {mode === 'write' ? (
         <Textarea

@@ -1,133 +1,74 @@
-import { Eraser, Hand, Highlighter, ImagePlus, LassoSelect, PenLine, Redo2, Trash2, Type, Undo2 } from 'lucide-react'
+import { AlignCenter,AlignLeft,AlignRight,Bold,Italic,Underline,List,ListOrdered, Eraser, Hand, Highlighter, ImagePlus, LassoSelect, PenLine, Redo2, Trash2, Type, Undo2, SlidersHorizontal, PenTool } from 'lucide-react'
+import { useEffect,useRef,useState } from 'react'
 import { Button, IconButton } from '@/components/ui/Button'
-import { cn } from '@/lib/cn'
 import type { Tool } from './ink'
-import type { Pen } from './InkSurface'
+import type { Pen,InkControls } from './InkSurface'
+import type {TextObject} from './objects'
 import { COLORS, SIZES } from './penDefaults'
 
-const TOOLS: { tool: Tool; label: string; icon: typeof PenLine }[] = [
-  { tool: 'pen', label: 'Pen', icon: PenLine },
-  { tool: 'highlighter', label: 'Highlighter', icon: Highlighter },
-  { tool: 'eraser', label: 'Eraser', icon: Eraser },
-  { tool: 'lasso', label: 'Select', icon: LassoSelect },
-  { tool: 'objects', label: 'Text and pictures', icon: Type },
+const tools:{tool:Tool;label:string;icon:typeof PenLine}[]=[
+ {tool:'pen',label:'Pen',icon:PenLine},{tool:'highlighter',label:'Highlighter',icon:Highlighter},
+ {tool:'eraser',label:'Eraser',icon:Eraser},{tool:'lasso',label:'Select',icon:LassoSelect},
+ {tool:'objects',label:'Text and pictures',icon:Type},{tool:'move',label:'Move',icon:Hand}
 ]
+type Props={pen:Pen;onPen:(pen:Pen)=>void;canUndo:boolean;canRedo:boolean;onUndo:()=>void;onRedo:()=>void;selected:number;onDeleteSelection:()=>void;onAddText:()=>void;onAddPicture:(file:File)=>void;text?:TextObject;format:InkControls['format']}
 
-export function InkToolbar({
-  pen,
-  onPen,
-  canUndo,
-  canRedo,
-  onUndo,
-  onRedo,
-  selected,
-  onDeleteSelection,
-  onAddText,
-  onAddPicture,
-}: {
-  pen: Pen
-  onPen: (next: Pen) => void
-  canUndo: boolean
-  canRedo: boolean
-  onUndo: () => void
-  onRedo: () => void
-  /** How many strokes the lasso holds. */
-  selected: number
-  onDeleteSelection: () => void
-  onAddText: () => void
-  /** Receives the chosen file. */
-  onAddPicture: (file: File) => void
-}) {
-  const set = (patch: Partial<Pen>) => onPen({ ...pen, ...patch })
-  return (
-    <div className="flex flex-wrap items-center gap-1.5" role="toolbar" aria-label="Drawing tools">
-      {TOOLS.map(({ tool, label, icon: Icon }) => (
-        <IconButton
-          key={tool}
-          label={label}
-          aria-pressed={pen.tool === tool}
-          className={cn(pen.tool === tool && 'bg-fill-strong text-ink')}
-          onClick={() => set({ tool })}
-        >
-          <Icon className="size-4" aria-hidden="true" />
-        </IconButton>
-      ))}
-      <span className="mx-1 h-5 w-px bg-line" aria-hidden="true" />
-      {pen.tool === 'pen' || pen.tool === 'highlighter' ? (
-        <>
-          <div role="group" aria-label="Colour" className="flex items-center gap-1">
-            {COLORS.map((c) => (
-              <button
-                key={c.value}
-                type="button"
-                aria-label={c.name}
-                aria-pressed={pen.color === c.value}
-                onClick={() => set({ color: c.value })}
-                className={cn('size-6 cursor-pointer rounded-full ring-offset-2 ring-offset-surface pointer-coarse:size-8', pen.color === c.value && 'ring-2 ring-accent-fill')}
-                style={{ background: c.value }}
-              />
-            ))}
-          </div>
-          <div role="group" aria-label="Thickness" className="flex items-center gap-1">
-            {SIZES.map((s) => (
-              <button
-                key={s.value}
-                type="button"
-                aria-label={s.name}
-                aria-pressed={pen.size === s.value}
-                onClick={() => set({ size: s.value })}
-                className={cn('grid size-7 cursor-pointer place-items-center rounded-full pointer-coarse:size-9', pen.size === s.value ? 'bg-fill-strong' : 'hover:bg-fill')}
-              >
-                <span className="rounded-full bg-ink" style={{ width: s.value * 2 + 2, height: s.value * 2 + 2 }} />
-              </button>
-            ))}
-          </div>
-        </>
-      ) : null}
-      <span className="mx-1 h-5 w-px bg-line" aria-hidden="true" />
-      {pen.tool === 'objects' ? (
-        <>
-          <Button size="sm" onClick={onAddText}>
-            <Type className="size-4" aria-hidden="true" />
-            Add text
-          </Button>
-          <label className="motion-press inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-fill px-3 text-[13px] font-medium text-ink hover:bg-fill-strong pointer-coarse:h-9 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent-fill">
-            <ImagePlus className="size-4" aria-hidden="true" />
-            Add picture
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
-              className="sr-only"
-              aria-label="Add picture"
-              onChange={(e) => {
-                const f = e.target.files?.[0]
-                e.target.value = ''
-                if (f) onAddPicture(f)
-              }}
-            />
-          </label>
-        </>
-      ) : null}
-      {pen.tool === 'lasso' || pen.tool === 'objects' ? (
-        <IconButton label="Delete selection" disabled={selected === 0} onClick={onDeleteSelection}>
-          <Trash2 className="size-4" aria-hidden="true" />
-        </IconButton>
-      ) : null}
-      <IconButton label="Undo" disabled={!canUndo} onClick={onUndo}>
-        <Undo2 className="size-4" aria-hidden="true" />
-      </IconButton>
-      <IconButton label="Redo" disabled={!canRedo} onClick={onRedo}>
-        <Redo2 className="size-4" aria-hidden="true" />
-      </IconButton>
-      <IconButton
-        label="Stylus only"
-        aria-pressed={pen.stylusOnly}
-        className={cn(pen.stylusOnly && 'bg-fill-strong text-ink')}
-        title="Only a stylus draws; a finger scrolls the page"
-        onClick={() => set({ stylusOnly: !pen.stylusOnly })}
-      >
-        <Hand className="size-4" aria-hidden="true" />
-      </IconButton>
-    </div>
-  )
+export function InkToolbar({pen,onPen,canUndo,canRedo,onUndo,onRedo,selected,onDeleteSelection,onAddText,onAddPicture,text,format}:Props){
+ const [settings,setSettings]=useState(false)
+ const [recent,remember]=useState<string[]>(()=>{try{return JSON.parse(localStorage.getItem('notebook-colors')??'[]').filter((v:unknown)=>typeof v==='string'&&/^#[a-f0-9]{6}$/i.test(v)).slice(0,3)}catch{return []}})
+ const ref=useRef<HTMLDivElement>(null)
+ const set=(patch:Partial<Pen>)=>onPen({...pen,...patch})
+ const color=(value:string)=>{
+   if(text)format({color:value})
+   set({color:value})
+   if(!COLORS.some(c=>c.value===value)){
+    const next=[value,...recent.filter(c=>c!==value)].slice(0,3)
+    remember(next);try{localStorage.setItem('notebook-colors',JSON.stringify(next))}catch{/*Device preferences are optional.*/}
+   }
+ }
+ useEffect(()=>{
+  const dismiss=(e:PointerEvent)=>{if(!ref.current?.contains(e.target as Node))setSettings(false)}
+  const esc=(e:KeyboardEvent)=>{if(e.key==='Escape')setSettings(false)}
+  document.addEventListener('pointerdown',dismiss);document.addEventListener('keydown',esc)
+  return ()=>{document.removeEventListener('pointerdown',dismiss);document.removeEventListener('keydown',esc)}
+ },[])
+ return <div ref={ref} className="nb-dock" role="toolbar" aria-label="Drawing tools" onKeyDown={e=>{
+ if(!['ArrowRight','ArrowLeft'].includes(e.key)||!(e.target instanceof HTMLButtonElement))return
+ const list=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')).filter(b=>b.offsetWidth)
+ e.preventDefault();list[(list.indexOf(e.target)+(e.key==='ArrowRight'?1:-1)+list.length)%list.length]?.focus()
+ }}>
+ <div className="nb-row nb-tools">
+ {tools.map(({tool,label,icon:Icon})=><IconButton key={tool} label={label} aria-pressed={pen.tool===tool} onClick={()=>{setSettings(pen.tool===tool&&!settings);set({tool})}}><Icon size={18}/></IconButton>)}
+ <span className="nb-divider"/>
+ <IconButton label="Tool settings" aria-expanded={settings} onClick={()=>setSettings(!settings)}><SlidersHorizontal size={17}/></IconButton>
+ <div className="nb-desktop nb-row">
+ <IconButton label="Undo" disabled={!canUndo} onClick={onUndo}><Undo2 size={17}/></IconButton>
+ <IconButton label="Redo" disabled={!canRedo} onClick={onRedo}><Redo2 size={17}/></IconButton>
+ </div>
+ </div>
+ {pen.tool==='objects'||pen.tool==='lasso'&&selected?<div className="nb-row nb-object">
+ {pen.tool==='objects'&&<>
+ <Button variant="subtle" size="sm" onClick={onAddText}><Type size={16}/>Add text</Button>
+ <label className="nb-file"><ImagePlus size={16}/>Add picture<input aria-label="Add picture" className="sr-only" type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)onAddPicture(f)}}/></label>
+ </>}
+ {text&&<Button size="sm" onClick={()=>setSettings(!settings)}>Aa</Button>}
+ <IconButton label="Delete selection" disabled={!selected} onClick={onDeleteSelection}><Trash2 size={16}/></IconButton>
+ </div>:null}
+ <div className={'nb-options nb-row '+(settings?'is-open':'')} onMouseDown={e=>{if(e.target instanceof Element&&e.target.closest('button'))e.preventDefault()}}>
+ {text&&<div className="nb-row nb-format">
+ <select aria-label="Font size" value={text.size} onChange={e=>format({size:Number(e.target.value)})}>{[14,18,20,24,28,32,40,48,60].map(x=><option key={x}>{x}</option>)}</select>
+ {([['bold',Bold],['italic',Italic],['underline',Underline]] as const).map(([key,Icon])=><IconButton key={key} label={key} aria-pressed={!!text[key]} onClick={()=>format({[key]:!text[key]})}><Icon size={16}/></IconButton>)}
+ {([['left',AlignLeft],['center',AlignCenter],['right',AlignRight]] as const).map(([align,Icon])=><IconButton key={align} label={'Align '+align} aria-pressed={(text.align??'left')===align} onClick={()=>format({align})}><Icon size={16}/></IconButton>)}
+ {[List,ListOrdered].map((Icon,i)=><IconButton key={i} label={i?'Numbered list':'Bullets'} onClick={()=>{const lines=text.text.split('\n');const clear=lines.every(l=>i?/^\d+\. /.test(l):l.startsWith('• '));format({text:lines.map((l,n)=>(clear?'':i?n+1+'. ':'• ')+l.replace(/^(?:• |\d+\. )/,'')).join('\n').slice(0,5000)})}}><Icon size={16}/></IconButton>)}
+ </div>}
+ {(text||pen.tool==='pen'||pen.tool==='highlighter')&&<div role="group" aria-label="Colour" className="nb-row">
+ {[...COLORS,...recent.map(value=>({value,name:value}))].map(c=><button key={c.value} type="button" className="nb-swatch" aria-pressed={(text?.color??pen.color)===c.value} aria-label={c.name} onClick={()=>color(c.value)}><span style={{background:c.value}}/></button>)}
+ <label className="nb-custom" title="Custom color">+<input type="color" aria-label="Custom color" value={text?.color??pen.color} onChange={e=>color(e.target.value)}/></label>
+ </div>}
+ {!text&&['pen','highlighter','eraser'].includes(pen.tool)&&<div className="nb-row" role="group" aria-label="Thickness">
+ {SIZES.map(s=><IconButton key={s.name} label={s.name} aria-pressed={pen.tool==='eraser'?(pen.radius??10)===s.value*3+1:pen.size===s.value} onClick={()=>set(pen.tool==='eraser'?{radius:s.value*3+1}:{size:s.value})}><span className="rounded-full bg-current" style={{width:s.value*2+1,height:s.value*2+1}}/></IconButton>)}
+ </div>}
+ <IconButton label="Stylus only" title="Stylus only · Scroll with a finger" aria-pressed={pen.stylusOnly} onClick={()=>set({stylusOnly:!pen.stylusOnly})}><PenTool size={17}/></IconButton>
+ </div>
+ </div>
 }

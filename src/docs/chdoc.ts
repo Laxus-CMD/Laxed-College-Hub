@@ -30,7 +30,7 @@ interface Manifest {
   version: number
   exportedAt: string
   app: { name: 'College Hub'; version: string }
-  document: { title: string; cover: string; kind: 'notebook'; pageCount: number }
+  document: { title: string; cover: string; kind: 'notebook'; pageCount: number;subjectId?:string|null;current?:number }
   pages: { id: string; file: string }[]
   assets: { hash: string; mime: string; size: number }[]
 }
@@ -42,6 +42,7 @@ const enc = (v: unknown) => new TextEncoder().encode(JSON.stringify(v))
 export async function exportChdoc(db: Db, docId: string, appVersion: string, now = new Date()): Promise<Blob> {
   const loaded = await loadDocument(db, docId)
   if (!loaded) throw new ChdocError('This notebook is no longer on this device.')
+  if(loaded.pages.some(p=>p.locked))throw new ChdocError('Update College Hub before backing up a notebook with unreadable pages.')
   const files: Zippable = {}
   const assets: Manifest['assets'] = []
   for (const hash of new Set(loaded.pages.flatMap((p) => pageAssets(p)))) {
@@ -57,7 +58,7 @@ export async function exportChdoc(db: Db, docId: string, appVersion: string, now
     version: CHDOC_VERSION,
     exportedAt: now.toISOString(),
     app: { name: 'College Hub', version: appVersion },
-    document: { title: loaded.meta.title, cover: loaded.meta.cover, kind: 'notebook', pageCount: loaded.pages.length },
+    document: { title: loaded.meta.title, cover: loaded.meta.cover, kind: 'notebook', pageCount: loaded.pages.length,subjectId:loaded.meta.subjectId,current:loaded.meta.current },
     pages: loaded.pages.map((p, i) => ({ id: p.id, file: pageFile(i) })),
     assets,
   }
@@ -127,8 +128,8 @@ export async function importChdoc(db: Db, file: Blob, now = Date.now()): Promise
     title: cleanTitle(manifest.document.title),
     cover: (COVERS as readonly string[]).includes(manifest.document.cover) ? (manifest.document.cover as Cover) : 'slate',
     pageOrder: pages.map((p) => p.id),
-    current: 0,
-    subjectId: null,
+    current: Number.isInteger(manifest.document.current)?Math.max(0,Math.min(pages.length-1,manifest.document.current!)):0,
+    subjectId: typeof manifest.document.subjectId==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(manifest.document.subjectId)?manifest.document.subjectId:null,
     favourite: false,
     archivedAt: null,
     createdAt: now,

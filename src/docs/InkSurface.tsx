@@ -31,6 +31,7 @@ export interface Pen {
   size: number
   /** Only a stylus draws; a finger scrolls the page instead. Palm rejection beyond this is the device's. */
   stylusOnly: boolean
+  radius?:number
 }
 
 export interface InkControls {
@@ -40,7 +41,8 @@ export interface InkControls {
   deleteSelection: () => void
   clearSelection: () => void
   /** Puts a new text box on the page and returns whether there was room. */
-  addText: () => boolean
+  addText: (x?:number,y?:number) => boolean
+  format:(patch:Partial<Omit<TextObject,"kind"|"id">>)=>void
   /** Puts a stored picture on the page, scaled to fit. */
   addImage: (img: { asset: string; width: number; height: number; alt: string }) => boolean
 }
@@ -69,6 +71,7 @@ export function InkSurface({
   pen,
   onCommit,
   onSelect,
+  onText,
   controls,
 }: {
   page: Page
@@ -79,6 +82,7 @@ export function InkSurface({
   /** Receives a new page object after a stroke, an erase, a transform, an undo or a redo. */
   onCommit: (page: Page) => void
   /** How many strokes are selected, whenever that changes. */
+  onText?:(obj:TextObject|undefined)=>void
   onSelect?: (count: number) => void
   /** Filled with the page's actions, so the toolbar and the keyboard share one path. */
   controls?: Ref<InkControls>
@@ -90,6 +94,7 @@ export function InkSurface({
   const gesture = useRef<Gesture | null>(null)
   const hidden = useRef(new Set<string>())
   const frame = useRef(0)
+  const pan=useRef<{x:number;y:number;left:number;top:number}|null>(null)
   const [chosen, setChosen] = useState<ReadonlySet<string>>(EMPTY)
   const [dragging, setDragging] = useState(false)
   const [objectId, setObjectId] = useState<string | null>(null)
@@ -112,6 +117,7 @@ export function InkSurface({
   const selectedCount = selection.length + (pickedObject ? 1 : 0)
   useEffect(() => onSelect?.(selectedCount), [selectedCount, onSelect])
 
+  useEffect(()=>onText?.(pickedObject?.kind==='text'?pickedObject:undefined),[pickedObject,onText])
   const redraw = useCallback(() => {
     const ctx = ink.current?.getContext('2d')
     if (ctx) paintAll(ctx, latest.current.strokes, PAGE_W, PAGE_H, hidden.current)
@@ -178,7 +184,7 @@ export function InkSurface({
 
   const erase = (x: number, y: number) => {
     let changed = false
-    for (const id of strokesHit(latest.current.strokes, x, y, ERASER_RADIUS)) {
+    for (const id of strokesHit(latest.current.strokes, x, y, pen.radius??ERASER_RADIUS)) {
       if (!hidden.current.has(id)) {
         hidden.current.add(id)
         changed = true
@@ -198,7 +204,15 @@ export function InkSurface({
   }
 
   const down = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (gesture.current || pen.tool === 'objects') return
+    if(e.pointerType==='touch'&&!e.isPrimary&&gesture.current?.kind==='draw'){
+     gesture.current=null;hidden.current.clear();clearLive();redraw();return
+    }
+    if(pen.tool==='move'&&e.pointerType!=='touch'){
+     const scroll=e.currentTarget.closest('main')
+     if(scroll){pan.current={x:e.clientX,y:e.clientY,left:scroll.scrollLeft,top:scroll.scrollTop};e.currentTarget.setPointerCapture?.(e.pointerId)}
+     return
+    }
+    if (gesture.current || pen.tool === 'objects'||pen.tool==='move') return
     if (pen.stylusOnly && e.pointerType === 'touch') return
     if (e.pointerType === 'mouse' && e.button !== 0) return
     const rect = e.currentTarget.getBoundingClientRect()
@@ -216,6 +230,8 @@ export function InkSurface({
   }
 
   const move_ = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const start=pan.current
+    if(start){e.currentTarget.closest('main')?.scrollTo(start.left+start.x-e.clientX,start.top+start.y-e.clientY);return}
     const g = gesture.current
     if (!g || g.kind !== 'draw' || e.pointerId !== g.pointer) return
     const rect = e.currentTarget.getBoundingClientRect()
@@ -230,6 +246,7 @@ export function InkSurface({
   }
 
   const up = (e: React.PointerEvent<HTMLCanvasElement>, cancelled: boolean) => {
+    pan.current=null
     const g = gesture.current
     if (!g || g.kind !== 'draw' || e.pointerId !== g.pointer) return
     gesture.current = null
@@ -303,6 +320,17 @@ export function InkSurface({
     if (!commit((p) => history.transform(p, ids, fixed) > 0)) redraw()
   }
 
+  const insertText=(px?:number,py?:number)=>{
+    const objects=latest.current.objects??[]
+    if(objects.length>=MAX_OBJECTS)return false
+    const x=Math.min(PAGE_W*.8,Math.max(0,px??PAGE_W*.1))
+    let y=Math.min(PAGE_H-42,Math.max(0,py??PAGE_H*.1))
+    if(py===undefined)for(let i=0;i<objects.length&&objects.some(o=>Math.abs(o.y-y)<45);i++) y=(y+58)%(PAGE_H-48)
+    const obj:TextObject={kind:'text',id:uid(),x,y,w:Math.min(PAGE_W*.72,PAGE_W-x),size:Math.min(MAX_TEXT_SIZE,24),color:pen.color,text:''}
+    const ok=commit(p=>{history.addObject(p,obj);return true})
+    if(ok)setObjectId(obj.id)
+    return ok
+  }
   useImperativeHandle(controls, () => ({
     undo: () => commit((p) => history.undo(p)),
     redo: () => commit((p) => history.redo(p)),
@@ -318,13 +346,8 @@ export function InkSurface({
       setChosen(EMPTY)
       setObjectId(null)
     },
-    addText: () => {
-      if ((latest.current.objects?.length ?? 0) >= MAX_OBJECTS) return false
-      const obj: TextObject = { kind: 'text', id: uid(), x: PAGE_W * 0.1, y: PAGE_H * 0.1, w: PAGE_W * 0.5, size: Math.min(MAX_TEXT_SIZE, 24), color: pen.color, text: '' }
-      const ok = commit((p) => (history.addObject(p, obj), true))
-      if (ok) setObjectId(obj.id)
-      return ok
-    },
+    addText:insertText,
+    format:patch=>{if(pickedObject?.kind==='text')commit(p=>history.updateObject(p,{...pickedObject,...patch}))},
     addImage: ({ asset, width, height, alt }) => {
       if ((latest.current.objects?.length ?? 0) >= MAX_OBJECTS) return false
       const fit = fitImage(width, height, PAGE_W * 0.6, PAGE_H * 0.5)
@@ -343,7 +366,7 @@ export function InkSurface({
       h={PAGE_H}
       active={active}
       selectedId={objectId}
-      onSelect={setObjectId}
+      onSelect={setObjectId} onPlace={insertText}
       onChange={(next) => commit((p) => history.updateObject(p, next))}
     />
   )
@@ -364,7 +387,7 @@ export function InkSurface({
         role="img"
         aria-label={`Page ${page.strokes.length ? `with ${page.strokes.length} strokes` : 'is empty'}. Draw here with a pen, finger or mouse.`}
         className="absolute inset-0 h-full w-full"
-        style={{ touchAction: pen.stylusOnly ? 'pan-y pinch-zoom' : 'none', cursor: pen.tool === 'eraser' ? 'cell' : 'crosshair', pointerEvents: objectsOn ? 'none' : 'auto' }}
+        style={{ touchAction: pen.stylusOnly||pen.tool==='move' ? 'pan-x pan-y pinch-zoom' : 'none', cursor: pen.tool==='move'?'grab':pen.tool === 'eraser' ? 'cell' : 'crosshair', pointerEvents: objectsOn ? 'none' : 'auto' }}
         onPointerDown={down}
         onPointerMove={move_}
         onPointerUp={(e) => up(e, false)}

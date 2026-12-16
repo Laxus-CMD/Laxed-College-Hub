@@ -1,3 +1,4 @@
+import {encodePage,type Page} from './ink'
 import type { Db, DocKind, DocMeta } from './db'
 
 /** The document library: metadata only. Page payloads live in `pages` and are loaded one at a time. */
@@ -23,14 +24,14 @@ export interface CreateInput {
   subjectId?: string | null
 }
 
-export async function createDoc(db: Db, input: CreateInput = {}, now = Date.now()): Promise<DocMeta> {
+export async function createDoc(db: Db, input: CreateInput = {}, now = Date.now(),pages:Page[]=[]): Promise<DocMeta> {
   const firstPage = uid()
   const doc: DocMeta = {
     id: uid(),
     kind: input.kind ?? 'notebook',
     title: cleanTitle(input.title ?? ''),
     cover: input.cover ?? COVERS[Math.floor(now / 1000) % COVERS.length]!,
-    pageOrder: [firstPage],
+    pageOrder: pages.length?pages.map(p=>p.id):[firstPage],
     current: 0,
     subjectId: input.subjectId ?? null,
     favourite: false,
@@ -40,7 +41,13 @@ export async function createDoc(db: Db, input: CreateInput = {}, now = Date.now(
     lastOpenedAt: now,
     schema: 1,
   }
-  await db.add('docs', doc)
+  const tx=db.transaction(['docs','pages','outbox'],'readwrite')
+  await tx.objectStore('docs').add(doc)
+  for(const p of pages){
+    await tx.objectStore('pages').add({docId:doc.id,pageId:p.id,data:encodePage(p),updatedAt:now})
+    await tx.objectStore('outbox').add({opId:uid(),docId:doc.id,pageId:p.id,rev:p.rev,createdAt:now})
+  }
+  await tx.done
   return doc
 }
 
@@ -83,6 +90,7 @@ async function patch(db: Db, id: string, change: Patch, touch: boolean, now: num
   return next
 }
 
+export const updateDetails=(db:Db,id:string,title:string,cover:Cover,subjectId:string|null)=>patch(db,id,{title:cleanTitle(title),cover,subjectId},true,Date.now())
 export const renameDoc = (db: Db, id: string, title: string, now = Date.now()) =>
   patch(db, id, { title: cleanTitle(title) }, true, now)
 export const setCover = (db: Db, id: string, cover: Cover, now = Date.now()) => patch(db, id, { cover }, true, now)

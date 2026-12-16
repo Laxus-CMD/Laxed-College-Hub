@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type RefObject } from 'react'
 
 /**
  * One tab writes to a notebook at a time. The writer holds a Web Lock named for the owner and notebook; any other tab
@@ -7,10 +7,11 @@ import { useEffect, useState } from 'react'
  */
 export type Writer = 'checking' | 'writer' | 'reader' | 'unsupported'
 
-export function useWriterLock(ownerKey: string, docId: string): Writer {
+export function useWriterLock(ownerKey: string, docId: string, pending?: RefObject<Promise<unknown>>): Writer {
   const [state, setState] = useState<{ key: string; writer: Writer } | null>(null)
   const key = `chdoc:${ownerKey}:${docId}`
   useEffect(() => {
+    const drain=()=>pending?.current
     const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
     if (!locks) return
     const abort = new AbortController()
@@ -21,6 +22,7 @@ export function useWriterLock(ownerKey: string, docId: string): Writer {
         release = resolve
       })
     void locks.request(key, { ifAvailable: true }, async (lock) => {
+      if (abort.signal.aborted) return
       if (lock) {
         setState({ key, writer: 'writer' })
         return hold()
@@ -29,6 +31,7 @@ export function useWriterLock(ownerKey: string, docId: string): Writer {
       // Wait in line: when the other tab closes, this one takes over.
       await locks
         .request(key, { signal: abort.signal }, async () => {
+          if (abort.signal.aborted) return
           setState({ key, writer: 'writer' })
           return hold()
         })
@@ -36,9 +39,10 @@ export function useWriterLock(ownerKey: string, docId: string): Writer {
     })
     return () => {
       abort.abort()
-      release?.()
+      const finish = release
+      if (finish) void Promise.resolve(drain()).finally(finish)
     }
-  }, [key])
+  }, [key,pending])
   if (typeof navigator === 'undefined' || !navigator.locks) return 'unsupported'
   return state?.key === key ? state.writer : 'checking'
 }

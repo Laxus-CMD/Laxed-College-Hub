@@ -1,3 +1,16 @@
+import {lazy,Suspense} from 'react'
+import {Cloud} from 'lucide-react'
+import {BookOpen,ArrowUpRight,Ellipsis,FileText} from 'lucide-react'
+import {Dialog} from '@/components/ui/Dialog'
+import {useScheduleStore} from '@/store/scoped'
+import {useScheduleStore as allSchedule} from '@/store/useScheduleStore'
+import {useTerm} from '@/store/terms'
+import {Preview} from './Preview'
+import {putAsset} from './assets'
+import {readPdf} from './pdf'
+import {uid} from './pages'
+import {Select} from '@/components/ui/Field'
+import './notebook.css'
 import { Archive, ArchiveRestore, FileUp, Pencil, Plus, Search, Star, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, IconButton } from '@/components/ui/Button'
@@ -5,12 +18,11 @@ import { Card, EmptyNote } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Field'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { SegmentedTabs } from '@/components/ui/Tabs'
-import { cn } from '@/lib/cn'
 import { openDocument } from '@/lib/route'
 import { useAuthStore } from '@/store/useAuthStore'
 import type { DocMeta } from './db'
 import { gcAssets } from './assets'
-import { COVERS, archiveDoc, createDoc, deleteDoc, renameDoc, setFavourite, type Cover } from './registry'
+import { COVERS, archiveDoc, createDoc, deleteDoc, updateDetails, setFavourite, type Cover } from './registry'
 import { currentOwner, useDocsStore } from './useDocsStore'
 
 /** Cover keys map to fixed hues here, so a theme change never recolours someone's notebook cover unexpectedly. */
@@ -25,94 +37,53 @@ const COVER_HUE: Record<Cover, string> = {
 
 const when = (t: number) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 
-type Tab = 'all' | 'archived'
+const AccountCopies=lazy(()=>import('./AccountCopies'))
+type Tab = 'all' | 'archived' | 'favorites'
 
-function DocCard({ doc, busy, run }: { doc: DocMeta; busy: boolean; run: (job: () => Promise<unknown>) => void }) {
-  const db = useDocsStore((s) => s.db)!
-  const [renaming, setRenaming] = useState(false)
-  const [title, setTitle] = useState(doc.title)
-  const [confirming, setConfirming] = useState(false)
-  const archived = doc.archivedAt !== null
-  const hue = COVER_HUE[(COVERS as readonly string[]).includes(doc.cover) ? (doc.cover as Cover) : 'slate']
-
-  return (
-    <li>
-      <Card className="flex h-full flex-col gap-3 p-4 sm:p-4">
-        <button
-          type="button"
-          onClick={() => openDocument(doc.id)}
-          aria-label={`Open ${doc.title}`}
-          className="block h-24 w-full cursor-pointer rounded-xl"
-          style={{ background: `linear-gradient(135deg, ${hue}, color-mix(in srgb, ${hue} 55%, #000))` }}
-        />
-        {renaming ? (
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              setRenaming(false)
-              run(() => renameDoc(db, doc.id, title))
-            }}
-          >
-            <Input aria-label="Notebook title" value={title} maxLength={120} autoFocus onChange={(e) => setTitle(e.target.value)} />
-            <Button type="submit" size="sm" variant="primary">
-              Save
-            </Button>
-          </form>
-        ) : (
-          <div className="min-w-0">
-            <h3 className="truncate text-[15px] font-semibold tracking-[-0.01em]">{doc.title}</h3>
-            <p className="text-xs text-muted tabular-nums">
-              {doc.pageOrder.length} {doc.pageOrder.length === 1 ? 'page' : 'pages'} · edited {when(doc.updatedAt)}
-            </p>
-          </div>
-        )}
-        <div className="mt-auto flex items-center gap-1">
-          <IconButton
-            label={doc.favourite ? `Remove ${doc.title} from favourites` : `Favourite ${doc.title}`}
-            aria-pressed={doc.favourite}
-            disabled={busy}
-            onClick={() => run(() => setFavourite(db, doc.id, !doc.favourite))}
-          >
-            <Star className={cn('size-4', doc.favourite && 'fill-current text-warn')} aria-hidden="true" />
-          </IconButton>
-          <IconButton
-            label={`Rename ${doc.title}`}
-            disabled={busy}
-            onClick={() => {
-              setTitle(doc.title)
-              setRenaming(true)
-            }}
-          >
-            <Pencil className="size-4" aria-hidden="true" />
-          </IconButton>
-          <IconButton
-            label={archived ? `Restore ${doc.title}` : `Archive ${doc.title}`}
-            disabled={busy}
-            onClick={() => run(() => archiveDoc(db, doc.id, !archived))}
-          >
-            {archived ? <ArchiveRestore className="size-4" aria-hidden="true" /> : <Archive className="size-4" aria-hidden="true" />}
-          </IconButton>
-          <span className="ml-auto">
-            {confirming ? (
-              <span className="flex items-center gap-1">
-                <Button size="sm" variant="destructive" disabled={busy} onClick={() => run(() => deleteDoc(db, doc.id))}>
-                  Delete for good
-                </Button>
-                <Button size="sm" variant="subtle" onClick={() => setConfirming(false)}>
-                  Keep
-                </Button>
-              </span>
-            ) : (
-              <IconButton label={`Delete ${doc.title}`} disabled={busy} onClick={() => setConfirming(true)}>
-                <Trash2 className="size-4" aria-hidden="true" />
-              </IconButton>
-            )}
-          </span>
-        </div>
-      </Card>
-    </li>
-  )
+function DocCard({doc,busy,run,recent}:{doc:DocMeta;busy:boolean;run:(job:()=>Promise<unknown>)=>void;recent:boolean}){
+ const db=useDocsStore(s=>s.db)!
+ const courses=useScheduleStore(s=>s.courses)
+ const [editing,edit]=useState(false)
+ const [confirming,confirm]=useState(false)
+ const [menu,show]=useState(false)
+ const [title,rename]=useState(doc.title)
+ const [color,paint]=useState<Cover>(COVERS.includes(doc.cover as Cover)?doc.cover as Cover:'slate')
+ const [subject,assign]=useState(doc.subjectId??'')
+ const course=courses.find(c=>c.id===doc.subjectId)
+ const archived=doc.archivedAt!==null
+ const hue=COVER_HUE[COVERS.includes(doc.cover as Cover)?doc.cover as Cover:'slate']
+ return <li className="nb-book">
+ <button className="nb-open" onClick={()=>openDocument(doc.id)} aria-label={'Open '+doc.title}>
+ <span className="nb-cover" style={{backgroundColor:hue}}>
+ <span className="nb-cover-copy"><BookOpen size={20}/><b>{course?.code||'Notebook'}</b></span>
+ <span className="nb-page-sample"><Preview key={doc.updatedAt} db={db} docId={doc.id} pageId={doc.pageOrder[doc.current]}/></span>
+ </span>
+ <span className="nb-name">{doc.title}</span>
+ <span className="nb-meta">{doc.cloud?(doc.cloud.saved===doc.updatedAt?'Account copy · ':'Local edits · '):''}{doc.pageOrder.length} {doc.pageOrder.length===1?'page':'pages'} · {when(doc.updatedAt)}</span>
+ {recent&&<span className="nb-resume">Resume page {doc.current+1}<ArrowUpRight size={15}/></span>}
+ </button>
+ <div className="nb-book-actions">
+ <IconButton label={(doc.favourite?'Remove from favourites ':'Favourite ')+doc.title} aria-pressed={doc.favourite} disabled={busy} onClick={()=>run(()=>setFavourite(db,doc.id,!doc.favourite))}><Star size={16} className={doc.favourite?'fill-current text-warn':''}/></IconButton>
+ <IconButton label={'Options for '+doc.title} aria-expanded={menu} onClick={()=>show(!menu)}><Ellipsis size={18}/></IconButton>
+ </div>
+ {menu&&<Dialog title={doc.title} onClose={()=>{show(false);confirm(false);edit(false)}}>
+ {editing?<form className="grid gap-4" onSubmit={e=>{
+ e.preventDefault()
+ run(async()=>{await updateDetails(db,doc.id,title,color,subject||null);edit(false);show(false)})
+ }}>
+ <Input autoFocus aria-label="Notebook title" value={title} maxLength={120} onChange={e=>rename(e.target.value)}/>
+ <Select aria-label="Linked course" value={subject} onChange={e=>assign(e.target.value)}><option value="">General</option>{courses.map(c=><option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</Select>
+ <div aria-label="Cover color" role="group" className="nb-row">{COVERS.map(c=><button key={c} type="button" className="nb-tone" style={{background:COVER_HUE[c]}} aria-label={c} aria-pressed={color===c} onClick={()=>paint(c)}/>)}</div>
+ <Button variant="primary" type="submit" disabled={busy}>Save</Button>
+ </form>:confirming?<div className="grid gap-3"><p>Delete all {doc.pageOrder.length} pages on this device? This cannot be undone.</p>
+ <Button variant="destructive" disabled={busy} onClick={()=>run(()=>deleteDoc(db,doc.id))}>Delete for good</Button>
+ <Button onClick={()=>confirm(false)}>Keep</Button></div>:<div className="grid gap-3">
+ <Button aria-label={'Rename '+doc.title} onClick={()=>{rename(doc.title);edit(true)}}><Pencil size={16}/>Title, cover & course</Button>
+ <Button disabled={busy} aria-label={(archived?'Restore ':'Archive ')+doc.title} onClick={()=>run(()=>archiveDoc(db,doc.id,!archived))}>{archived?<ArchiveRestore size={16}/>:<Archive size={16}/>}{archived?'Restore':'Archive'}</Button>
+ <Button variant="danger" aria-label={'Delete '+doc.title} onClick={()=>confirm(true)}><Trash2 size={16}/>Delete</Button>
+ </div>}
+ </Dialog>}
+ </li>
 }
 
 export default function LibraryPage() {
@@ -121,6 +92,7 @@ export default function LibraryPage() {
   const refresh = useDocsStore((s) => s.refresh)
   const account = useAuthStore((s) => s.account)
   const guest = useAuthStore((s) => s.guest)
+  const [cloud,showCloud]=useState(false)
   const [tab, setTab] = useState<Tab>('all')
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)
@@ -130,18 +102,64 @@ export default function LibraryPage() {
   // Open this owner's database. Switching accounts closes the previous owner's first.
   useEffect(() => {
     const owner = currentOwner()
-    if (owner) void open(owner)
-  }, [account, guest, open])
+    if (owner) void open(owner).then(refresh)
+    const update = () => void refresh()
+    const channel=typeof BroadcastChannel==='undefined'?null:new BroadcastChannel('hub-notebooks')
+    if(channel)channel.onmessage=update
+    window.addEventListener("focus",update)
+    return ()=>{channel?.close();window.removeEventListener("focus",update)}
+  }, [account, guest, open,refresh])
 
-  // Pictures and PDFs that no page uses any more are cleared out when the library opens, never while a page can still be undone.
-  useEffect(() => {
-    if (db) void gcAssets(db).catch(() => {})
-  }, [db])
+  // Defer maintenance until idle. Never run against a different owner's database.
+  useEffect(()=>{
+    if(!db)return
+    const timer=setTimeout(()=>{void gcAssets(db).catch(()=>{})},60000)
+    return ()=>clearTimeout(timer)
+  },[db])
 
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return (tab === 'all' ? docs : archived).filter((d) => !q || d.title.toLowerCase().includes(q))
-  }, [tab, docs, archived, query])
+  const term=useTerm()
+  const courses=useScheduleStore(s=>s.courses)
+  const all=allSchedule(s=>s.courses)
+  const [course,filter]=useState('')
+  const [matches,found]=useState<Set<string>>(new Set())
+  const q=query.trim().toLowerCase()
+  useEffect(()=>{
+    if(!db||!q)return
+    let live=true
+    const timer=setTimeout(async()=>{
+
+      const ids=new Set<string>()
+      try{
+        let row=await db.transaction('pages').store.openCursor()
+        while(row&&live){
+          const p=row.value.data
+          if(p.background?.text?.toLowerCase().includes(q)||p.objects?.some(o=>(o.kind==='text'?o.text:o.alt).toLowerCase().includes(q)))ids.add(row.value.docId)
+          row=await row.continue()
+        }
+        if(live)found(ids)
+      }catch{if(live)setFailure('Page search unavailable. Showing title matches.')}
+    },220)
+    return ()=>{live=false;clearTimeout(timer)}
+  },[db,q])
+  const visible=useMemo(()=>[docs,archived].map(list=>list.filter(d=>{
+   const linked=all.find(c=>c.id===d.subjectId)
+   return (!linked||(linked.termId??'first')===term.id)&&(!course||d.subjectId===course)
+  })),[docs,archived,all,term.id,course])
+  const recent=visible[0]!.reduce<DocMeta|undefined>((a,b)=>!a||a.lastOpenedAt<b.lastOpenedAt?b:a,undefined)
+  const shown=visible[tab==='archived'?1:0]!.filter(d=>(tab!=='favorites'||d.favourite)&&(!q||matches.has(d.id)||d.title.toLowerCase().includes(q)||courses.some(c=>c.id===d.subjectId&&(c.code+' '+c.name).toLowerCase().includes(q)))).sort((a,b)=>Number(b.id===recent?.id)-Number(a.id===recent?.id))
+  const importPdf=async(file:File)=>{
+    if(!db||busy)return
+    setBusy(true);setFailure(null)
+    try{
+      const pdf=await readPdf(file)
+      const asset=await putAsset(db,pdf.bytes,'application/pdf')
+      const pages=pdf.pages.map(bg=>({id:uid(),template:'blank' as const,strokes:[],rev:0,background:{asset,...bg}}))
+      const doc=await createDoc(db,{title:file.name.replace(/\.pdf$/i,''),subjectId:course||null},Date.now(),pages)
+      await refresh()
+      openDocument(doc.id)
+    }catch(err){setFailure(err instanceof Error?err.message:'Could not import PDF.')}
+    finally{setBusy(false)}
+  }
 
   /** Every change goes through here: one at a time, then re-read, and a failure is said out loud. */
   const run = (job: () => Promise<unknown>) => {
@@ -171,18 +189,21 @@ export default function LibraryPage() {
 
   const create = () =>
     run(async () => {
-      const doc = await createDoc(db!, {})
+      const doc = await createDoc(db!, {subjectId:course||null})
       await refresh()
       openDocument(doc.id)
     })
 
   return (
     <>
+      {account&&cloud&&db&&<Suspense fallback={<p role="status">Opening account copies…</p>}><AccountCopies key={account.id} db={db} account={account.id} docs={[...docs,...archived]} close={()=>showCloud(false)}/></Suspense>}
       <PageHeader
         title="Library"
-        subtitle="Notebooks stay on this device. Nothing here is synced to your account yet."
+        subtitle={term.name+" · Saved on this device"}
         actions={
           <>
+            {account&&<Button disabled={!db||busy} onClick={()=>showCloud(true)}><Cloud size={16}/>Account copies</Button>}
+            <label className="nb-file"><FileText size={16}/>Import PDF<input aria-label="Import PDF" type="file" className="sr-only" accept="application/pdf" disabled={busy||status!=='ready'} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void importPdf(f)}}/></label>
             <label className="motion-press inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-fill px-4 text-sm font-medium text-ink hover:bg-fill-strong pointer-coarse:h-10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent-fill">
               <FileUp className="size-4" aria-hidden="true" />
               Import backup
@@ -230,13 +251,15 @@ export default function LibraryPage() {
               value={tab}
               onChange={setTab}
               options={[
-                { value: 'all', label: 'Notebooks', count: docs.length },
-                { value: 'archived', label: 'Archived', count: archived.length },
+                { value: 'all', label: 'Notebooks', count: visible[0]!.length },
+              {value:'favorites',label:'Favorites'},
+                { value: 'archived', label: 'Archived', count: visible[1]!.length },
               ]}
             />
+            <Select className="w-auto max-w-full" aria-label="Filter by course" value={course} onChange={e=>filter(e.target.value)}><option value="">All courses</option>{courses.map(c=><option key={c.id} value={c.id}>{c.code}</option>)}</Select>
             <div className="relative min-w-52 flex-1 sm:max-w-xs">
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-faint" aria-hidden="true" />
-              <Input aria-label="Search notebooks" placeholder="Search notebooks" className="pl-9" value={query} onChange={(e) => setQuery(e.target.value)} />
+              <Input aria-label="Search notebooks" placeholder="Search titles and pages" className="pl-9" value={query} onChange={(e) => {found(new Set());setQuery(e.target.value)}} />
             </div>
           </div>
           {notice ? (
@@ -256,13 +279,13 @@ export default function LibraryPage() {
                   ? 'No notebook matches that search.'
                   : tab === 'archived'
                     ? 'Nothing is archived.'
-                    : 'No notebooks yet. Create one to start writing.'}
+                    : tab==='favorites'?'Star a notebook to keep it here.':'No notebooks yet. Create one to start writing.'}
               </EmptyNote>
             </Card>
           ) : (
             <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {shown.map((d) => (
-                <DocCard key={d.id} doc={d} busy={busy} run={run} />
+                <DocCard recent={recent?.id===d.id&&tab==='all'} key={d.id} doc={d} busy={busy} run={run} />
               ))}
             </ul>
           )}

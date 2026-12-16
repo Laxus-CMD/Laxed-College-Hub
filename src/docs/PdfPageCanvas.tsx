@@ -16,7 +16,8 @@ export function PdfPageCanvas({ db, bg, className, load = loadWithPdfJs }: { db:
     if (!db || !c) return
     let live = true
     let cancel = () => {}
-    documentFor(db, bg.asset, load)
+    const lease=documentFor(db,bg.asset,load)
+    lease.doc
       .then((doc) => {
         if (!live) return
         const job = doc.render(bg.page, c, c.clientWidth || bg.w)
@@ -28,6 +29,7 @@ export function PdfPageCanvas({ db, bg, className, load = loadWithPdfJs }: { db:
     return () => {
       live = false
       cancel()
+      lease.release()
     }
   }, [db, bg.asset, bg.page, bg.w, key, load])
 

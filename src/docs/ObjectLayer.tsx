@@ -16,6 +16,7 @@ export function ObjectLayer({
   active,
   selectedId,
   onSelect,
+  onPlace,
   onChange,
 }: {
   objects: readonly PageObject[]
@@ -26,6 +27,7 @@ export function ObjectLayer({
   selectedId: string | null
   onSelect: (id: string | null) => void
   /** One finished change: a move, a resize or edited text. */
+  onPlace?:(x:number,y:number)=>void
   onChange: (next: PageObject) => void
 }) {
   const root = useRef<HTMLDivElement>(null)
@@ -74,12 +76,12 @@ export function ObjectLayer({
       ref={root}
       className={cn('absolute inset-0 overflow-hidden', active ? 'pointer-events-auto' : 'pointer-events-none')}
       style={{ containerType: 'inline-size' }}
-      onPointerDown={() => active && onSelect(null)}
+      onPointerDown={e=>{if(active&&e.target===e.currentTarget&&e.button===0){if(selectedId)onSelect(null);else onPlace?.(...pt(e))}}}
     >
       {objects.map((base) => {
         const o = preview?.id === base.id ? preview : base
         const selected = active && selectedId === o.id
-        const box: React.CSSProperties = { left: `${(o.x / w) * 100}%`, top: `${(o.y / h) * 100}%`, width: `${(o.w / w) * 100}%` }
+        const box: React.CSSProperties = { ...(o.kind==='text'?{fontWeight:o.bold?700:400,fontStyle:o.italic?'italic':'normal',textDecoration:o.underline?'underline':'none',textAlign:o.align}:{}), left: `${(o.x / w) * 100}%`, top: `${(o.y / h) * 100}%`, width: `${(o.w / w) * 100}%` }
         return (
           <div
             key={o.id}
@@ -102,20 +104,19 @@ export function ObjectLayer({
               )
             ) : active ? (
               <textarea
-                // Remounts when undo or redo changes the text, so the box always shows what the page holds.
-                key={o.text}
+                data-text-id={o.id} autoFocus={selected&&o.text===''} onFocus={()=>onSelect(o.id)}
                 aria-label="Text box"
-                defaultValue={o.text}
+                value={o.text}
                 maxLength={MAX_TEXT}
                 spellCheck
-                className="block w-full resize-none overflow-hidden bg-transparent p-0.5 leading-[1.25] outline-none [field-sizing:content]"
+                className="block w-full resize-none overflow-hidden bg-transparent p-0.5 leading-[1.25] outline-none focus:ring-2 focus:ring-accent-fill [field-sizing:content]"
                 style={{ fontSize: `${(o.size / w) * 100}cqw`, color: o.color, minHeight: `${((o.size * 1.4) / w) * 100}cqw` }}
                 onPointerDown={(e) => {
                   // Typing, not dragging: only the frame around the box moves it.
                   e.stopPropagation()
                   onSelect(o.id)
                 }}
-                onBlur={(e) => {
+                onChange={(e) => {
                   if (e.target.value !== o.text) onChange({ ...o, text: e.target.value })
                 }}
               />
@@ -136,7 +137,17 @@ export function ObjectLayer({
                   type="button"
                   aria-label={o.kind === 'image' ? 'Resize picture' : 'Resize text box'}
                   className="absolute -right-2.5 -bottom-2.5 size-5 cursor-nwse-resize touch-none rounded-[4px] border-2 border-accent-fill bg-surface pointer-coarse:size-8"
-                  onPointerDown={grab(o, 'resize')}
+                  onKeyDown={e=>{
+ const step=e.shiftKey?10:2
+ const dx=e.key==='ArrowRight'?step:e.key==='ArrowLeft'?-step:0
+ const dy=e.key==='ArrowDown'?step:e.key==='ArrowUp'?-step:0
+ if(!dx&&!dy)return
+ e.preventDefault()
+ const width=Math.max(MIN_BOX,o.w+dx+dy)
+ onChange(keepOnPage(e.altKey?{...o,w:width,...(o.kind==='image'?{h:o.h*width/o.w}:{})}:{...o,x:o.x+dx,y:o.y+dy},w,h))
+ }}
+ title="Arrows move · Alt + arrows resize"
+ onPointerDown={grab(o, 'resize')}
                 />
               </>
             ) : null}

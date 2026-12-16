@@ -67,7 +67,7 @@ export default function DocPage({ id }: { id: string }) {
       ) : switched ? (
         <div role="alert">
           <h1 className="text-2xl font-semibold">The account changed</h1>
-          <p className="mt-1 text-muted">This notebook belongs to the account you were using. Everything you wrote was saved to it. Open your library to see the notebooks for this account.</p>
+          <p className="mt-1 text-muted">This notebook belongs to the account you were using. Open your library to see the notebooks for this account.</p>
         </div>
       ) : mine?.failed ? (
         <div role="alert">

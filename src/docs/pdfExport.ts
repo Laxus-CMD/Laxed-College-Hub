@@ -76,7 +76,8 @@ export async function exportPdf(db: Db, docId: string, convert: ImageConverter =
     return img
   }
 
-  for (const page of loaded.pages) await addPage(out, page, font, { source, picture, warnings })
+  const fonts=await Promise.all([font,out.embedFont(StandardFonts.HelveticaBold),out.embedFont(StandardFonts.HelveticaOblique),out.embedFont(StandardFonts.HelveticaBoldOblique)])
+  for (const page of loaded.pages) await addPage(out, page, fonts, { source, picture, warnings })
 
   const bytes = await out.save()
   return { blob: new Blob([bytes as BlobPart], { type: 'application/pdf' }), warnings: [...warnings] }
@@ -85,7 +86,7 @@ export async function exportPdf(db: Db, docId: string, convert: ImageConverter =
 async function addPage(
   out: PDFDocument,
   page: Page,
-  font: PDFFont,
+  fonts: PDFFont[],
   h: { source: (hash: string) => Promise<PDFDocument | null>; picture: (hash: string) => Promise<PDFImage | null>; warnings: Set<string> },
 ): Promise<void> {
   const { w, h: ph } = pageSize(page)
@@ -114,7 +115,7 @@ async function addPage(
     if (o.kind === 'image') {
       const img = await h.picture(o.asset)
       if (img) pdf.drawImage(img, { x: o.x * k, y: Y(o.y + o.h), width: o.w * k, height: o.h * k })
-    } else text(pdf, font, o, k, Y, h.warnings)
+    } else text(pdf, fonts[(o.bold?1:0)+(o.italic?2:0)]!, o, k, Y, h.warnings)
   }
 
   for (const s of page.strokes) stroke(pdf, s, k, H)
@@ -165,17 +166,24 @@ function text(pdf: PDFPage, font: PDFFont, o: TextObject, k: number, Y: (y: numb
   if (paras.some((q) => q.lost)) warnings.add('Some characters outside Latin letters could not be written as text in the PDF and appear as "?".')
   const maxW = o.w * k
   let y = o.y
+  const draw=(line:string)=>{
+   const width=font.widthOfTextAtSize(line,size)
+   const x=o.x*k+(maxW-width)*(o.align==='right'?1:o.align==='center'?.5:0)
+   const baseline=Y(y)-size
+   pdf.drawText(line,{x,y:baseline,size,font,color:hex(o.color)})
+   if(o.underline&&line)pdf.drawLine({start:{x,y:baseline-2},end:{x:x+width,y:baseline-2},thickness:size/18,color:hex(o.color)})
+  }
   for (const { text: para } of paras) {
     let line = ''
     for (const word of para.split(' ')) {
       const next = line ? `${line} ${word}` : word
       if (line && font.widthOfTextAtSize(next, size) > maxW) {
-        pdf.drawText(line, { x: o.x * k, y: Y(y) - size, size, font, color: hex(o.color) })
+        draw(line)
         y += o.size * 1.25
         line = word
       } else line = next
     }
-    pdf.drawText(line, { x: o.x * k, y: Y(y) - size, size, font, color: hex(o.color) })
+    draw(line)
     y += o.size * 1.25
   }
 }

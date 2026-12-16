@@ -40,8 +40,10 @@ export const getAsset = (db: Db, hash: string) => db.get('assets', hash)
 
 /** Deletes pictures no page uses any more. Run when the library opens, never while a page can still be undone. */
 export async function gcAssets(db: Db): Promise<number> {
-  const used = new Set<string>()
-  for (const row of await db.getAll('pages')) {
+  const used=new Set<string>()
+  const tx=db.transaction(['pages','assets'],'readwrite')
+  const assets=tx.objectStore('assets')
+  for(const row of await tx.objectStore('pages').getAll()){
     try {
       for (const h of pageAssets(decodePage(row.data))) used.add(h)
     } catch {
@@ -50,10 +52,9 @@ export async function gcAssets(db: Db): Promise<number> {
     }
   }
   let removed = 0
-  const tx = db.transaction('assets', 'readwrite')
-  for (const key of await tx.store.getAllKeys()) {
+  for(const key of await assets.getAllKeys()){
     if (!used.has(key)) {
-      await tx.store.delete(key)
+      await assets.delete(key)
       removed++
     }
   }

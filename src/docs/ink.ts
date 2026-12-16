@@ -6,7 +6,7 @@
 import { paperGeometry } from './paper'
 import { cleanBackground, cleanObjects, type PageObject, type PdfBackground } from './objects'
 
-export type Tool = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'objects'
+export type Tool = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'objects' | 'move'
 export type Template = 'blank' | 'lined' | 'grid' | 'dotted' | 'engineering' | 'cornell'
 export const TEMPLATES: Template[] = ['blank', 'lined', 'grid', 'dotted', 'engineering', 'cornell']
 
@@ -105,11 +105,19 @@ export class History {
   }
 
   /** Replaces the object with the same id (moved, resized, retyped) as one undo step. */
+  private typingUntil=0
   updateObject(page: Page, next: PageObject): boolean {
     const before = (page.objects ?? []).find((o) => o.id === next.id)
     if (!before || JSON.stringify(before) === JSON.stringify(next)) return false
     setObject(page, next)
-    this.record(page, { t: 'obj-set', before, after: next })
+    const last=this.undoStack.at(-1)
+    const typing=next.kind==='text'&&before.kind==='text'&&next.text!==before.text
+    const now=Date.now()
+    if(typing&&last?.t==='obj-set'&&last.after.id===next.id&&now<this.typingUntil&&!this.redoStack.length){
+      last.after=next
+      page.rev++
+    }else this.record(page, { t: 'obj-set', before, after: next })
+    this.typingUntil=typing?now+1000:0
     return true
   }
 
