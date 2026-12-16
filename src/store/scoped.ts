@@ -63,7 +63,8 @@ export const useTaskStore = scoped<ReturnType<typeof tasks.getState>>(tasks, (s,
 }))
 export const useNoteStore = scoped<ReturnType<typeof notes.getState>>(notes, (s, _, ids) => ({
   ...s,
-  notes: s.notes.filter((n) => !n.courseId || ids.has(n.courseId)),
+  // Trash is only ever seen in the Notebook's own Trash, which reads the complete store.
+  notes: s.notes.filter((n) => !n.deletedAt && (!n.courseId || ids.has(n.courseId))),
 }))
 export const useGradeStore = scoped<ReturnType<typeof grades.getState>>(grades, (s, id, ids, t) => ({
   ...s,

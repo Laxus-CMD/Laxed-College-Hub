@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Search } from 'lucide-react'
 import { Dot } from '@/components/ui/Chip'
 import { cn } from '@/lib/cn'
-import { navigate } from '@/lib/route'
+import { navigate, openNote } from '@/lib/route'
 import { useNow } from '@/lib/useNow'
 import { searchAll, type SearchHit } from '@/lib/search'
 import { useNoteStore } from '@/store/useNoteStore'
@@ -88,8 +88,7 @@ export function SearchBox() {
       ui.openDrawer(hit.id)
       navigate('schedule')
     } else {
-      ui.selectNote(hit.id)
-      navigate('notes')
+      openNote(hit.id)
     }
   }
 

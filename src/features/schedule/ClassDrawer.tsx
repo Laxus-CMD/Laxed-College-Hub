@@ -2,7 +2,7 @@ import { FileText, MapPin, Pencil, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { CourseChip } from '@/components/ui/Chip'
 import { Dialog } from '@/components/ui/Dialog'
-import { navigate } from '@/lib/route'
+import { openNote } from '@/lib/route'
 import { dateKey, formatRange, parseDateKey, WEEK_ORDER, WEEKDAY_SHORT } from '@/lib/time'
 import { useNow } from '@/lib/useNow'
 import { dueLabel } from '@/features/assignments/urgency'
@@ -17,7 +17,6 @@ export function ClassDrawer({ sessionId }: { sessionId: string }) {
   const now = useNow()
   const close = useUiStore((s) => s.closeDrawer)
   const openDialog = useUiStore((s) => s.openDialog)
-  const selectNote = useUiStore((s) => s.selectNote)
   const session = useScheduleStore((s) => s.sessions.find((x) => x.id === sessionId))
   const course = useScheduleStore((s) => s.courses.find((c) => c.id === session?.courseId))
   const notes = useNoteStore((s) => s.notes)
@@ -88,9 +87,8 @@ export function ClassDrawer({ sessionId }: { sessionId: string }) {
                 <button
                   type="button"
                   onClick={() => {
-                    selectNote(n.id)
                     close()
-                    navigate('notes')
+                    openNote(n.id)
                   }}
                   className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl bg-fill px-3 py-2 text-left transition-colors hover:bg-fill-strong"
                 >

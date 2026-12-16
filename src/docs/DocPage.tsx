@@ -1,7 +1,8 @@
 import { ArrowLeft } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/Button'
-import { navigate } from '@/lib/route'
+import { CLASSIC_NOTES } from '@/lib/flags'
+import { openShelf } from '@/lib/route'
 import { useAuthStore } from '@/store/useAuthStore'
 import { Editor } from './Editor'
 import { loadDocument, type Loaded } from './pages'
@@ -53,9 +54,9 @@ export default function DocPage({ id }: { id: string }) {
   return (
     <div className="mx-auto flex min-h-svh max-w-[1180px] flex-col gap-4 px-4 py-4 sm:px-6">
       <div>
-        <Button size="sm" variant="subtle" onClick={() => navigate('library')}>
+        <Button size="sm" variant="subtle" onClick={openShelf}>
           <ArrowLeft className="size-4" aria-hidden="true" />
-          Library
+          {CLASSIC_NOTES ? 'Library' : 'Notebook'}
         </Button>
       </div>
       {status === 'failed' ? (
@@ -67,7 +68,7 @@ export default function DocPage({ id }: { id: string }) {
       ) : switched ? (
         <div role="alert">
           <h1 className="text-2xl font-semibold">The account changed</h1>
-          <p className="mt-1 text-muted">This notebook belongs to the account you were using. Open your library to see the notebooks for this account.</p>
+          <p className="mt-1 text-muted">This notebook belongs to the account you were using. Go back to see the notebooks for this account.</p>
         </div>
       ) : mine?.failed ? (
         <div role="alert">

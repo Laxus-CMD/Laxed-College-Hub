@@ -1,4 +1,5 @@
 import { Fragment, useMemo } from 'react'
+import { MathText } from '@/features/notebook/editor/MathText'
 import { parseMarkdown, type Block, type Inline, type ListItem } from '@/lib/markdown'
 
 function Inlines({ nodes }: { nodes: Inline[] }) {
@@ -32,8 +33,9 @@ function Inlines({ nodes }: { nodes: Inline[] }) {
                 <Inlines nodes={n.c} />
               </mark>
             )
-          case 'code':
           case 'math':
+            return <MathText key={i} tex={n.v} />
+          case 'code':
             return (
               <code key={i} className="rounded-md bg-fill-strong px-1.5 py-0.5 font-mono text-[0.9em]">
                 {n.v}
@@ -152,8 +154,9 @@ function Blocks({ blocks }: { blocks: Block[] }) {
                 </table>
               </div>
             )
-          case 'code':
           case 'math':
+            return <MathText key={i} tex={b.v} display />
+          case 'code':
             return (
               <pre key={i} className="overflow-x-auto rounded-xl bg-fill p-3.5 font-mono text-[13px] leading-relaxed">
                 <code>{b.v}</code>

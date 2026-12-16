@@ -1,0 +1,145 @@
+/* One sheet of paper: the list on the left, the note on the right, a hairline between. */
+.nb-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  height: 100dvh;
+  min-height: 0;
+  background: var(--color-surface);
+}
+/* Scrollbars that stay out of the way of the page. */
+.nb-shell * {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--color-ink) 16%, transparent) transparent;
+}
+/* Rows that are far away are not drawn, so a thousand notes scroll like ten. */
+.nb-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 62px;
+}
+.nb-thumb {
+  width: 34px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 5px;
+  border: 1px solid var(--color-line);
+  background: #fff;
+}
+.nb-thumb .nb-preview {
+  position: relative;
+  display: block;
+  width: 100%;
+  container-type: inline-size;
+  overflow: hidden;
+}
+/* Nothing for a moment, then the shape of the text: a quick note never flashes a skeleton. */
+.nb-skeleton {
+  animation: fade-in 160ms ease-out 150ms backwards;
+}
+.nb-enter {
+  animation: nb-enter 200ms var(--ease-apple);
+}
+@keyframes nb-enter {
+  from {
+    transform: translateX(22px);
+    opacity: 0;
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@media (min-width: 768px) {
+  .nb-shell {
+    grid-template-columns: 290px minmax(0, 1fr);
+  }
+  .nb-shell[data-list='hidden'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nb-shell > :first-child:not(:last-child) {
+    border-right: 1px solid var(--color-line);
+  }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  /* The menu bar stays on a tablet, so the page ends above it. */
+  .nb-shell {
+    height: calc(100dvh - 58px - env(safe-area-inset-bottom));
+  }
+}
+@media (min-width: 1024px) {
+  .nb-shell {
+    height: calc(100svh - 2rem);
+    margin: 1rem;
+    border: 1px solid var(--color-line);
+    border-radius: 1.5rem;
+    overflow: hidden;
+    box-shadow: var(--shadow-card);
+  }
+}
+@media (min-width: 1280px) {
+  .nb-shell {
+    grid-template-columns: 320px minmax(0, 1fr);
+  }
+}
+
+/* On a phone or tablet the Notebook has the whole screen: the app's top bar steps aside, and the menu bar too while writing. */
+@media (max-width: 1023px) {
+  [data-notebook] {
+    align-content: start;
+  }
+  [data-notebook] .app-top {
+    display: none;
+  }
+  [data-notebook] > aside {
+    padding: 0;
+    gap: 0;
+  }
+}
+@media (max-width: 767px) {
+  [data-notebook='note'] .mobile-nav {
+    display: none;
+  }
+}
+
+.nb-print {
+  display: none;
+}
+@media print {
+  body:has(> .nb-print) > :not(.nb-print) {
+    display: none !important;
+  }
+  .nb-print {
+    display: block;
+    color: #000;
+    background: #fff;
+    font-size: 11.5pt;
+    --color-ink: #000;
+    --color-muted: #444;
+    --color-faint: #666;
+    --color-line: #ccc;
+    --color-line-strong: #999;
+    --color-fill: #f4f4f4;
+    --color-accent: #000;
+  }
+  .nb-print > h1 {
+    font-size: 22pt;
+    font-weight: 650;
+    margin: 0;
+  }
+  .nb-print > p {
+    margin: 2pt 0 14pt;
+    color: #555;
+  }
+  .nb-print :is(h1, h2, h3) {
+    break-after: avoid;
+  }
+  .nb-print :is(tr, pre, li) {
+    break-inside: avoid;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nb-enter,
+  .nb-skeleton {
+    animation: none;
+  }
+}

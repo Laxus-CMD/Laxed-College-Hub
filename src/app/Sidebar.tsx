@@ -20,6 +20,7 @@ import { useEffect, useRef, useState, type ComponentType } from 'react'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Dot } from '@/components/ui/Chip'
 import { cn } from '@/lib/cn'
+import { CLASSIC_NOTES } from '@/lib/flags'
 import { navigate, type Route } from '@/lib/route'
 import { useIsDesktop } from '@/lib/useMediaQuery'
 import { SEARCH_INPUT_ID, SearchBox } from '@/app/SearchBox'
@@ -47,8 +48,12 @@ const MENU: Item[] = [
   { route: 'schedule', label: 'Schedule', short: 'Schedule', icon: CalendarDays },
   { route: 'assignments', label: 'Tasks & Assignments', short: 'Tasks', icon: PencilLine },
   { route: 'grades', label: 'Grade & GPA Calculator', short: 'Grades', icon: ChartColumn, more: true },
-  { route: 'notes', label: 'Notes', short: 'Notes', icon: NotebookPen, more: true },
-  { route: 'library', label: 'Library', short: 'Library', icon: Library, more: true },
+  ...(CLASSIC_NOTES
+    ? [
+        { route: 'notes' as const, label: 'Notes', short: 'Notes', icon: NotebookPen, more: true },
+        { route: 'library' as const, label: 'Library', short: 'Library', icon: Library, more: true },
+      ]
+    : [{ route: 'notes' as const, label: 'Notebook', short: 'Notes', icon: NotebookPen, more: true }]),
 ]
 
 /** Only shown to admins. The API enforces the role; this just hides a page others cannot use. */
@@ -101,7 +106,7 @@ function RailTip({ children }: { children: string }) {
  * menu becomes a bottom tab bar with the less-used pages under "More".
  * It is one tree on purpose, so search and links exist once in the page.
  */
-export function Sidebar({ route }: { route: Route | null }) {
+export function Sidebar({ route, hidden = false }: { route: Route | null; hidden?: boolean }) {
   const courses = useScheduleStore((s) => s.courses)
   const openDialog = useUiStore((s) => s.openDialog)
   const taskCourse = useUiStore((s) => s.taskCourse)
@@ -163,11 +168,12 @@ export function Sidebar({ route }: { route: Route | null }) {
   return (
     <aside
       aria-label="Sidebar"
+      hidden={hidden}
       data-rail={rail}
       // The blur lives on ::before so the aside never becomes the containing block for the fixed tab bar.
       className="relative z-30 flex min-w-0 flex-col gap-4 px-4 pt-[max(16px,env(safe-area-inset-top))] pb-1 before:absolute before:inset-0 before:-z-10 before:content-[''] lg:sticky lg:top-4 lg:m-4 lg:mr-0 lg:h-[calc(100svh-2rem)] lg:gap-6 lg:rounded-3xl lg:border lg:border-line lg:px-3 lg:pt-5 lg:pb-3 lg:shadow-[0_10px_40px_rgb(0_0_0/0.08)] lg:before:rounded-[inherit] lg:before:bg-sidebar lg:before:backdrop-blur-2xl"
     >
-      <div className="flex items-center gap-2.5 lg:px-2">
+      <div className="app-top flex items-center gap-2.5 lg:px-2">
         <span className="grid size-8 shrink-0 place-items-center rounded-[9px] bg-accent-fill text-on-accent shadow-thumb">
           <GraduationCap className="size-[18px]" aria-hidden="true" />
         </span>
@@ -187,7 +193,9 @@ export function Sidebar({ route }: { route: Route | null }) {
           </IconButton>
         </div>
       ) : (
-        <SearchBox />
+        <div className="app-top">
+          <SearchBox />
+        </div>
       )}
 
       <nav
@@ -290,7 +298,7 @@ export function Sidebar({ route }: { route: Route | null }) {
         </div>
       </nav>
 
-      <section aria-label="Courses" className="flex flex-col gap-1.5">
+      <section aria-label="Courses" className="app-top flex flex-col gap-1.5">
         {rail ? (
           <div className="flex flex-col items-center gap-1 py-0.5 max-lg:hidden">
             {courses.map((c) => (

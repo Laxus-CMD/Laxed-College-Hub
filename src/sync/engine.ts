@@ -798,6 +798,7 @@ export class SyncEngine {
       if (copy) ui.selectNote(copy)
     }
     if (Object.keys(noteCopies).length) {
+      useUiStore.setState((s) => ({ noteConflicts: { ...s.noteConflicts, ...Object.fromEntries(Object.entries(noteCopies).map(([original, copy]) => [copy, original])) } }))
       useUiStore.getState().showToast({ message: 'A note was also edited on another device. Both versions were kept.' })
     }
   }

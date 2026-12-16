@@ -4,7 +4,7 @@ let loading: Promise<typeof Katex> | null = null
 let ready: typeof Katex | null = null
 
 /** The equation renderer is about as big as the editor, so it only loads when a note has an equation. */
-function load(): Promise<typeof Katex> {
+export function loadMath(): Promise<typeof Katex> {
   loading ??= Promise.all([import('katex'), import('katex/dist/katex.min.css')]).then(
     ([m]) => (ready = m.default),
     (err: unknown) => {
@@ -29,7 +29,7 @@ export function drawMath(el: HTMLElement, tex: string, display: boolean, done?: 
   }
   if (ready) return draw(ready)
   el.textContent = tex
-  load().then(
+  loadMath().then(
     (k) => {
       draw(k)
       done?.()

@@ -1,6 +1,6 @@
 import { closeCompletion, completionStatus } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyField, historyKeymap } from '@codemirror/commands'
-import { openSearchPanel, searchKeymap } from '@codemirror/search'
+import { searchKeymap } from '@codemirror/search'
 import { Compartment, EditorSelection, EditorState, Prec, Transaction, type ChangeSet, type Extension } from '@codemirror/state'
 import { dropCursor, EditorView, keymap, placeholder } from '@codemirror/view'
 import { useEffect, useEffectEvent, useRef } from 'react'
@@ -32,6 +32,8 @@ export interface NoteEditorProps {
   onFindNote: () => void
   onNotice: (message: string) => void
   onReady: (view: EditorView | null) => void
+  /** The text, the cursor or the focus changed. For controls that show what the cursor is in. */
+  onMove?: () => void
 }
 
 /** Saved this long after the last key, and at least this often while typing without a pause. */
@@ -53,6 +55,7 @@ export default function NoteEditor(props: NoteEditorProps) {
   const escape = useEffectEvent(() => props.onEscape())
   const findNote = useEffectEvent(() => props.onFindNote())
   const notice = useEffectEvent((m: string) => props.onNotice(m))
+  const move = useEffectEvent(() => props.onMove?.())
   const start = useEffectEvent(() => ({ text: unixLines(body), locked: readOnly }))
   const index = useEffectEvent(() => props.index)
 
@@ -201,6 +204,7 @@ export default function NoteEditor(props: NoteEditorProps) {
         blur: () => flush(),
       }),
       EditorView.updateListener.of((u) => {
+        if (u.docChanged || u.selectionSet || u.focusChanged) move()
         const l = live.current
         if (!u.docChanged || !l || u.transactions.every((t) => t.annotation(Transaction.remote))) return
         l.pending = l.pending ? l.pending.compose(u.changes) : u.changes
@@ -299,5 +303,3 @@ function richCopy(e: ClipboardEvent, view: EditorView, cut: boolean): boolean {
   return true
 }
 
-/** For the note's menu: opens the find bar. */
-export const openFind = (view: EditorView): boolean => openSearchPanel(view)

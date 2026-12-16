@@ -1,4 +1,5 @@
 import type { Inline } from '@/lib/markdown'
+import { drawMath } from './math'
 
 const TAG = { bold: 'strong', italic: 'em', strike: 's', mark: 'mark' } as const
 
@@ -6,7 +7,12 @@ const TAG = { bold: 'strong', italic: 'em', strike: 's', mark: 'mark' } as const
 export function inlineDom(nodes: Inline[]): Node[] {
   return nodes.map((n) => {
     if (n.t === 'text') return document.createTextNode(n.v)
-    if (n.t === 'code' || n.t === 'math') {
+    if (n.t === 'math') {
+      const el = document.createElement('span')
+      drawMath(el, n.v, false)
+      return el
+    }
+    if (n.t === 'code') {
       const el = document.createElement('code')
       el.textContent = n.v
       return el

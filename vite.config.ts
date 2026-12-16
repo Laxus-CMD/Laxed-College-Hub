@@ -36,7 +36,8 @@ export default defineConfig({
   // Written into exported notebooks so a file says which version made it.
   define: { __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? 'unknown') },
   // Source maps would publish the original code.
-  build: { sourcemap: false },
+  // Fonts are always files: the Content-Security-Policy does not allow one written into the CSS, and KaTeX has one small enough.
+  build: { sourcemap: false, assetsInlineLimit: (file) => (/\.(woff2?|ttf)$/.test(file) ? false : undefined) },
   // `npm run dev:api` serves the accounts API on 8787. Proxying keeps it same-origin, so the
   // session cookie stays first-party, exactly like the Vercel rewrite in production.
   server: {

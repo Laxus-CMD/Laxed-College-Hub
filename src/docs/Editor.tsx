@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Input, Select } from '@/components/ui/Field'
 import { cn } from '@/lib/cn'
-import { navigate } from '@/lib/route'
+import { openShelf } from '@/lib/route'
 import { useUiStore } from '@/store/useUiStore'
 import type { Db, DocMeta } from './db'
 import { History, SPACINGS, TEMPLATES, pageSize, type Page, type Spacing, type Template } from './ink'
@@ -422,7 +422,7 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
   return (
     <div className={cn('nb-shell',rail&&!focusMode&&'nb-expanded',focusMode&&'nb-focus')} data-tone={paperTone}>
       <header className="nb-header">
-        <IconButton label="Back to library" onClick={async () => {await chain.current;if(!failed.current&&!jobs.current.length)navigate("library")}}>
+        <IconButton label="Back to notes" onClick={async () => {await chain.current;if(!failed.current&&!jobs.current.length)openShelf()}}>
           <ArrowLeft className="size-4" aria-hidden="true" />
         </IconButton>
         

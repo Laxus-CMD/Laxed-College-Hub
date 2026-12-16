@@ -193,6 +193,28 @@ export function NotesSkeleton() {
   )
 }
 
+/** The Notebook before its code is here: the list, and an empty page beside it. */
+export function NotebookSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading your notes"
+      className="view-in grid h-[calc(100svh-2rem)] grid-cols-[minmax(0,1fr)] bg-surface md:grid-cols-[290px_minmax(0,1fr)] lg:m-4 lg:rounded-3xl lg:border lg:border-line xl:grid-cols-[320px_minmax(0,1fr)]"
+    >
+      <div className="flex flex-col gap-5 border-line px-5 pt-6 md:border-r">
+        <Skeleton className="h-6 w-28 rounded-lg" />
+        <Skeleton className="h-9 w-full rounded-xl" />
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="flex flex-col gap-2">
+            <SkeletonLine className={i % 2 ? 'w-3/5' : 'w-4/5'} />
+            <SkeletonLine className="h-3 w-full" />
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export function GradesSkeleton() {
   return (
     <>

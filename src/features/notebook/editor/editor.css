@@ -40,18 +40,18 @@
 .nt-editor .nt-h1 {
   font-size: 1.42em;
   line-height: 1.3;
-  padding-top: 1.05em;
-  padding-bottom: 0.2em;
+  padding-top: 0.7em;
+  padding-bottom: 0.1em;
 }
 .nt-editor .nt-h2 {
   font-size: 1.18em;
   line-height: 1.35;
-  padding-top: 0.95em;
-  padding-bottom: 0.15em;
+  padding-top: 0.55em;
+  padding-bottom: 0.05em;
 }
 .nt-editor .nt-h3 {
   font-size: 1em;
-  padding-top: 0.75em;
+  padding-top: 0.4em;
 }
 .nt-editor .cm-line.nt-h:first-child {
   padding-top: 1px;
@@ -179,6 +179,14 @@
   color: color-mix(in srgb, var(--tone) 72%, var(--color-ink));
 }
 
+/* A highlighter is the color of a highlighter in every theme, so it never looks like a warning. */
+:root {
+  --nt-highlight: rgb(255 214 64 / 0.48);
+}
+:root[data-theme$='-dark'] {
+  --nt-highlight: rgb(255 205 60 / 0.26);
+}
+
 /* Phrases */
 .nt-strong {
   font-weight: 660;
@@ -192,7 +200,7 @@
 }
 .nt-hl {
   border-radius: 3px;
-  background: color-mix(in srgb, var(--color-warn) 30%, transparent);
+  background: var(--nt-highlight);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
   padding: 0.08em 0.12em;
@@ -286,6 +294,19 @@
   width: 100%;
   border-collapse: collapse;
   font-size: 0.93em;
+}
+.nt-table mark {
+  background: var(--nt-highlight);
+  color: inherit;
+}
+.nt-table code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+}
+.nt-table a {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .nt-table th,
 .nt-table td {
@@ -434,10 +455,10 @@
 }
 .nt-editor .cm-searchMatch {
   border-radius: 3px;
-  background: color-mix(in srgb, var(--color-warn) 26%, transparent);
+  background: var(--nt-highlight);
 }
 .nt-editor .cm-searchMatch-selected {
-  background: color-mix(in srgb, var(--color-warn) 60%, transparent);
+  background: color-mix(in srgb, var(--color-accent-fill) 34%, transparent);
 }
 
 @media (pointer: coarse) {

@@ -11,6 +11,7 @@ import { useScheduleStore } from '@/store/useScheduleStore'
 import { useSettingsStore } from '@/store/useSettingsStore'
 import { useTaskStore } from '@/store/useTaskStore'
 import { useUiStore } from '@/store/useUiStore'
+import { canStore, useSyncStore } from '@/sync/useSyncStore'
 
 /** Everything the app saves, captured so a delete can be undone. */
 export interface Snapshot {
@@ -188,6 +189,58 @@ export function deleteNote(noteId: string): void {
   const ui = useUiStore.getState()
   if (ui.selectedNoteId === noteId) ui.selectNote(null)
   toastWithUndo('Note deleted.', before)
+}
+
+/** Days a note or notebook stays in Trash. */
+export const TRASH_DAYS = 30
+
+/**
+ * Into Trash, with Undo. An account whose server cannot remember Trash yet would bring the note back on
+ * the next load, so there it is deleted as before, also with Undo.
+ */
+export function trashNote(noteId: string): void {
+  if (!canStore(useSyncStore.getState(), 'noteDetails')) return deleteNote(noteId)
+  const { updateNote } = useNoteStore.getState()
+  updateNote(noteId, { deletedAt: new Date().toISOString() })
+  const ui = useUiStore.getState()
+  if (ui.selectedNoteId === noteId) ui.selectNote(null)
+  ui.showToast({ message: 'Moved to Trash.', undo: () => useNoteStore.getState().updateNote(noteId, { deletedAt: null }) })
+}
+
+export function archiveNote(noteId: string, archive: boolean): void {
+  const { updateNote } = useNoteStore.getState()
+  updateNote(noteId, { archivedAt: archive ? new Date().toISOString() : null })
+  useUiStore.getState().showToast({
+    message: archive ? 'Archived.' : 'Moved back to your notes.',
+    undo: () => useNoteStore.getState().updateNote(noteId, { archivedAt: archive ? null : new Date().toISOString() }),
+  })
+}
+
+/** Deletes notes that have been in Trash for `TRASH_DAYS`. Only once everything is saved, so an edit on the way from this device is never lost to it. */
+export function emptyOldTrash(now: Date): void {
+  const { accountId, phase, status } = useSyncStore.getState()
+  if (accountId !== null && (phase !== 'ready' || status !== 'saved')) return
+  const before = now.getTime() - TRASH_DAYS * 86_400_000
+  const old = new Set(useNoteStore.getState().notes.filter((n) => n.deletedAt && Date.parse(n.deletedAt) < before).map((n) => n.id))
+  if (old.size) useNoteStore.setState((s) => ({ notes: s.notes.filter((n) => !old.has(n.id)) }))
+}
+
+/**
+ * Points [[links]] at a note's new name. Only when the old name was this note's alone, and without
+ * marking the other notes as edited: the student did not touch them.
+ */
+export function followRename(noteId: string, from: string, to: string): void {
+  const old = from.trim()
+  const next = to.trim().replace(/[[\]\n]/g, '')
+  if (!old || !next || old === next) return
+  const { notes } = useNoteStore.getState()
+  if (notes.some((n) => n.id !== noteId && n.title.trim().toLowerCase() === old.toLowerCase())) return
+  const link = new RegExp(`\\[\\[${old.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]\\]`, 'gi')
+  const changed = notes.map((n) => {
+    const body = n.body.replace(link, () => `[[${next}]]`)
+    return body === n.body ? n : { ...n, body }
+  })
+  if (changed.some((n, i) => n !== notes[i])) useNoteStore.setState({ notes: changed })
 }
 
 /** Empties every store. Name and grading scale stay. */

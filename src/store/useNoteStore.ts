@@ -5,11 +5,12 @@ import { initialDemo } from '@/data/demo'
 import { uid } from '@/lib/cn'
 import { studentStorage } from '@/lib/storage'
 
-type NewNote = Partial<Pick<Note, 'title' | 'body' | 'courseId' | 'sessionId' | 'sessionDate'>>
+type NewNote = Partial<Pick<Note, 'title' | 'body' | 'courseId' | 'sessionId' | 'sessionDate' | 'taskId'>>
 
 interface NoteState {
   notes: Note[]
   addNote: (data?: NewNote) => string
+  /** "Edited" moves only when the words do: pinning, filing or restoring a note leaves it where it is in time. */
   updateNote: (id: string, patch: Partial<Omit<Note, 'id' | 'createdAt'>>) => void
   removeNote: (id: string) => void
   unlinkCourse: (courseId: string) => void
@@ -31,7 +32,9 @@ export const useNoteStore = create<NoteState>()(
       updateNote: (id, patch) =>
         set((s) => ({
           notes: s.notes.map((n) =>
-            n.id === id ? { ...n, ...patch, updatedAt: new Date().toISOString() } : n,
+            n.id === id
+              ? { ...n, ...patch, ...(patch.title !== undefined || patch.body !== undefined ? { updatedAt: new Date().toISOString() } : {}) }
+              : n,
           ),
         })),
       removeNote: (id) => set((s) => ({ notes: s.notes.filter((n) => n.id !== id) })),
