@@ -28,7 +28,7 @@ function inline(node: Node): string {
   }
   let text = [...node.childNodes].map(inline).join('')
   // Where a block is read as part of one line, its words still do not run into the next block's.
-  if (BLOCK.test(tag)) text = `\n${text}\n`
+  if (BLOCK.test(tag) || /^T[RDH]$/.test(tag)) text = `\n${text}\n`
   const style = node.getAttribute('style') ?? ''
   const weight = /font-weight:\s*(\w+)/i.exec(style)?.[1]
   // Google Docs wraps everything in a <b> that is not bold, and marks real bold by weight alone.

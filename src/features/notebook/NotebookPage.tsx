@@ -20,6 +20,7 @@ import { classNow, courseOf, entryOfDoc, entryOfNote, groupEntries, inScope, isB
 import { focusRow, NoteList, type EntryActions, type Row } from './NoteList'
 import { NoteView } from './NoteView'
 import { QuickFind } from './QuickFind'
+import { carryPlace } from './editor/session'
 import { useNotebook } from './useNotebook'
 import './notebook.css'
 
@@ -107,8 +108,10 @@ export default function NotebookPage() {
   const rows = groups.flatMap((g) => g.entries)
   // With room for both, a note is always open: the last one, or the newest in view.
   // Searching leaves it where it is.
-  const fallback = wide ? (visible.find((e) => e.kind === 'note' && e.id === last) ?? (terms.length ? undefined : rows.find((e) => e.kind === 'note'))) : undefined
-  const active: Note | undefined = chosen ?? (fallback && notes.find((n) => n.id === fallback.id))
+  // Asked of the note as it is now: the list may still be showing one that has just gone to Trash.
+  const showable = (id: string | null) => notes.find((n) => n.id === id && inScope(entryOfNote(n), shown) && here(entryOfNote(n)))
+  const first = () => rows.reduce<Note | undefined>((found, e) => found ?? (e.kind === 'note' ? showable(e.id) : undefined), undefined)
+  const active: Note | undefined = chosen ?? (wide ? (showable(last) ?? (terms.length ? undefined : first())) : undefined)
   const activeId = active?.id
 
   // The address and the selection say the same thing, so Back goes from a note to the list.
@@ -122,6 +125,8 @@ export default function NotebookPage() {
     }
   }, [])
   useEffect(() => {
+    // Just read from the address, after this was drawn: the next drawing has it.
+    if (useUiStore.getState().selectedNoteId !== selectedId) return
     const at = noteInAddress()
     if (selectedId && !chosen) {
       // The note is gone: deleted here, or on another device.
@@ -154,6 +159,19 @@ export default function NotebookPage() {
       })
     }
   }, [activeId, removeNote])
+
+  // Sync moved the student from a note to their own copy of it. If they were writing, they still are, in the same place.
+  useEffect(
+    () =>
+      useUiStore.subscribe((is, was) => {
+        const copy = is.selectedNoteId
+        if (!copy || copy === was.selectedNoteId || is.noteConflicts[copy] !== was.selectedNoteId) return
+        if (!document.activeElement?.closest('[data-note-scroll]')) return
+        carryPlace(was.selectedNoteId!, copy)
+        setOpened({ id: copy, how: 'write' })
+      }),
+    [],
+  )
 
   useEffect(() => {
     const timer = window.setTimeout(() => emptyOldTrash(new Date()), 20_000)
@@ -248,7 +266,7 @@ export default function NotebookPage() {
 
   const emptyTrash = () => {
     const gone = entries.filter((e) => e.deletedAt !== null)
-    for (const e of gone) if (e.kind === 'note') removeNote(e.id)
+    for (const e of gone) if (e.kind === 'note' && notes.find((n) => n.id === e.id)?.deletedAt) removeNote(e.id)
     const docs = gone.filter((e) => e.kind === 'ink')
     if (docs.length)
       onInk(async (db) => {

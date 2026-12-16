@@ -24,10 +24,16 @@ export function placeOf(id: string): Place | null {
   return p && Number.isFinite(p.c) && Number.isFinite(p.s) && p.c >= 0 && p.s >= 0 ? p : null
 }
 
+const followers = new Map<string, string>()
+/** The student is being moved from one version of a note to its copy, and keeps their place in it. */
+export const carryPlace = (from: string, to: string): void => void followers.set(from, to)
+
 export function savePlace(id: string, place: Place): void {
-  const { [id]: _old, ...rest } = readAll()
+  const ids = [id, ...(followers.has(id) ? [followers.get(id)!] : [])]
+  followers.delete(id)
+  const rest = Object.entries(readAll()).filter(([key]) => !ids.includes(key))
   try {
-    localStorage.setItem(KEY, JSON.stringify(Object.fromEntries([...Object.entries(rest), [id, place]].slice(-KEEP))))
+    localStorage.setItem(KEY, JSON.stringify(Object.fromEntries([...rest, ...ids.map((key) => [key, place] as const)].slice(-KEEP))))
   } catch {
     // Only a convenience; a full device keeps its space for the notes.
   }

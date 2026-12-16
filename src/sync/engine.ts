@@ -335,7 +335,7 @@ export class SyncEngine {
       }
       if (refused.length) void this.save()
       if (res.revision === 0) useSettingsStore.getState().setName(account.name.split(' ')[0]!.slice(0, 30))
-      if (saved) useUiStore.getState().showToast({ message: 'Changes from your last visit were saved to your account.' })
+      if (saved && !Object.keys(useUiStore.getState().noteConflicts).length) useUiStore.getState().showToast({ message: 'Changes from your last visit were saved to your account.' })
     } catch (err) {
       if (epoch !== this.epoch) return
       if (isStatus(err, 401)) return useAuthStore.getState().sessionEnded()
@@ -608,9 +608,8 @@ export class SyncEngine {
       this.unsureActive = []
       this.retryDelay = 0
       this.lastChecked = Date.now()
-      if (res.data) this.rebase(open, sent, res.data, res.noteCopies)
-      else open.base = sent
-      open.revision = res.revision
+      if (!res.data) open.base = sent
+      if (!res.data || this.rebase(open, sent, res.data, res.noteCopies)) open.revision = res.revision
       this.settled()
     } catch (err) {
       if (epoch !== this.epoch) return
@@ -771,8 +770,7 @@ export class SyncEngine {
       if (answer.data) {
         // Edits made meanwhile hold null for a newly listed field (this tab never had its value):
         // they are laid over the server without it, so the server's value stays.
-        this.rebase(open, base, answer.data, {}, features.filter((f) => !known.includes(f)))
-        open.revision = answer.revision
+        if (this.rebase(open, base, answer.data, {}, features.filter((f) => !known.includes(f)))) open.revision = answer.revision
       }
       if (features.join() !== known.join()) useSyncStore.setState({ features })
       if (!answer.data) return
@@ -786,14 +784,26 @@ export class SyncEngine {
     }
   }
 
-  /** Takes the server's version, and puts edits made since `sent` back on top. */
-  private rebase(open: Open, sent: Doc, data: ServerDoc, noteCopies: Record<string, string> = {}, withhold: readonly ApiFeature[] = []): void {
+  /**
+   * Takes the server's version, and puts edits made since `sent` back on top. Returns whether this tab is now
+   * up to date. It is not when a note was written in here and elsewhere at once: the words here hide the other
+   * device's, so the old revision has to stay, and then the next save keeps both versions.
+   */
+  private rebase(open: Open, sent: Doc, data: ServerDoc, noteCopies: Record<string, string> = {}, withhold: readonly ApiFeature[] = []): boolean {
     // The last words typed belong to this device's version. Later, the editor may be showing the other one.
     flushEditors()
     const now = readStores()
     const server = this.fromServer(data)
     const next = apply(server, withoutGated(diff(sent, now), withhold), noteCopies)
     open.base = server
+    const written = (doc: Doc) => new Map(doc.notes.map((n) => [n.id, `${n.title}\n${n.body}`]))
+    const [was, here, there] = [written(sent), written(now), written(server)]
+    const hidden = [...here].some(([id, text]) => {
+      const theirs = there.get(id)
+      return !noteCopies[id] && was.has(id) && theirs !== undefined && text !== was.get(id) && theirs !== was.get(id) && text !== theirs
+    })
+    // Before the copy is opened, so whoever shows it knows where it came from.
+    this.sayCopies(noteCopies)
     if (!docsEqual(now, next)) {
       this.fillStores(next)
       const ui = useUiStore.getState()
@@ -802,7 +812,7 @@ export class SyncEngine {
       const copy = ui.selectedNoteId ? noteCopies[ui.selectedNoteId] : undefined
       if (copy) ui.selectNote(copy)
     }
-    this.sayCopies(noteCopies)
+    return !hidden
   }
 
   /** Remembers which notes are two versions of one, so they can be compared, and says so. */

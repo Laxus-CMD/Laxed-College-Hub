@@ -30,6 +30,10 @@ import { listPending, resetPendingMemory, savePending } from '@/sync/pending'
 import { CLOSED, useSyncStore } from '@/sync/useSyncStore'
 import { API_FEATURES } from '@/types'
 
+// jsdom has no layout; the editor only needs these to exist.
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+Range.prototype.getBoundingClientRect = () => new DOMRect()
+
 const ORIGIN = 'http://localhost:5173'
 const realFetch = globalThis.fetch
 let base = ''
@@ -780,14 +784,55 @@ describe('two devices', () => {
       if (!typed && method === 'POST') type(' two')
       if (method === 'POST') typed = true
     }
+    const cursor = 5
+    act(() => {
+      editor().focus()
+      editor().dispatch({ selection: { anchor: cursor } })
+    })
     await act(async () => void (await e.flush()))
     const bodies = () => useNoteStore.getState().notes.map((n) => n.body).sort()
     await vi.waitFor(() => expect(bodies()).toEqual(['start PHONE WORDS', 'start laptop one two']))
     // Opened by itself, the note was still the one the student was in, and they stay in their own words.
     await vi.waitFor(() => expect(editor().state.doc.toString()).toBe('start laptop one two'))
     expect(document.body.textContent).toContain('Also edited on another device.')
+    // And the next key is a letter in the note, not a shortcut.
+    await vi.waitFor(() => expect(document.activeElement).toBe(editor().contentDOM))
+    expect(editor().state.selection.main.head).toBe(cursor)
     await act(async () => void (await e.flush()))
     expect((await stored()).notes.map((n: { body: string }) => n.body).sort()).toEqual(['start PHONE WORDS', 'start laptop one two'])
+  })
+
+  it.each(['coming back to the tab', 'saving something else'])('keeps both versions when the student types in a note while %s', async (how) => {
+    const a = await signUp()
+    const e = await openApp(a)
+    useNoteStore.setState({ notes: [note('n1', 'start'), note('n2', 'quiet')] })
+    await e.flush()
+    await otherDevice(a, { upsert: { notes: [note('n1', 'start PHONE WORDS')] } })
+    let typed = false
+    afterServer = () => {
+      if (!typed) useNoteStore.getState().updateNote('n1', { body: 'start laptop' })
+      typed = true
+    }
+    if (how === 'saving something else') {
+      addTask('unrelated')
+      await e.flush()
+    } else {
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10 * 60_000)
+      await e.recheck()
+      vi.mocked(Date.now).mockRestore()
+    }
+    expect(typed).toBe(true)
+    useNoteStore.getState().updateNote('n2', { body: 'quiet, edited' })
+    expect(await e.flush()).toBe(true)
+    const bodies = (notes: { body: string }[]) => notes.map((n) => n.body).sort()
+    const all = ['quiet, edited', 'start PHONE WORDS', 'start laptop']
+    expect(bodies((await stored()).notes)).toEqual(all)
+    expect(bodies(useNoteStore.getState().notes)).toEqual(all)
+    // Once settled, going on writing makes no more copies.
+    const mine = useNoteStore.getState().notes.find((n) => n.body === 'start laptop')!
+    useNoteStore.getState().updateNote(mine.id, { body: 'start laptop, more' })
+    await e.flush()
+    expect((await stored()).notes).toHaveLength(3)
   })
 
   it('keeps the last words when the session closes under an open editor', async () => {

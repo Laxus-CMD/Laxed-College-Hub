@@ -363,8 +363,9 @@ async function saveInTransaction(db: Db, userId: string, body: SaveBody, sequenc
         // Only the links changed. If the note is gone, there is nothing left to link.
         // Taking a note out of Trash counts as touching its text, so another device that still has it in
         // Trash, and empties that, does not delete it.
+        // If the text itself is another device's, it must not pass for this one's.
         const restored = old?.deleted_at != null && note.deletedAt === null
-        if (old) notes.push({ ...note, title: old.title, body: old.body, textRevision: restored ? revision : old.text_revision, textClient: restored ? body.clientId : old.text_client })
+        if (old) notes.push({ ...note, title: old.title, body: old.body, textRevision: restored ? revision : old.text_revision, textClient: !restored ? old.text_client : changedElsewhere(old) ? '' : body.clientId })
         else adjusted = true
         continue
       }

@@ -240,6 +240,16 @@ describe('the Notebook', () => {
     expect(window.history.length).toBe(steps)
   })
 
+  it('stays in the note when a phone reloads the page', async () => {
+    width = 390
+    window.history.replaceState({ fromList: true }, '', '#notes/b')
+    render(<NotebookPage />)
+    expect(await title()).toHaveValue('Limits')
+    await new Promise((r) => setTimeout(r, 50))
+    expect(window.location.hash).toBe('#notes/b')
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Limits')
+  })
+
   it('never clears away a note that was already there, however empty', async () => {
     useNoteStore.setState((s) => ({ notes: [note('bare', '', ''), ...s.notes] }))
     window.history.replaceState(null, '', '#notes/bare')
@@ -281,6 +291,9 @@ describe('the Notebook', () => {
     await waitFor(() => expect(listed()).toHaveLength(1))
     expect(get('a')!.deletedAt).toBeTruthy()
     expect(document.activeElement).toHaveTextContent('Limits')
+    // The page moves on too, rather than staying on the note that just left.
+    expect(await title()).toHaveValue('Limits')
+    expect(window.location.hash).toBe('#notes/b')
   })
 
   it('finds any note with Ctrl+K, or starts one with that name', async () => {

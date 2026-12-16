@@ -713,6 +713,17 @@ describe('note details (Notebook)', () => {
     expect((await s.load()).notes).toEqual([base])
   })
 
+  it('does not take another device\'s words for its own after restoring that note', async () => {
+    const s = await student()
+    await s.save({ upsert: { notes: [{ ...base, deletedAt: when }] } })
+    const before = s.state.revision
+    await s.send({ clientId: 'phone-xx', upsert: { notes: [{ ...base, body: 'phone words', deletedAt: when }] } }, before)
+    const { title: _t, body: _b, ...links } = base
+    await s.send({ clientId: 'laptop-xx', upsert: { notes: [{ ...links, deletedAt: null }] } }, before)
+    await s.send({ clientId: 'laptop-xx', upsert: { notes: [{ ...base, body: 'laptop words', deletedAt: null }] } }, before)
+    expect((await s.load()).notes.map((n) => n.body).sort()).toEqual(['laptop words', 'phone words'])
+  })
+
   it('refuses a time or a task id it cannot read, and saves nothing', async () => {
     const s = await student()
     for (const bad of [{ deletedAt: 'yesterday' }, { taskId: 'a b' }, { pinned: 'yes' }]) {

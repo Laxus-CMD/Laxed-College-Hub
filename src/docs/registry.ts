@@ -107,7 +107,6 @@ export const setBookmarks = (db: Db, id: string, bookmarks: string[], now = Date
 export const setSubject = (db: Db, id: string, subjectId: string | null, now = Date.now()) => patch(db, id, { subjectId }, true, now)
 export const markOpened = (db: Db, id: string, now = Date.now()) => patch(db, id, { lastOpenedAt: now }, false, now)
 
-/** Removes the document, its pages and its queued writes in one transaction. All or nothing. */
 /**
  * Deletes a notebook from Trash, if it is still there now: another tab may have put it back. With `before`,
  * only when it was neither trashed nor written in since then. Says whether it went.
@@ -116,6 +115,7 @@ export const purgeDoc = (db: Db, id: string, before = Infinity): Promise<boolean
 
 export const deleteDoc = async (db: Db, id: string): Promise<void> => void (await remove(db, id, () => true))
 
+/** Removes the document, its pages and its queued writes in one transaction. All or nothing. */
 async function remove(db: Db, id: string, when: (doc: DocMeta) => boolean): Promise<boolean> {
   const tx = db.transaction(['docs', 'pages', 'outbox'], 'readwrite')
   const doc = await tx.objectStore('docs').get(id)
