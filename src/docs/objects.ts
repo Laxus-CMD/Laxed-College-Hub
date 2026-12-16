@@ -17,6 +17,10 @@ export interface TextObject {
   italic?:boolean
   underline?:boolean
   align?:'left'|'center'|'right'
+  /** Set on a sticky note: the color of its paper. */
+  fill?: string
+  /** How tall it last was on screen, so it can be drawn and picked without a page to measure it on. */
+  h?: number
 }
 
 export interface ImageObject {
@@ -62,7 +66,7 @@ export const MAX_TEXT = 5000
 export const MIN_TEXT_SIZE = 8
 export const MAX_TEXT_SIZE = 96
 export const MIN_BOX = 24
-const MAX_COORD = 10_000
+export const MAX_COORD = 10_000
 const SHA256 = /^[0-9a-f]{64}$/
 const COLOR = /^#[0-9a-fA-F]{6}$/
 
@@ -76,7 +80,7 @@ export function cleanObject(raw: unknown): PageObject | null {
   if (!str(o.id, 80) || !o.id || !num(o.x, -MAX_COORD, MAX_COORD) || !num(o.y, -MAX_COORD, MAX_COORD) || !num(o.w, MIN_BOX, MAX_COORD)) return null
   if (o.kind === 'text') {
     if (!str(o.text, MAX_TEXT) || !num(o.size, MIN_TEXT_SIZE, MAX_TEXT_SIZE) || typeof o.color !== 'string' || !COLOR.test(o.color)) return null
-    return { kind: 'text', id: o.id, x: o.x, y: o.y, w: o.w, size: o.size, color: o.color, text: o.text, ...(o.bold===true?{bold:true}:{}), ...(o.italic===true?{italic:true}:{}), ...(o.underline===true?{underline:true}:{}), ...(o.align==='center'||o.align==='right'?{align:o.align as 'center'|'right'}:{}) }
+    return { kind: 'text', id: o.id, x: o.x, y: o.y, w: o.w, size: o.size, color: o.color, text: o.text, ...(o.bold===true?{bold:true}:{}), ...(o.italic===true?{italic:true}:{}), ...(o.underline===true?{underline:true}:{}), ...(o.align==='center'||o.align==='right'?{align:o.align as 'center'|'right'}:{}), ...(typeof o.fill === 'string' && COLOR.test(o.fill) ? { fill: o.fill } : {}), ...(num(o.h, 1, MAX_COORD) ? { h: o.h } : {}) }
   }
   if (o.kind === 'image') {
     if (!num(o.h, MIN_BOX, MAX_COORD) || typeof o.asset !== 'string' || !SHA256.test(o.asset) || !str(o.alt, 500)) return null

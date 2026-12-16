@@ -30,7 +30,7 @@ interface Manifest {
   version: number
   exportedAt: string
   app: { name: 'College Hub'; version: string }
-  document: { title: string; cover: string; kind: 'notebook'; pageCount: number;subjectId?:string|null;current?:number; favourite?: boolean; bookmarks?: string[] }
+  document: { title: string; cover: string; kind: DocMeta['kind']; pageCount: number;subjectId?:string|null;current?:number; favourite?: boolean; bookmarks?: string[] }
   pages: { id: string; file: string }[]
   assets: { hash: string; mime: string; size: number }[]
 }
@@ -58,7 +58,7 @@ export async function exportChdoc(db: Db, docId: string, appVersion: string, now
     version: CHDOC_VERSION,
     exportedAt: now.toISOString(),
     app: { name: 'College Hub', version: appVersion },
-    document: { title: loaded.meta.title, cover: loaded.meta.cover, kind: 'notebook', pageCount: loaded.pages.length,subjectId:loaded.meta.subjectId,current:loaded.meta.current, favourite: loaded.meta.favourite, bookmarks: (loaded.meta.bookmarks ?? []).filter((id) => loaded.meta.pageOrder.includes(id)) },
+    document: { title: loaded.meta.title, cover: loaded.meta.cover, kind: loaded.meta.kind, pageCount: loaded.pages.length,subjectId:loaded.meta.subjectId,current:loaded.meta.current, favourite: loaded.meta.favourite, bookmarks: (loaded.meta.bookmarks ?? []).filter((id) => loaded.meta.pageOrder.includes(id)) },
     pages: loaded.pages.map((p, i) => ({ id: p.id, file: pageFile(i) })),
     assets,
   }
@@ -124,7 +124,7 @@ export async function importChdoc(db: Db, file: Blob, now = Date.now()): Promise
 
   const doc: DocMeta = {
     id: uid(),
-    kind: 'notebook',
+    kind: manifest.document.kind,
     title: cleanTitle(manifest.document.title),
     cover: (COVERS as readonly string[]).includes(manifest.document.cover) ? (manifest.document.cover as Cover) : 'slate',
     pageOrder: pages.map((p) => p.id),
@@ -173,7 +173,7 @@ function readManifest(raw: Uint8Array | undefined): Manifest {
   if (!m || m.format !== CHDOC_FORMAT) throw bad()
   if (m.version !== CHDOC_VERSION) throw new ChdocError('That notebook was made by a newer version of College Hub. Update the app to open it.')
   const d = m.document
-  if (!d || typeof d.title !== 'string' || typeof d.cover !== 'string' || d.kind !== 'notebook') throw bad()
+  if (!d || typeof d.title !== 'string' || typeof d.cover !== 'string' || (d.kind !== 'notebook' && d.kind !== 'whiteboard')) throw bad()
   if (!Array.isArray(m.pages) || m.pages.length < 1 || m.pages.length > MAX_PAGES) throw new ChdocError(`A notebook holds 1 to ${MAX_PAGES} pages.`)
   const ids = new Set<string>()
   for (const p of m.pages) {

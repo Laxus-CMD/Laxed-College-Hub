@@ -244,7 +244,7 @@ export default function NotebookPage() {
       if (e.kind === 'note') return moveNote(e.id, to, true)
       onInk(
         (db) => registry.setSubject(db, e.id, to ?? null),
-        () => showToast({ message: to ? `Moved to ${courseMap.get(to)?.code ?? 'its course'}.` : 'Moved out of its course.', undo: () => onInk((db) => registry.setSubject(db, e.id, e.courseId ?? null)) }),
+        () => showToast({ message: to ? `Moved to ${courseMap.get(to)?.code ?? 'its course'}.` : 'Moved out of its course.', undo: () => onInk((db) => registry.fileDoc(db, e.id, { subjectId: e.courseId, folderId: e.doc?.folderId })) }),
       )
     },
     archive: (e) => {
@@ -392,8 +392,8 @@ export default function NotebookPage() {
             if (id) setOpened({ id, how: 'fresh' })
           }}
           onNew={() => create()}
-          onNewInk={() => void newInk(courseOf(shown)).catch((e) => sorry(e, 'A handwritten notebook could not be made on this device.'))}
-          onPdf={(f) => void importPdf(f, courseOf(shown)).catch((e) => sorry(e, 'That PDF could not be opened. Nothing was added.'))}
+          onNewInk={(kind) => void newInk({ subjectId: courseOf(shown) }, kind).catch((e) => sorry(e, 'It could not be made on this device.'))}
+          onPdf={(f) => void importPdf(f, { subjectId: courseOf(shown) }).catch((e) => sorry(e, 'That PDF could not be opened. Nothing was added.'))}
           onBackup={(f) =>
             void restoreBackup(f).then(
               (title) => showToast({ message: `Added “${title}”.` }),

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { putAsset } from '@/docs/assets'
-import type { Db } from '@/docs/db'
+import type { Db, DocKind } from '@/docs/db'
 import { createDoc } from '@/docs/registry'
 import { tidy } from '@/docs/tidy'
 import { currentOwner, useDocsStore } from '@/docs/useDocsStore'
@@ -91,19 +91,25 @@ async function ready(): Promise<Db> {
   return db
 }
 
-export async function newInk(courseId: string | undefined): Promise<void> {
-  const doc = await createDoc(await ready(), { subjectId: courseId ?? null })
+/** Where a new notebook goes: a course, one of the student's own folders, or neither. */
+export interface Place {
+  subjectId?: string | null
+  folderId?: string | null
+}
+
+export async function newInk(place: Place, kind: DocKind = 'notebook'): Promise<void> {
+  const doc = await createDoc(await ready(), { ...place, kind })
   await useDocsStore.getState().refresh()
   openDocument(doc.id)
 }
 
-export async function importPdf(file: File, courseId: string | undefined): Promise<void> {
+export async function importPdf(file: File, place: Place): Promise<void> {
   const db = await ready()
   const { readPdf } = await import('@/docs/pdf')
   const pdf = await readPdf(file)
   const asset = await putAsset(db, pdf.bytes, 'application/pdf')
   const pages = pdf.pages.map((bg) => ({ id: uid(), template: 'blank' as const, strokes: [], rev: 0, background: { asset, ...bg } }))
-  const doc = await createDoc(db, { title: file.name.replace(/\.pdf$/i, ''), subjectId: courseId ?? null }, Date.now(), pages)
+  const doc = await createDoc(db, { title: file.name.replace(/\.pdf$/i, ''), ...place }, Date.now(), pages)
   await useDocsStore.getState().refresh()
   openDocument(doc.id)
 }

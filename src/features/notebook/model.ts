@@ -56,7 +56,7 @@ export const entryOfDoc = (doc: DocMeta): Entry => ({
   kind: 'ink',
   id: doc.id,
   title: doc.title,
-  preview: `${doc.pageOrder.length} ${doc.pageOrder.length === 1 ? 'page' : 'pages'}`,
+  preview: doc.kind === 'whiteboard' ? 'Whiteboard' : `${doc.pageOrder.length} ${doc.pageOrder.length === 1 ? 'page' : 'pages'}`,
   at: doc.updatedAt,
   pinned: doc.favourite,
   courseId: doc.subjectId ?? undefined,

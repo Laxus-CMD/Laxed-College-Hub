@@ -1,4 +1,4 @@
-import { PenLine, Plus } from 'lucide-react'
+import { PenLine, Plus, Presentation } from 'lucide-react'
 import { useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { closeOnPress, useModalFocus } from '@/components/ui/useModalFocus'
@@ -79,7 +79,7 @@ export function QuickFind({ notes, ink, courses, onOpen, onNew, onClose }: { not
               const course = courses.get(e.courseId ?? '')
               return (
                 <li key={e.id} id={`${listId}-${i}`} role="option" aria-selected={i === at} onPointerMove={() => setAt(i)} onClick={() => choose(i)} className={cn('flex min-h-10 cursor-pointer items-center gap-2.5 rounded-xl px-3.5 text-[15px] pointer-coarse:min-h-12', i === at && 'bg-fill-strong')}>
-                  {e.kind === 'ink' ? <PenLine className="size-3.5 shrink-0 text-faint" aria-hidden="true" /> : null}
+                  {e.doc?.kind === 'whiteboard' ? <Presentation className="size-3.5 shrink-0 text-faint" aria-hidden="true" /> : e.kind === 'ink' ? <PenLine className="size-3.5 shrink-0 text-faint" aria-hidden="true" /> : null}
                   <span className="min-w-0 flex-1 truncate">{e.title}</span>
                   {course ? <span className="text-xs text-faint">{course.code}</span> : null}
                 </li>

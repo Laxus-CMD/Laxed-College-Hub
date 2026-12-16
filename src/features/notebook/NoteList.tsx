@@ -14,6 +14,7 @@ import {
   Pin,
   PinOff,
   Plus,
+  Presentation,
   Search,
   SquarePen,
   Trash2,
@@ -26,11 +27,12 @@ import { Menu, type MenuEntry } from '@/components/ui/Menu'
 import type { PopoverAnchor } from '@/components/ui/placeNear'
 import { Preview } from '@/docs/Preview'
 import type { DocsStatus } from '@/docs/useDocsStore'
-import type { Db } from '@/docs/db'
+import type { Db, DocKind } from '@/docs/db'
 import { cn } from '@/lib/cn'
 import { plural } from '@/lib/time'
 import { TRASH_DAYS } from '@/store/actions'
 import type { ClassSession, Course } from '@/types'
+import { PlaceTabs } from './PlaceTabs'
 import { courseOf, highlight, shortWhen, type Entry, type Group, type Scope } from './model'
 
 /** Everything a row can do, whichever kind of note it is. */
@@ -77,7 +79,7 @@ interface Props {
   upcoming: { session: ClassSession; minutes: number; course: Course | undefined } | null
   onStartClass: (session: ClassSession) => void
   onNew: () => void
-  onNewInk: () => void
+  onNewInk: (kind: DocKind) => void
   onPdf: (file: File) => void
   onBackup: (file: File) => void
   onEmptyTrash: () => void
@@ -186,7 +188,10 @@ export function NoteList({ searchRef, ...p }: Props) {
 
   return (
     <section aria-label="Notes" className="flex h-full min-w-0 flex-col">
-      <div className="flex items-center gap-1 px-4 pt-[max(14px,env(safe-area-inset-top))] pb-2 lg:pt-4">
+      <div className="px-4 pt-[max(14px,env(safe-area-inset-top))] lg:pt-4">
+        <PlaceTabs at="notes" />
+      </div>
+      <div className="flex items-center gap-1 px-4 pt-2 pb-2">
         <h1 className="min-w-0 flex-1">
           <button
             type="button"
@@ -373,7 +378,8 @@ export function NoteList({ searchRef, ...p }: Props) {
           footer="Handwriting stays on this device. Save a backup file to keep a copy."
           entries={[
             { label: 'Typed note', keys: 'N', icon: NotebookPen, onSelect: p.onNew },
-            { label: 'Handwritten notebook', icon: PenLine, onSelect: p.onNewInk },
+            { label: 'Notebook', hint: 'Handwritten', icon: PenLine, onSelect: () => p.onNewInk('notebook') },
+            { label: 'Whiteboard', icon: Presentation, onSelect: () => p.onNewInk('whiteboard') },
             { label: 'Write on a PDF', icon: FileText, onSelect: () => pdf.current?.click() },
             { label: 'Add from a backup file', icon: FileUp, onSelect: () => backup.current?.click() },
           ]}
@@ -420,7 +426,7 @@ const NoteRow = memo(function NoteRow({ e, course, when, active, terms, db, opti
       >
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
-            {e.kind === 'ink' ? <PenLine className="size-3.5 shrink-0 text-faint" aria-label="Handwritten" /> : null}
+            {e.doc?.kind === 'whiteboard' ? <Presentation className="size-3.5 shrink-0 text-faint" aria-label="Whiteboard" /> : e.kind === 'ink' ? <PenLine className="size-3.5 shrink-0 text-faint" aria-label="Handwritten" /> : null}
             <span className="truncate text-[14.5px] font-medium">
               <Marked text={e.title} terms={terms} />
             </span>

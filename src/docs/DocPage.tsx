@@ -1,5 +1,5 @@
 import { ArrowLeft } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { lazy, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { CLASSIC_NOTES } from '@/lib/flags'
 import { openShelf } from '@/lib/route'
@@ -8,6 +8,8 @@ import { Editor } from './Editor'
 import { loadDocument, type Loaded } from './pages'
 import { markOpened, trashDoc } from './registry'
 import { currentOwner, useDocsStore } from './useDocsStore'
+
+const Whiteboard = lazy(() => import('./Whiteboard'))
 
 /**
  * One document, full screen, outside the sidebar. This is the shell (subphase 3.1): it opens the document from
@@ -58,6 +60,7 @@ export default function DocPage({ id }: { id: string }) {
   }
 
   // The editor owns the whole screen. Everything else (opening, failing, not found) sits in a plain page.
+  if (status !== 'failed' && doc && !switched && !trashed && doc.meta.kind === 'whiteboard') return <Whiteboard key={doc.meta.id} db={db!} owner={owner!} initialMeta={doc.meta} initialPage={doc.pages[0]!} />
   if (status !== 'failed' && doc && !switched && !trashed) return <Editor key={doc.meta.id} db={db!} owner={owner!} initialMeta={doc.meta} initialPages={doc.pages} />
 
   return (
@@ -65,7 +68,7 @@ export default function DocPage({ id }: { id: string }) {
       <div>
         <Button size="sm" variant="subtle" onClick={openShelf}>
           <ArrowLeft className="size-4" aria-hidden="true" />
-          {CLASSIC_NOTES ? 'Library' : 'Notebook'}
+          {CLASSIC_NOTES ? 'Library' : 'Notebooks'}
         </Button>
       </div>
       {status === 'failed' ? (

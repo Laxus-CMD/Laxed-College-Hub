@@ -1,5 +1,5 @@
 import {encodePage,type Page} from './ink'
-import type { Db, DocKind, DocMeta } from './db'
+import type { Db, DocKind, DocMeta, FolderRow } from './db'
 
 /** The document library: metadata only. Page payloads live in `pages` and are loaded one at a time. */
 
@@ -22,6 +22,7 @@ export interface CreateInput {
   kind?: DocKind
   cover?: Cover
   subjectId?: string | null
+  folderId?: string | null
 }
 
 export async function createDoc(db: Db, input: CreateInput = {}, now = Date.now(),pages:Page[]=[]): Promise<DocMeta> {
@@ -29,11 +30,12 @@ export async function createDoc(db: Db, input: CreateInput = {}, now = Date.now(
   const doc: DocMeta = {
     id: uid(),
     kind: input.kind ?? 'notebook',
-    title: cleanTitle(input.title ?? ''),
+    title: cleanTitle(input.title ?? '', input.kind === 'whiteboard' ? 'Untitled whiteboard' : undefined),
     cover: input.cover ?? COVERS[Math.floor(now / 1000) % COVERS.length]!,
     pageOrder: pages.length?pages.map(p=>p.id):[firstPage],
     current: 0,
     subjectId: input.subjectId ?? null,
+    ...(input.folderId ? { folderId: input.folderId } : {}),
     favourite: false,
     archivedAt: null,
     createdAt: now,
@@ -76,7 +78,7 @@ export async function listDocs(db: Db, { archived = false, trashed = false, quer
   return rows.sort((a, b) => Number(b.favourite) - Number(a.favourite) || order[sort](a, b))
 }
 
-type Patch = Partial<Pick<DocMeta, 'title' | 'cover' | 'subjectId' | 'favourite' | 'archivedAt' | 'deletedAt' | 'bookmarks' | 'lastOpenedAt'>>
+type Patch = Partial<Pick<DocMeta, 'title' | 'cover' | 'subjectId' | 'folderId' | 'favourite' | 'archivedAt' | 'deletedAt' | 'bookmarks' | 'lastOpenedAt'>>
 
 /** Read, change and write in one transaction, so two tabs renaming at once cannot lose a field. */
 async function patch(db: Db, id: string, change: Patch, touch: boolean, now: number): Promise<DocMeta | undefined> {
@@ -104,7 +106,27 @@ export const archiveDoc = (db: Db, id: string, archived: boolean, now = Date.now
 export const trashDoc = (db: Db, id: string, trashed: boolean, now = Date.now()) =>
   patch(db, id, { deletedAt: trashed ? now : null }, false, now)
 export const setBookmarks = (db: Db, id: string, bookmarks: string[], now = Date.now()) => patch(db, id, { bookmarks }, false, now)
-export const setSubject = (db: Db, id: string, subjectId: string | null, now = Date.now()) => patch(db, id, { subjectId }, true, now)
+export const setSubject = (db: Db, id: string, subjectId: string | null, now = Date.now()) => patch(db, id, { subjectId, folderId: null }, true, now)
+/** Into a course, one of the student's own folders, or neither. It is in one place at a time. */
+export const fileDoc = (db: Db, id: string, to: { subjectId?: string | null; folderId?: string | null }, now = Date.now()) =>
+  patch(db, id, { subjectId: to.subjectId ?? null, folderId: to.folderId ?? null }, false, now)
+
+export const FOLDER_NAME_MAX = 60
+export const listFolders = async (db: Db): Promise<FolderRow[]> => (await db.getAll('folders')).sort((a, b) => a.createdAt - b.createdAt)
+
+/** Makes a folder, or changes the one with this id. */
+export async function saveFolder(db: Db, folder: { id?: string; name: string; color: string; createdAt?: number }, now = Date.now()): Promise<FolderRow> {
+  const row: FolderRow = {
+    id: folder.id ?? uid(),
+    name: folder.name.replace(/\s+/g, ' ').trim().slice(0, FOLDER_NAME_MAX) || 'New folder',
+    color: folder.color,
+    createdAt: folder.createdAt ?? now,
+  }
+  await db.put('folders', row)
+  return row
+}
+/** Only the folder goes. What was in it keeps its id, so it shows under General, and is back in place if the folder is. */
+export const deleteFolder = (db: Db, id: string): Promise<void> => db.delete('folders', id)
 export const markOpened = (db: Db, id: string, now = Date.now()) => patch(db, id, { lastOpenedAt: now }, false, now)
 
 /**

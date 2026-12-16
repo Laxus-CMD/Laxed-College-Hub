@@ -34,13 +34,14 @@ export async function loadDocument(db: Db, id: string): Promise<Loaded | null> {
   const rows = await tx.objectStore('pages').index('by-doc').getAll(id)
   await tx.done
   const byId = new Map(rows.map((r) => [r.pageId, r.data]))
+  const blank = (pid: string): Page => (meta.kind === 'whiteboard' ? { ...newPage(pid, 'dotted'), board: true } : newPage(pid))
   const pages = meta.pageOrder.map((pid): Page => {
-    if (!byId.has(pid)) return newPage(pid)
+    if (!byId.has(pid)) return blank(pid)
     try {
       return decodePage(byId.get(pid)!)
     } catch {
       // One unreadable page must not make the whole notebook unreadable, and must never be overwritten.
-      return { ...newPage(pid), locked: true }
+      return { ...blank(pid), locked: true }
     }
   })
   return { meta, pages }

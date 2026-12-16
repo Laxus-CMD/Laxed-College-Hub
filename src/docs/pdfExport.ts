@@ -1,4 +1,5 @@
 import { BlendMode, PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
+import { STICKY_PAD, heightOf, sheetOf } from './board'
 import type { Db } from './db'
 import { pageSize, type Page, type Stroke } from './ink'
 import type { TextObject } from './objects'
@@ -77,7 +78,7 @@ export async function exportPdf(db: Db, docId: string, convert: ImageConverter =
   }
 
   const fonts=await Promise.all([font,out.embedFont(StandardFonts.HelveticaBold),out.embedFont(StandardFonts.HelveticaOblique),out.embedFont(StandardFonts.HelveticaBoldOblique)])
-  for (const page of loaded.pages) await addPage(out, page, fonts, { source, picture, warnings })
+  for (const page of loaded.pages) await addPage(out, page.board ? sheetOf(page) : page, fonts, { source, picture, warnings })
 
   const bytes = await out.save()
   return { blob: new Blob([bytes as BlobPart], { type: 'application/pdf' }), warnings: [...warnings] }
@@ -90,7 +91,8 @@ async function addPage(
   h: { source: (hash: string) => Promise<PDFDocument | null>; picture: (hash: string) => Promise<PDFImage | null>; warnings: Set<string> },
 ): Promise<void> {
   const { w, h: ph } = pageSize(page)
-  const k = PDF_PAGE_WIDTH_PT / 820
+  // A whiteboard is one page however far it goes, within what PDF readers open.
+  const k = Math.min(PDF_PAGE_WIDTH_PT / 820, 14_000 / Math.max(w, ph))
   const W = w * k
   const H = ph * k
   const pdf = out.addPage([W, H])
@@ -115,7 +117,11 @@ async function addPage(
     if (o.kind === 'image') {
       const img = await h.picture(o.asset)
       if (img) pdf.drawImage(img, { x: o.x * k, y: Y(o.y + o.h), width: o.w * k, height: o.h * k })
-    } else text(pdf, fonts[(o.bold?1:0)+(o.italic?2:0)]!, o, k, Y, h.warnings)
+    } else {
+      const pad = o.fill ? STICKY_PAD : 0
+      if (o.fill) pdf.drawRectangle({ x: o.x * k, y: Y(o.y + heightOf(o)), width: o.w * k, height: heightOf(o) * k, color: hex(o.fill) })
+      text(pdf, fonts[(o.bold?1:0)+(o.italic?2:0)]!, { ...o, x: o.x + pad, y: o.y + pad, w: o.w - pad * 2 }, k, Y, h.warnings)
+    }
   }
 
   for (const s of page.strokes) stroke(pdf, s, k, H)

@@ -36,6 +36,10 @@ export interface Page {
   background?: PdfBackground
   /** Text boxes and pictures. Absent means none. */
   objects?: PageObject[]
+  /** A whiteboard: ink and objects anywhere, with no paper edge. */
+  board?: boolean
+  /** The size of a sheet cut from a whiteboard to show or print it. Never stored. */
+  size?: { w: number; h: number }
   /** Counts accepted local changes. */
   rev: number
   /**
@@ -356,8 +360,8 @@ export function simplify(pts: number[], tolerance: number): number[] {
   return out
 }
 
-export const pageSize = (p: Pick<Page, 'landscape' | 'background'>): { w: number; h: number } =>
-  p.background ? { w: p.background.w, h: p.background.h } : p.landscape ? { w: PORTRAIT.h, h: PORTRAIT.w } : PORTRAIT
+export const pageSize = (p: Pick<Page, 'landscape' | 'background' | 'size'>): { w: number; h: number } =>
+  p.size ? p.size : p.background ? { w: p.background.w, h: p.background.h } : p.landscape ? { w: PORTRAIT.h, h: PORTRAIT.w } : PORTRAIT
 
 /** Quantised, versioned form for storage: 0.1 px positions and 1/100 pressure. */
 export interface EncodedPage {
@@ -368,8 +372,17 @@ export interface EncodedPage {
   landscape?: boolean
   background?: PdfBackground
   objects?: PageObject[]
+  board?: boolean
   rev: number
   strokes: { id: string; tool: 'pen' | 'highlighter'; color: string; size: number; pts: number[] }[]
+}
+
+/** Strokes never change once made, so each is rounded once and not again with every save of its page. */
+const rounded = new WeakMap<Stroke, Stroke>()
+function encodeStroke(s: Stroke): Stroke {
+  let out = rounded.get(s)
+  if (!out) rounded.set(s, (out = { ...s, pts: s.pts.map((v, i) => (i % 3 === 2 ? Math.round(v * 100) / 100 : Math.round(v * 10) / 10)) }))
+  return out
 }
 
 export function encodePage(page: Page): EncodedPage {
@@ -382,8 +395,9 @@ export function encodePage(page: Page): EncodedPage {
     ...(page.landscape ? { landscape: true } : {}),
     ...(page.background ? { background: page.background } : {}),
     ...(page.objects?.length ? { objects: page.objects } : {}),
+    ...(page.board ? { board: true } : {}),
     rev: page.rev,
-    strokes: page.strokes.map((s) => ({ ...s, pts: s.pts.map((v, i) => (i % 3 === 2 ? Math.round(v * 100) / 100 : Math.round(v * 10) / 10)) })),
+    strokes: page.strokes.map(encodeStroke),
   }
 }
 
@@ -398,6 +412,7 @@ export function decodePage(e: EncodedPage): Page {
     ...(e.landscape === true ? { landscape: true } : {}),
     ...(background ? { background } : {}),
     ...(objects.length ? { objects } : {}),
+    ...(e.board === true ? { board: true } : {}),
     rev: e.rev,
     strokes: e.strokes,
   }

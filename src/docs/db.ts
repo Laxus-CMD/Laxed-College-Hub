@@ -20,6 +20,8 @@ export interface DocMeta {
   /** Last page the student was on. */
   current: number
   subjectId: string | null
+  /** The student's own folder it is in. One that no longer exists counts as none. */
+  folderId?: string | null
   /** Ids of bookmarked pages. Absent on notebooks from before bookmarks were kept here. */
   bookmarks?: string[]
   /** When it went to Trash. Absent or null means it is not there. */
@@ -56,11 +58,20 @@ export interface AssetRow {
   createdAt: number
 }
 
+/** A folder the student made. Courses are folders by themselves and are not stored here. */
+export interface FolderRow {
+  id: string
+  name: string
+  color: string
+  createdAt: number
+}
+
 export interface DocsDb extends DBSchema {
   docs: { key: string; value: DocMeta; indexes: { 'by-updated': number } }
   pages: { key: [string, string]; value: PageRow; indexes: { 'by-doc': string } }
   outbox: { key: string; value: OutboxRow; indexes: { 'by-doc': string } }
   assets: { key: string; value: AssetRow }
+  folders: { key: string; value: FolderRow }
 }
 
 export type Db = IDBPDatabase<DocsDb>
@@ -70,8 +81,8 @@ export type Owner = { kind: 'guest' } | { kind: 'account'; id: string }
 export const ownerKey = (o: Owner): string => (o.kind === 'guest' ? 'guest' : `u-${o.id}`)
 export const dbName = (o: Owner): string => `college-hub-docs-${ownerKey(o)}`
 
-/** Version 1: documents, pages, outbox. Version 2 adds the content-addressed picture store. */
-export const DB_VERSION = 2
+/** Version 1: documents, pages, outbox. Version 2 adds the content-addressed picture store, version 3 the folders. */
+export const DB_VERSION = 3
 
 export function openDocsDb(owner: Owner): Promise<Db> {
   return openDB<DocsDb>(dbName(owner), DB_VERSION, {
@@ -83,6 +94,7 @@ export function openDocsDb(owner: Owner): Promise<Db> {
         db.createObjectStore('outbox', { keyPath: 'opId' }).createIndex('by-doc', 'docId')
       }
       if (oldVersion < 2) db.createObjectStore('assets', { keyPath: 'hash' })
+      if (oldVersion < 3) db.createObjectStore('folders', { keyPath: 'id' })
     },
   })
 }

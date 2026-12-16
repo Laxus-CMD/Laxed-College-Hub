@@ -4,7 +4,7 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Field'
 import { Picker } from '@/components/ui/Menu'
 import { cn } from '@/lib/cn'
-import { openShelf } from '@/lib/route'
+import { closeDocument } from '@/lib/morph'
 import { useUiStore } from '@/store/useUiStore'
 import type { Db, DocMeta } from './db'
 import { History, SPACINGS, TEMPLATES, pageSize, type Page, type Spacing, type Template } from './ink'
@@ -423,7 +423,7 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
   return (
     <div className={cn('nb-shell',rail&&!focusMode&&'nb-expanded',focusMode&&'nb-focus')} data-tone={paperTone}>
       <header className="nb-header">
-        <IconButton label="Back to notes" onClick={async () => {await chain.current;if(!failed.current&&!jobs.current.length)openShelf()}}>
+        <IconButton label="Back to notes" onClick={async () => {await chain.current;if(!failed.current&&!jobs.current.length)closeDocument(meta.id)}}>
           <ArrowLeft className="size-4" aria-hidden="true" />
         </IconButton>
         

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { CLASSIC_NOTES } from '@/lib/flags'
 import { useUiStore } from '@/store/useUiStore'
 
-export const ROUTES = ['overview', 'schedule', 'assignments', 'grades', 'notes', 'library', 'notifications', 'admin'] as const
+export const ROUTES = ['overview', 'schedule', 'assignments', 'grades', 'notes', 'notebooks', 'library', 'notifications', 'admin'] as const
 export type Route = (typeof ROUTES)[number]
 
 const hashOf = () => window.location.hash.replace(/^#\/?/, '')
@@ -21,18 +21,25 @@ export function noteIdOf(hash: string): string | null {
   return NOTE_HASH.exec(hash)?.[1] ?? null
 }
 
+/** `notebooks/general`, `notebooks/c/<course>` and `notebooks/f/<folder>` are folders on the shelf, so Back closes one. */
+const SHELF_HASH = /^notebooks(?:\/(general|[cf]\/[A-Za-z0-9_-]{1,64}))?$/
+const onShelf = (hash: string) => SHELF_HASH.test(hash)
+/** The folder the address names, or null for the shelf itself. */
+export const folderInAddress = (): string | null => SHELF_HASH.exec(hashOf())?.[1] ?? null
+
 /** The note the address names, or null. */
 export const noteInAddress = (): string | null => noteIdOf(hashOf())
 
 function read(): Route {
   const hash = hashOf()
   if (noteIdOf(hash)) return 'notes'
+  if (onShelf(hash)) return CLASSIC_NOTES ? 'library' : 'notebooks'
   // Handwritten notebooks moved in with the notes. Old links to the library still work.
   if (hash === 'library' && !CLASSIC_NOTES) return 'notes'
   return (ROUTES as readonly string[]).includes(hash) ? (hash as Route) : 'overview'
 }
 
-const isMissing = (hash: string) => hash !== '' && !(ROUTES as readonly string[]).includes(hash) && docIdOf(hash) === null && noteIdOf(hash) === null
+const isMissing = (hash: string) => hash !== '' && !(ROUTES as readonly string[]).includes(hash) && docIdOf(hash) === null && noteIdOf(hash) === null && !onShelf(hash)
 
 /** True when the address names a page that does not exist. An empty address is the dashboard, not a missing page. */
 export function useNotFound(): boolean {
@@ -46,7 +53,7 @@ export function useNotFound(): boolean {
 }
 
 /** Where handwritten notebooks are listed, and so where a document's address belongs. */
-const SHELF: Route = CLASSIC_NOTES ? 'library' : 'notes'
+const SHELF: Route = CLASSIC_NOTES ? 'library' : 'notebooks'
 
 /** The current page, kept in the URL hash so refresh and back both work. */
 export function useRoute(): Route {
@@ -81,9 +88,16 @@ export function openNote(id: string): void {
   if (hashOf() !== hash) window.location.hash = hash
 }
 
-/** Back from a handwritten notebook to where it is listed. */
-export const openShelf = (): void => navigate(SHELF)
+/** Where the student was when they opened a notebook: a folder, the shelf or the list of notes. */
+let cameFrom: string | null = null
+
+/** Back from a notebook to where it was opened, or to the shelf. */
+export function openShelf(): void {
+  window.location.hash = cameFrom ?? SHELF
+}
 
 export function openDocument(id: string): void {
+  const here = hashOf()
+  if (docIdOf(here) === null) cameFrom = onShelf(here) || here.startsWith('notes') || here === 'library' ? here : null
   window.location.hash = `doc/${id}`
 }
