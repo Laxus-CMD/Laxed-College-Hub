@@ -338,6 +338,89 @@ describe('saving', () => {
     expect(data.tasks.map((t: any) => t.title)).toEqual(expect.arrayContaining(['written here', 'written later']))
   })
 
+  describe('when two activations collide', () => {
+    const term = (id: string, past = false) => ({ id, name: id, start: '', past })
+    const terms = [term('first'), term('second'), term('third')]
+    const active = (id: string) => ({ active: id, terms: terms.map((t) => ({ ...t, past: t.id === 'first' && id !== 'first' })) })
+    const move = (id: string, termId: string) => useTaskStore.getState().updateTask(id, { termId, courseId: undefined })
+
+    async function twoTasks() {
+      const a = await signUp()
+      const e = await openApp(a)
+      useSettingsStore.setState({ workspace: { active: 'first', terms } })
+      const ids = [addTask('carried'), addTask('carried and edited')]
+      expect(await e.flush()).toBe(true)
+      return { a, e, ids }
+    }
+    const otherActivates = async (a: Account, ids: string[]) => {
+      const now = await stored()
+      return otherDevice(a, {
+        workspaceBase: { active: 'first', terms },
+        profile: { workspace: active('third') },
+        upsert: { tasks: now.tasks.filter((t: any) => ids.includes(t.id)).map((t: any) => ({ ...t, termId: 'third' })) },
+      })
+    }
+
+    it('leaves tasks where the other device carried them, and keeps other edits to them', async () => {
+      const { a, e, ids } = await twoTasks()
+      await otherActivates(a, ids)
+      useSettingsStore.setState({ workspace: active('second') })
+      for (const id of ids) move(id, 'second')
+      useTaskStore.getState().updateTask(ids[1]!, { title: 'edited here' })
+      expect(await e.flush()).toBe(true)
+      const data = await stored()
+      expect(data.profile.workspace.active).toBe('third')
+      expect(data.tasks.map((t: any) => [t.title, t.termId])).toEqual([['carried', 'third'], ['edited here', 'third']])
+      expect(useTaskStore.getState().tasks.map((t) => t.termId)).toEqual(['third', 'third'])
+    })
+
+    it('keeps the newer choice when the earlier activation was its own and the answer was lost', async () => {
+      const { e, ids } = await twoTasks()
+      afterServer = () => {
+        afterServer = null
+        throw new TypeError('Failed to fetch')
+      }
+      useSettingsStore.setState({ workspace: active('second') })
+      await e.save()
+      expect((await stored()).profile.workspace.active).toBe('second')
+      useSettingsStore.setState({ workspace: active('third') })
+      move(ids[0]!, 'third')
+      ;(e as any).retryDelay = 0
+      expect(await e.flush()).toBe(true)
+      const data = await stored()
+      expect(data.profile.workspace.active).toBe('third')
+      expect(data.tasks[0].termId).toBe('third')
+      expect(useUiStore.getState().toast?.message ?? '').not.toMatch(/another device/i)
+    })
+
+    it('tries again by itself when the server cannot be asked what is active', async () => {
+      const { a, e, ids } = await twoTasks()
+      await otherActivates(a, ids)
+      useSettingsStore.setState({ workspace: active('second') })
+      network = (method) => {
+        if (method === 'GET') throw new TypeError('Failed to fetch')
+        return undefined
+      }
+      await e.save()
+      expect(status()).toBe('retrying')
+      network = null
+      await e.retryNow()
+      expect(await e.flush()).toBe(true)
+      expect((await stored()).profile.workspace.active).toBe('third')
+    })
+
+    it('does not let an import bring the refused activation back', async () => {
+      const { a, e, ids } = await twoTasks()
+      await otherActivates(a, ids)
+      useSettingsStore.setState({ workspace: active('second') })
+      const source = cleanDoc({ ...readStores(), profile: { ...readStores().profile, workspace: undefined }, tasks: [{ ...readStores().tasks[0]!, id: 'imported', title: 'imported' }] })
+      expect(await e.addAll(() => mergeImport(readStores(), source).doc)).toBe('saved')
+      const data = await stored()
+      expect(data.profile.workspace.active).toBe('third')
+      expect(data.tasks.map((t: any) => t.title)).toContain('imported')
+    })
+  })
+
   it('keeps edits made while a save is on its way', async () => {
     const a = await signUp()
     const e = await openApp(a)

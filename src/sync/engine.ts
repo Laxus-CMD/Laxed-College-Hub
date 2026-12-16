@@ -1,7 +1,7 @@
 import { firstWorkspace, mergeWorkspace } from '../../shared/workspace'
 import { useBrowse } from '@/store/terms'
 import { accountsApi, ApiError, request, type Account } from '@/features/auth/api'
-import { API_FEATURES, type ApiFeature } from '@/types'
+import { API_FEATURES, type ApiFeature, type Task } from '@/types'
 import { uid } from '@/lib/cn'
 import { retryDeviceWrites, setDeviceStorage } from '@/lib/storage'
 import { useAuthStore } from '@/store/useAuthStore'
@@ -188,6 +188,8 @@ export class SyncEngine {
    * is not 'no change': it has to be sent, and kept in this browser, until a later save is confirmed.
    */
   private touched: Touched | null = null
+  /** Terms activated by saves whose outcome is unknown, so a conflict with one is not taken for another device's. */
+  private unsureActive: string[] = []
   private timer: ReturnType<typeof setTimeout> | undefined
   private keepTimer: ReturnType<typeof setTimeout> | undefined
   private firstUnsavedAt = 0
@@ -251,6 +253,7 @@ export class SyncEngine {
     this.epoch++
     this.open_ = null
     this.touched = null
+    this.unsureActive = []
     this.saving = null
     this.started = false
   }
@@ -386,6 +389,7 @@ export class SyncEngine {
     if (this.open_) dropAllPending(this.open_.account.id)
     this.open_ = null
     this.touched = null
+    this.unsureActive = []
     this.epoch++
     useSyncStore.setState({ local: 'none', heldFor: this.heldFor(useSyncStore.getState().accountId) })
   }
@@ -403,6 +407,7 @@ export class SyncEngine {
     this.keepNow()
     this.open_ = null
     this.touched = null
+    this.unsureActive = []
     this.saving = null
     this.retryDelay = 0
     this.firstUnsavedAt = 0
@@ -498,10 +503,12 @@ export class SyncEngine {
    * but the account's API cannot keep the task fields named in `unstored` yet, so the copy the
    * import came from must stay.
    */
-  async addAll(doc: Doc): Promise<'saved' | { saved: 'partly'; unstored: ApiFeature[] } | 'pending' | { error: string }> {
+  async addAll(incoming: Doc | (() => Doc)): Promise<'saved' | { saved: 'partly'; unstored: ApiFeature[] } | 'pending' | { error: string }> {
     // Anything unsaved goes first, so a refusal is about the import alone.
     if (!(await this.flush()) || !this.open_) return { error: 'Your latest changes are not saved yet. Try again once they are.' }
     const before = readStores()
+    // Built only now: the flush can bring in changes from elsewhere, which an earlier copy would undo.
+    const doc = typeof incoming === 'function' ? incoming() : incoming
     if(needsWorkspace(diff(before,doc)))return {error:upgrade}
     const epoch = this.epoch
     this.fillStores(doc)
@@ -566,10 +573,13 @@ export class SyncEngine {
     // From here its outcome is unknown. A refusal below takes this back; a lost answer does not.
     const before = this.touched
     this.touched = joinTouched(before, touchedBy(changes))
+    const unsure = this.unsureActive
+    if (changes.profile?.workspace) this.unsureActive = [...unsure, changes.profile.workspace.active]
     try {
       const res = await withTimeout(request<SaveResponse>('POST', '/data/sync', body, { keepalive, sequence: ++this.sequence }))
       if (epoch !== this.epoch) return
       this.touched = null
+      this.unsureActive = []
       this.retryDelay = 0
       this.lastChecked = Date.now()
       if (res.data) this.rebase(open, sent, res.data, res.noteCopies)
@@ -579,43 +589,87 @@ export class SyncEngine {
     } catch (err) {
       if (epoch !== this.epoch) return
       // The server answered that it did not apply this (or never saw it): nothing to undo for it.
-      if (isStatus(err, 400, 401, 409, 413, 422, 429)) this.touched = before
-      if (isStatus(err, 422) && changes.profile?.workspace && (await this.yieldActivation(open))) return
-      if (epoch !== this.epoch) return
-      this.failed(err)
+      if (isStatus(err, 400, 401, 409, 413, 422, 429)) {
+        this.touched = before
+        this.unsureActive = unsure
+      }
+      let reason = err
+      if (isStatus(err, 422) && changes.profile?.workspace) {
+        try {
+          if (await this.resolveActivation(open)) return
+        } catch (failure) {
+          // Could not ask the server: retried like any save that did not get through.
+          reason = failure
+        }
+        if (epoch !== this.epoch) return
+      }
+      this.failed(reason)
     }
   }
 
   /**
-   * The server refuses a save that activates a term when another device has activated a different one.
-   * This tab would send the same activation with every later edit, and be refused each time, so it takes
-   * the other device's choice and saves the rest. Returns false when that was not why the save was refused.
+   * The server refuses a save that activates a term when a different one was activated meanwhile. This tab
+   * would send the same activation with every later edit, and be refused each time. So:
+   * - if the other activation is this tab's own, from a save whose answer was lost, the newer choice is kept;
+   * - if it came from another device, that choice is taken, tasks this tab carried into the refused term go
+   *   back to where they were, and every other edit is saved.
+   * Returns false when that was not why the save was refused. Throws when the server cannot be asked.
    *
-   * Only the terms are taken from the server. The base revision stays, so the next save still counts as
-   * stale and the server still keeps both versions of a note that was edited in two places.
+   * Only the terms are taken into the base. Its revision stays, so the next save still counts as stale and
+   * the server still keeps both versions of a note that was edited in two places.
    */
-  private async yieldActivation(open: Open): Promise<boolean> {
+  private async resolveActivation(open: Open): Promise<boolean> {
     const epoch = this.epoch
-    try {
-      const res = await withTimeout(request<LoadResponse>('GET', '/data'))
-      if (epoch !== this.epoch || res.accountId !== open.account.id || !res.data) return false
-      const theirs = this.fromServer(res.data).profile.workspace
-      const mine = readStores().profile.workspace
-      if (!theirs || !mine) return false
-      const { conflict, value } = mergeWorkspace(theirs, mine, open.base.profile.workspace ?? firstWorkspace)
-      if (!conflict) return false
-      open.base = { ...open.base, profile: { ...open.base.profile, workspace: theirs } }
-      this.quietly(() => useSettingsStore.setState({ workspace: value }))
-      this.retryDelay = 0
-      this.keepNow()
-      // Picked up again as soon as this save finishes.
-      useSyncStore.setState({ status: 'unsaved', message: null })
+    const res = await withTimeout(request<LoadResponse>('GET', '/data'))
+    if (epoch !== this.epoch) return false
+    if (res.accountId !== open.account.id) throw new ApiError(409, 'You are signed in to another account in this browser.')
+    if (!res.data) return false
+    const server = this.fromServer(res.data)
+    const theirs = server.profile.workspace
+    const mine = readStores().profile.workspace
+    if (!theirs || !mine) return false
+    const base = open.base.profile.workspace ?? firstWorkspace
+    const { conflict, value } = mergeWorkspace(theirs, mine, base)
+    if (!conflict) return false
+
+    const own = this.unsureActive.includes(theirs.active)
+    const tasks = own ? null : this.returnMoves(open.base, server, mine.active)
+    // Counted from the activation that did land, this tab's newer one is an ordinary change.
+    const workspace = own ? mergeWorkspace(theirs, mine, { ...base, active: theirs.active }).value : value
+    open.base = { ...open.base, profile: { ...open.base.profile, workspace: theirs } }
+    this.quietly(() => {
+      useSettingsStore.setState({ workspace })
+      if (tasks) useTaskStore.setState({ tasks })
+    })
+    this.retryDelay = 0
+    this.keepNow()
+    // Picked up again as soon as this save finishes.
+    useSyncStore.setState({ status: 'unsaved', message: null })
+    if (!own) {
       const name = value.terms.find((t) => t.id === value.active)?.name
-      useUiStore.getState().showToast({ message: `Another device activated ${name}, so it stays the active term. Your other changes are kept.` })
-      return true
-    } catch {
-      return false
+      useUiStore.getState().showToast({
+        message: `Another device activated ${name}, so it stays the active term. ${tasks ? 'Tasks you moved went back; your other edits are kept.' : 'Your other edits are kept.'}`,
+      })
     }
+    return true
+  }
+
+  /** The tasks with those this tab moved into `refused` put back, or null when it moved none. */
+  private returnMoves(base: Doc, server: Doc, refused: string): Task[] | null {
+    const before = new Map(base.tasks.map((t) => [t.id, t]))
+    const saved = new Map(server.tasks.map((t) => [t.id, t]))
+    const place = (t: Task) => ({ termId: t.termId, courseId: t.courseId, externalId: t.externalId })
+    let moved = false
+    const tasks = readStores().tasks.map((t) => {
+      const was = before.get(t.id)
+      if (!was || t.termId !== refused || was.termId === refused) return t
+      moved = true
+      // Unchanged apart from the move: no difference from the base, so nothing is sent and the server's copy stands.
+      // Edited as well: it is sent, so it goes where the server has it now.
+      const back = { ...t, ...place(was) }
+      return docsEqual({ ...base, tasks: [was] }, cleanDoc({ ...base, tasks: [back] })) ? was : { ...t, ...place(saved.get(t.id) ?? was) }
+    })
+    return moved ? tasks : null
   }
 
   private settled(): void {

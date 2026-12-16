@@ -74,11 +74,11 @@ export function ImportDialog() {
 
   const onImport = async () => {
     if (!source) return
-    // Against what the account has now, not when the dialog opened.
-    const now = mergeImport(readStores(), source)
+    // Against what the account has once everything else is saved, not when the dialog opened.
+    let now = mergeImport(readStores(), source)
     setStep('saving')
     setError(null)
-    const outcome = await sync.addAll(now.doc)
+    const outcome = await sync.addAll(() => (now = mergeImport(readStores(), source)).doc)
     if (typeof outcome === 'object' && 'error' in outcome) {
       setError(outcome.error)
       setStep('choose')
