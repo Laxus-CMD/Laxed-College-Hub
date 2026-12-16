@@ -49,7 +49,7 @@ export function PhoneBar({ view }: { view: EditorView }) {
       // Keeps the keyboard up: a press here never takes the cursor out of the note.
       onMouseDown={(e) => e.preventDefault()}
       style={{ bottom: inset }}
-      className="fixed inset-x-0 z-40 flex gap-0.5 overflow-x-auto border-t border-line bg-raised px-2 py-1 [scrollbar-width:none]"
+      className="fixed inset-x-0 z-40 flex gap-0.5 overflow-x-auto border-t border-line bg-raised px-2 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {button('Insert', Plus, insert)}
       {button('Checklist', ListChecks, () => setLines('task')(view), style === 'task')}

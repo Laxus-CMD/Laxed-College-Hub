@@ -107,7 +107,7 @@ export function NoteList({ searchRef, ...p }: Props) {
     const file = ink || p.canFile
     return [
       ...(file ? [{ label: e.pinned ? 'Unpin' : 'Pin', icon: e.pinned ? PinOff : Pin, onSelect: () => p.actions.pin(e) }] : []),
-      { label: 'Rename', hint: 'F2', icon: Pencil, onSelect: () => setRenaming(e.id) },
+      { label: 'Rename', keys: 'F2', icon: Pencil, onSelect: () => setRenaming(e.id) },
       { label: 'Move to course', icon: FolderInput, onSelect: () => setMenu({ anchor, kind: 'move', entry: e }) },
       ...(!ink && p.actions.duplicate ? [{ label: 'Duplicate', icon: Copy, onSelect: () => p.actions.duplicate?.(e) }] : []),
       ...(ink ? [{ label: 'Save a backup file', icon: Download, onSelect: () => p.actions.backup(e) }] : []),
@@ -264,7 +264,7 @@ export function NoteList({ searchRef, ...p }: Props) {
                     </li>
                   )
                 return (
-                  <li key={e.id} className="nb-row group relative">
+                  <li key={e.id} className="nbk-row group relative">
                     <button
                       type="button"
                       id={rowId(e.id)}
@@ -301,7 +301,7 @@ export function NoteList({ searchRef, ...p }: Props) {
                         </span>
                       </span>
                       {e.kind === 'ink' && p.db && e.doc ? (
-                        <span className="nb-thumb">
+                        <span className="nbk-thumb">
                           <Preview key={e.at} db={p.db} docId={e.id} pageId={e.doc.pageOrder[e.doc.current] ?? e.doc.pageOrder[0]} />
                         </span>
                       ) : null}
@@ -376,7 +376,7 @@ export function NoteList({ searchRef, ...p }: Props) {
           onClose={close}
           footer="Handwriting stays on this device. Save a backup file to keep a copy."
           entries={[
-            { label: 'Typed note', hint: 'N', icon: NotebookPen, onSelect: p.onNew },
+            { label: 'Typed note', keys: 'N', icon: NotebookPen, onSelect: p.onNew },
             { label: 'Handwritten notebook', icon: PenLine, onSelect: p.onNewInk },
             { label: 'Write on a PDF', icon: FileText, onSelect: () => pdf.current?.click() },
             { label: 'Add from a backup file', icon: FileUp, onSelect: () => backup.current?.click() },

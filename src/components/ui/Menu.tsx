@@ -1,5 +1,5 @@
-import { Check } from 'lucide-react'
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, type ComponentType, type KeyboardEvent, type ReactNode } from 'react'
+import { Check, ChevronDown } from 'lucide-react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { placeNear, type PopoverAnchor } from '@/components/ui/placeNear'
 import { cn } from '@/lib/cn'
@@ -8,8 +8,10 @@ import { useMediaQuery } from '@/lib/useMediaQuery'
 export type MenuEntry =
   | {
       label: string
-      /** A quieter second part, such as a date or a shortcut. */
+      /** A quieter second part, such as a date or a count. */
       hint?: string
+      /** Its keyboard shortcut. Not shown on a phone's sheet. */
+      keys?: string
       icon?: ComponentType<{ className?: string }>
       /** A course color, in place of an icon. */
       dot?: string
@@ -131,7 +133,8 @@ export function Menu({ anchor, label, entries, onClose, footer }: MenuProps) {
                 {entry.heading}
               </p>
             )
-          const { label: text, hint, icon: Icon, dot, checked, danger, disabled, onSelect } = entry
+          const { label: text, hint: about, keys, icon: Icon, dot, checked, danger, disabled, onSelect } = entry
+          const hint = about ?? (sheet ? undefined : keys)
           return (
             <button
               key={i}
@@ -172,5 +175,39 @@ export function Menu({ anchor, label, entries, onClose, footer }: MenuProps) {
       </div>
     </>,
     document.body,
+  )
+}
+
+interface PickerProps<T extends string | number> {
+  label: string
+  value: T
+  options: readonly { value: T; label: string }[]
+  onChange: (value: T) => void
+  disabled?: boolean
+  className?: string
+}
+
+/** Picks one of a few things, with the app's own menu instead of the browser's list. */
+export function Picker<T extends string | number>({ label, value, options, onChange, disabled, className }: PickerProps<T>) {
+  const button = useRef<HTMLButtonElement>(null)
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
+  const current = options.find((o) => o.value === value)
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={anchor !== null}
+        aria-label={`${label}: ${current?.label ?? value}`}
+        disabled={disabled}
+        onClick={() => setAnchor(button.current)}
+        className={cn('inline-flex h-8 cursor-pointer items-center justify-between gap-2 rounded-xl bg-fill px-3 text-[13px] text-ink hover:bg-fill-strong disabled:cursor-default disabled:opacity-50 pointer-coarse:h-11', className)}
+      >
+        <span className="truncate">{current?.label ?? value}</span>
+        <ChevronDown className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+      </button>
+      {anchor ? <Menu anchor={anchor} label={label} entries={options.map((o) => ({ label: o.label, checked: o.value === value, onSelect: () => onChange(o.value) }))} onClose={() => setAnchor(null)} /> : null}
+    </>
   )
 }

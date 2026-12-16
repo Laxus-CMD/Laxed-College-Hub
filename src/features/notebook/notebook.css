@@ -1,5 +1,5 @@
 /* One sheet of paper: the list on the left, the note on the right, a hairline between. */
-.nb-shell {
+.nbk-shell {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   height: 100dvh;
@@ -7,16 +7,16 @@
   background: var(--color-surface);
 }
 /* Scrollbars that stay out of the way of the page. */
-.nb-shell * {
+.nbk-shell * {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--color-ink) 16%, transparent) transparent;
 }
 /* Rows that are far away are not drawn, so a thousand notes scroll like ten. */
-.nb-row {
+.nbk-row {
   content-visibility: auto;
   contain-intrinsic-size: auto 62px;
 }
-.nb-thumb {
+.nbk-thumb {
   width: 34px;
   flex: none;
   overflow: hidden;
@@ -24,7 +24,10 @@
   border: 1px solid var(--color-line);
   background: #fff;
 }
-.nb-thumb .nb-preview {
+[data-theme$='-dark'] .nbk-thumb {
+  opacity: 0.82;
+}
+.nbk-thumb .nb-preview {
   position: relative;
   display: block;
   width: 100%;
@@ -32,13 +35,13 @@
   overflow: hidden;
 }
 /* Nothing for a moment, then the shape of the text: a quick note never flashes a skeleton. */
-.nb-skeleton {
+.nbk-skeleton {
   animation: fade-in 160ms ease-out 150ms backwards;
 }
-.nb-enter {
-  animation: nb-enter 200ms var(--ease-apple);
+.nbk-enter {
+  animation: nbk-enter 200ms var(--ease-apple);
 }
-@keyframes nb-enter {
+@keyframes nbk-enter {
   from {
     transform: translateX(22px);
     opacity: 0;
@@ -50,24 +53,24 @@
   }
 }
 @media (min-width: 768px) {
-  .nb-shell {
+  .nbk-shell {
     grid-template-columns: 290px minmax(0, 1fr);
   }
-  .nb-shell[data-list='hidden'] {
+  .nbk-shell[data-list='hidden'] {
     grid-template-columns: minmax(0, 1fr);
   }
-  .nb-shell > :first-child:not(:last-child) {
+  .nbk-shell > :first-child:not(:last-child) {
     border-right: 1px solid var(--color-line);
   }
 }
 @media (min-width: 768px) and (max-width: 1023px) {
   /* The menu bar stays on a tablet, so the page ends above it. */
-  .nb-shell {
+  .nbk-shell {
     height: calc(100dvh - 58px - env(safe-area-inset-bottom));
   }
 }
 @media (min-width: 1024px) {
-  .nb-shell {
+  .nbk-shell {
     height: calc(100svh - 2rem);
     margin: 1rem;
     border: 1px solid var(--color-line);
@@ -77,7 +80,7 @@
   }
 }
 @media (min-width: 1280px) {
-  .nb-shell {
+  .nbk-shell {
     grid-template-columns: 320px minmax(0, 1fr);
   }
 }
@@ -101,14 +104,14 @@
   }
 }
 
-.nb-print {
+.nbk-print {
   display: none;
 }
 @media print {
-  body:has(> .nb-print) > :not(.nb-print) {
+  body:has(> .nbk-print) > :not(.nbk-print) {
     display: none !important;
   }
-  .nb-print {
+  .nbk-print {
     display: block;
     color: #000;
     background: #fff;
@@ -121,25 +124,25 @@
     --color-fill: #f4f4f4;
     --color-accent: #000;
   }
-  .nb-print > h1 {
+  .nbk-print > h1 {
     font-size: 22pt;
     font-weight: 650;
     margin: 0;
   }
-  .nb-print > p {
+  .nbk-print > p {
     margin: 2pt 0 14pt;
     color: #555;
   }
-  .nb-print :is(h1, h2, h3) {
+  .nbk-print :is(h1, h2, h3) {
     break-after: avoid;
   }
-  .nb-print :is(tr, pre, li) {
+  .nbk-print :is(tr, pre, li) {
     break-inside: avoid;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .nb-enter,
-  .nb-skeleton {
+  .nbk-enter,
+  .nbk-skeleton {
     animation: none;
   }
 }

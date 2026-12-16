@@ -1,7 +1,8 @@
 import { ArrowLeft, ChevronDown, ChevronUp, Copy, Download, FileText, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, IconButton } from '@/components/ui/Button'
-import { Input, Select } from '@/components/ui/Field'
+import { Input } from '@/components/ui/Field'
+import { Picker } from '@/components/ui/Menu'
 import { cn } from '@/lib/cn'
 import { openShelf } from '@/lib/route'
 import { useUiStore } from '@/store/useUiStore'
@@ -499,26 +500,8 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
             <IconButton label="Move page down" disabled={index === pages.length - 1} onClick={() => void move(index + 1)}>
               <ChevronDown className="size-4" aria-hidden="true" />
             </IconButton>
-            <Select
-              aria-label="Paper"
-              className="h-8 w-36 text-[13px]"
-              value={page.template}
-              disabled={!!page.background || !!page.locked}
-              onChange={(e) => void setTemplate(e.target.value as Template)}
-            >
-              {TEMPLATES.map((t) => (
-                <option key={t} value={t}>
-                  {TEMPLATE_LABEL[t]}
-                </option>
-              ))}
-            </Select>
-            <Select aria-label="Line spacing" className="h-8 w-32 text-[13px]" value={page.spacing ?? 'normal'} disabled={!!page.background || !!page.locked} onChange={(e) => void setPaper({ spacing: e.target.value as Spacing })}>
-              {SPACINGS.map((sp) => (
-                <option key={sp} value={sp}>
-                  {SPACING_LABEL[sp]}
-                </option>
-              ))}
-            </Select>
+            <Picker label="Paper" className="w-36" value={page.template} disabled={!!page.background || !!page.locked} options={TEMPLATES.map((t) => ({ value: t, label: TEMPLATE_LABEL[t] }))} onChange={(t) => void setTemplate(t)} />
+            <Picker label="Line spacing" className="w-32" value={page.spacing ?? 'normal'} disabled={!!page.background || !!page.locked} options={SPACINGS.map((s) => ({ value: s, label: SPACING_LABEL[s] }))} onChange={(spacing) => void setPaper({ spacing })} />
             <Button
               size="sm"
               disabled={page.strokes.length > 0 || !!page.objects?.length || !!page.background || !!page.locked}

@@ -437,7 +437,7 @@ export function NoteView(p: Props) {
       {comparing && other ? <Compare mineId={note.id} theirsId={other} onClose={() => setComparing(false)} /> : null}
       {printing
         ? createPortal(
-            <div className="nb-print">
+            <div className="nbk-print">
               <h1>{name}</h1>
               <p>{[p.course?.code, note.sessionDate ? dayLabel(note.sessionDate) : null].filter(Boolean).join(' · ')}</p>
               <Markdown source={note.body} />
@@ -451,7 +451,7 @@ export function NoteView(p: Props) {
 
 export function EditorSkeleton() {
   return (
-    <div role="status" aria-label="Opening the note" className="nb-skeleton flex flex-col gap-3 pt-1">
+    <div role="status" aria-label="Opening the note" className="nbk-skeleton flex flex-col gap-3 pt-1">
       {[92, 100, 84, 0, 96, 70].map((w, i) => (w ? <div key={i} aria-hidden="true" className="skeleton h-4 rounded-md" style={{ width: `${w}%` }} /> : <div key={i} className="h-2" />))}
     </div>
   )

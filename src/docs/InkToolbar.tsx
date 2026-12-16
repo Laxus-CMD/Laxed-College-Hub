@@ -1,6 +1,7 @@
 import { AlignCenter,AlignLeft,AlignRight,Bold,Italic,Underline,List,ListOrdered, Eraser, Hand, Highlighter, ImagePlus, LassoSelect, PenLine, Redo2, Trash2, Type, Undo2, SlidersHorizontal, PenTool } from 'lucide-react'
 import { useEffect,useRef,useState } from 'react'
 import { Button, IconButton } from '@/components/ui/Button'
+import { Picker } from '@/components/ui/Menu'
 import type { Tool } from './ink'
 import type { Pen,InkControls } from './InkSurface'
 import type {TextObject} from './objects'
@@ -56,7 +57,7 @@ export function InkToolbar({pen,onPen,canUndo,canRedo,onUndo,onRedo,selected,onD
  </div>:null}
  <div className={'nb-options nb-row '+(settings?'is-open':'')} onMouseDown={e=>{if(e.target instanceof Element&&e.target.closest('button'))e.preventDefault()}}>
  {text&&<div className="nb-row nb-format">
- <select aria-label="Font size" value={text.size} onChange={e=>format({size:Number(e.target.value)})}>{[14,18,20,24,28,32,40,48,60].map(x=><option key={x}>{x}</option>)}</select>
+ <Picker label="Font size" value={text.size} options={[14,18,20,24,28,32,40,48,60].map(x=>({value:x,label:String(x)}))} onChange={size=>format({size})}/>
  {([['bold',Bold],['italic',Italic],['underline',Underline]] as const).map(([key,Icon])=><IconButton key={key} label={key} aria-pressed={!!text[key]} onClick={()=>format({[key]:!text[key]})}><Icon size={16}/></IconButton>)}
  {([['left',AlignLeft],['center',AlignCenter],['right',AlignRight]] as const).map(([align,Icon])=><IconButton key={align} label={'Align '+align} aria-pressed={(text.align??'left')===align} onClick={()=>format({align})}><Icon size={16}/></IconButton>)}
  {[List,ListOrdered].map((Icon,i)=><IconButton key={i} label={i?'Numbered list':'Bullets'} onClick={()=>{const lines=text.text.split('\n');const clear=lines.every(l=>i?/^\d+\. /.test(l):l.startsWith('• '));format({text:lines.map((l,n)=>(clear?'':i?n+1+'. ':'• ')+l.replace(/^(?:• |\d+\. )/,'')).join('\n').slice(0,5000)})}}><Icon size={16}/></IconButton>)}

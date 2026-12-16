@@ -317,7 +317,7 @@ export default function NotebookPage() {
   const noteShown = wide || !!chosen
 
   return (
-    <div className="nb-shell" data-list={listShown ? 'shown' : 'hidden'}>
+    <div className="nbk-shell" data-list={listShown ? 'shown' : 'hidden'}>
       {listShown ? (
         <NoteList
           scope={shown}
@@ -356,7 +356,7 @@ export default function NotebookPage() {
       ) : null}
       {noteShown ? (
         active ? (
-          <div key={active.id} className={wide ? 'min-h-0 min-w-0' : 'nb-enter min-h-0 min-w-0'}>
+          <div key={active.id} className={wide ? 'min-h-0 min-w-0' : 'nbk-enter min-h-0 min-w-0'}>
             <NoteView
               note={active}
               owner={ink.owner ?? 'none'}
