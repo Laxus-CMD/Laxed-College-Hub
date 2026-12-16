@@ -1,6 +1,13 @@
 import { z } from 'zod'
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/)
-const text = z.string().max(2000)
+/**
+ * Postgres cannot store NUL characters or half of an emoji, and refuses the whole save. Both can come from
+ * pasted text, a PDF, or an input cut at its limit. Cleaned here, so the app and the API agree on the result.
+ */
+const text = z
+  .string()
+  .transform((s) => s.replaceAll('\0', '').replace(/\p{Surrogate}/gu, '\ufffd'))
+  .pipe(z.string().max(2000))
 export const workspace = z
   .object({
     active: id,
@@ -9,7 +16,7 @@ export const workspace = z
         z.object({
           id,
           name: text,
-          start: z.string(),
+          start: text,
           past: z.boolean(),
           scale: z
             .array(z.object({ grade: z.number(), min: z.number() }))

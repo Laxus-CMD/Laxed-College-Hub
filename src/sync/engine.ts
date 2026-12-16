@@ -665,9 +665,14 @@ export class SyncEngine {
       if (!was || t.termId !== refused || was.termId === refused) return t
       moved = true
       // Unchanged apart from the move: no difference from the base, so nothing is sent and the server's copy stands.
-      // Edited as well: it is sent, so it goes where the server has it now.
-      const back = { ...t, ...place(was) }
-      return docsEqual({ ...base, tasks: [was] }, cleanDoc({ ...base, tasks: [back] })) ? was : { ...t, ...place(saved.get(t.id) ?? was) }
+      // Not when an earlier save of it has an unknown outcome: the move may have landed, and has to be reversed.
+      const unsure = this.touched?.ids.tasks.includes(t.id)
+      if (!unsure && docsEqual({ ...base, tasks: [was] }, cleanDoc({ ...base, tasks: [{ ...t, ...place(was) }] }))) return was
+      // It is sent, so it goes where the server has it now, unless that is the refused term. The first term is
+      // named, because the server keeps the saved term when none is given.
+      const now = saved.get(t.id) ?? was
+      const to = now.termId === refused ? was : now
+      return { ...t, ...place(to), termId: to.termId ?? 'first' }
     })
     return moved ? tasks : null
   }

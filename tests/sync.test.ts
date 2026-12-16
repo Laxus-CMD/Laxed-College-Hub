@@ -338,6 +338,14 @@ describe('saving', () => {
     expect(data.tasks.map((t: any) => t.title)).toEqual(expect.arrayContaining(['written here', 'written later']))
   })
 
+  it('saves a term name that ends in half an emoji or holds a NUL', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    useSettingsStore.setState({ workspace: { active: 'first', terms: [{ id: 'first', name: 'A\u0000 term \ud83d', start: '', past: false }] } })
+    expect(await e.flush()).toBe(true)
+    expect((await stored()).profile.workspace.terms[0].name).toBe('A term \ufffd')
+  })
+
   describe('when two activations collide', () => {
     const term = (id: string, past = false) => ({ id, name: id, start: '', past })
     const terms = [term('first'), term('second'), term('third')]
@@ -391,6 +399,25 @@ describe('saving', () => {
       expect(data.profile.workspace.active).toBe('third')
       expect(data.tasks[0].termId).toBe('third')
       expect(useUiStore.getState().toast?.message ?? '').not.toMatch(/another device/i)
+    })
+
+    it('puts a task back even when its move had landed and the answer was lost', async () => {
+      const { a, e, ids } = await twoTasks()
+      afterServer = () => {
+        afterServer = null
+        throw new TypeError('Failed to fetch')
+      }
+      useSettingsStore.setState({ workspace: active('second') })
+      move(ids[0]!, 'second')
+      await e.save()
+      const landed = await stored()
+      expect(landed.tasks[0].termId).toBe('second')
+      await otherDevice(a, { workspaceBase: landed.profile.workspace, profile: { workspace: { ...active('third') } } })
+      expect(await e.flush()).toBe(true)
+      const data = await stored()
+      expect(data.profile.workspace.active).toBe('third')
+      expect(data.tasks[0].termId ?? 'first').toBe('first')
+      expect(useTaskStore.getState().tasks[0]!.termId ?? 'first').toBe('first')
     })
 
     it('tries again by itself when the server cannot be asked what is active', async () => {
