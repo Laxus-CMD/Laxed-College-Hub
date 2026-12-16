@@ -57,15 +57,17 @@ export type Sort = 'recent' | 'title' | 'created'
 
 export interface ListOptions {
   archived?: boolean
+  /** Only what is in Trash. Trash is never part of the other lists. */
+  trashed?: boolean
   query?: string
   sort?: Sort
 }
 
 /** Favourites first, then the chosen order. Archived documents are listed only when asked for. */
-export async function listDocs(db: Db, { archived = false, query = '', sort = 'recent' }: ListOptions = {}): Promise<DocMeta[]> {
+export async function listDocs(db: Db, { archived = false, trashed = false, query = '', sort = 'recent' }: ListOptions = {}): Promise<DocMeta[]> {
   const q = query.trim().toLowerCase()
   const all = await db.getAll('docs')
-  const rows = all.filter((d) => (d.archivedAt !== null) === archived && (!q || d.title.toLowerCase().includes(q)))
+  const rows = all.filter((d) => (trashed ? !!d.deletedAt : !d.deletedAt && (d.archivedAt !== null) === archived) && (!q || d.title.toLowerCase().includes(q)))
   const order: Record<Sort, (a: DocMeta, b: DocMeta) => number> = {
     recent: (a, b) => b.lastOpenedAt - a.lastOpenedAt || b.updatedAt - a.updatedAt,
     title: (a, b) => a.title.localeCompare(b.title),
@@ -74,7 +76,7 @@ export async function listDocs(db: Db, { archived = false, query = '', sort = 'r
   return rows.sort((a, b) => Number(b.favourite) - Number(a.favourite) || order[sort](a, b))
 }
 
-type Patch = Partial<Pick<DocMeta, 'title' | 'cover' | 'subjectId' | 'favourite' | 'archivedAt' | 'lastOpenedAt'>>
+type Patch = Partial<Pick<DocMeta, 'title' | 'cover' | 'subjectId' | 'favourite' | 'archivedAt' | 'deletedAt' | 'bookmarks' | 'lastOpenedAt'>>
 
 /** Read, change and write in one transaction, so two tabs renaming at once cannot lose a field. */
 async function patch(db: Db, id: string, change: Patch, touch: boolean, now: number): Promise<DocMeta | undefined> {
@@ -98,6 +100,11 @@ export const setFavourite = (db: Db, id: string, favourite: boolean, now = Date.
   patch(db, id, { favourite }, false, now)
 export const archiveDoc = (db: Db, id: string, archived: boolean, now = Date.now()) =>
   patch(db, id, { archivedAt: archived ? now : null }, false, now)
+/** Into Trash, or back out of it. Nothing is erased. */
+export const trashDoc = (db: Db, id: string, trashed: boolean, now = Date.now()) =>
+  patch(db, id, { deletedAt: trashed ? now : null }, false, now)
+export const setBookmarks = (db: Db, id: string, bookmarks: string[], now = Date.now()) => patch(db, id, { bookmarks }, false, now)
+export const setSubject = (db: Db, id: string, subjectId: string | null, now = Date.now()) => patch(db, id, { subjectId }, true, now)
 export const markOpened = (db: Db, id: string, now = Date.now()) => patch(db, id, { lastOpenedAt: now }, false, now)
 
 /** Removes the document, its pages and its queued writes in one transaction. All or nothing. */

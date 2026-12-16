@@ -22,7 +22,7 @@ import { ImageRefused, prepareImage, putAsset } from './assets'
 import type { ChdocError as ChdocErrorType } from './chdoc'
 import { downloadBlob, fileNameFor } from './download'
 import { PdfRefused, readPdf } from './pdf'
-import { renameDoc } from './registry'
+import { renameDoc, setBookmarks } from './registry'
 
 type Status = 'saved' | 'saving' | 'failed'
 
@@ -361,11 +361,26 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
   const turn=(i:number)=>{if(i>=0&&i<pages.length)choose(i)}
   const hit=(p:Page,i:number)=>!query.trim()||String(i+1)===query.trim()||p.background?.text?.toLowerCase().includes(query.toLowerCase().trim())||p.objects?.some(o=>(o.kind==='text'?o.text:o.alt).toLowerCase().includes(query.toLowerCase().trim()))
   const [paperTone,tone]=useState(()=>{try{return localStorage.getItem('nb-paper')??'white'}catch{return 'white'}})
-  const [bookmarks,mark]=useState<string[]>(()=>{try{return JSON.parse(localStorage.getItem('nb-stars-'+owner+meta.id)??'[]')}catch{return []}})
+  const bookmarks=meta.bookmarks??[]
   const [stars,onlyStars]=useState(false)
+  // Bookmarks used to live in this browser's settings, where a backup could not see them. Bring them over once.
+  useEffect(()=>{
+    if(readOnly||meta.bookmarks)return
+    const key='nb-stars-'+owner+meta.id
+    let old:unknown
+    try{old=JSON.parse(localStorage.getItem(key)??'null')}catch{return}
+    if(!Array.isArray(old))return
+    const ids=old.filter((id):id is string=>typeof id==='string')
+    void setBookmarks(db,meta.id,ids).then(saved=>{
+      if(!saved)return
+      setMeta(m=>m.bookmarks?m:{...m,bookmarks:ids})
+      localStorage.removeItem(key)
+    }).catch(()=>{/* Still in the old place; the next visit tries again. */})
+  },[readOnly,meta.bookmarks,meta.id,owner,db])
   const bookmark=()=>{
     const next=bookmarks.includes(page.id)?bookmarks.filter(id=>id!==page.id):[...bookmarks,page.id]
-    mark(next);try{localStorage.setItem('nb-stars-'+owner+meta.id,JSON.stringify(next))}catch{/*Only this visit.*/}
+    setMeta(m=>({...m,bookmarks:next}))
+    void commit(async()=>{if(!await setBookmarks(db,meta.id,next))throw new Error('This notebook is no longer on this device.')})
   }
   // Page Up and Page Down turn pages, except while typing in a field.
   useEffect(() => {

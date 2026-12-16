@@ -1,5 +1,3 @@
-import {lazy,Suspense} from 'react'
-import {Cloud} from 'lucide-react'
 import {BookOpen,ArrowUpRight,Ellipsis,FileText} from 'lucide-react'
 import {Dialog} from '@/components/ui/Dialog'
 import {useScheduleStore} from '@/store/scoped'
@@ -37,7 +35,6 @@ const COVER_HUE: Record<Cover, string> = {
 
 const when = (t: number) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 
-const AccountCopies=lazy(()=>import('./AccountCopies'))
 type Tab = 'all' | 'archived' | 'favorites'
 
 function DocCard({doc,busy,run,recent}:{doc:DocMeta;busy:boolean;run:(job:()=>Promise<unknown>)=>void;recent:boolean}){
@@ -59,7 +56,7 @@ function DocCard({doc,busy,run,recent}:{doc:DocMeta;busy:boolean;run:(job:()=>Pr
  <span className="nb-page-sample"><Preview key={doc.updatedAt} db={db} docId={doc.id} pageId={doc.pageOrder[doc.current]}/></span>
  </span>
  <span className="nb-name">{doc.title}</span>
- <span className="nb-meta">{doc.cloud?(doc.cloud.saved===doc.updatedAt?'Account copy · ':'Local edits · '):''}{doc.pageOrder.length} {doc.pageOrder.length===1?'page':'pages'} · {when(doc.updatedAt)}</span>
+ <span className="nb-meta">{doc.pageOrder.length} {doc.pageOrder.length===1?'page':'pages'} · {when(doc.updatedAt)}</span>
  {recent&&<span className="nb-resume">Resume page {doc.current+1}<ArrowUpRight size={15}/></span>}
  </button>
  <div className="nb-book-actions">
@@ -92,7 +89,6 @@ export default function LibraryPage() {
   const refresh = useDocsStore((s) => s.refresh)
   const account = useAuthStore((s) => s.account)
   const guest = useAuthStore((s) => s.guest)
-  const [cloud,showCloud]=useState(false)
   const [tab, setTab] = useState<Tab>('all')
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)
@@ -196,13 +192,11 @@ export default function LibraryPage() {
 
   return (
     <>
-      {account&&cloud&&db&&<Suspense fallback={<p role="status">Opening account copies…</p>}><AccountCopies key={account.id} db={db} account={account.id} docs={[...docs,...archived]} close={()=>showCloud(false)}/></Suspense>}
       <PageHeader
         title="Library"
         subtitle={term.name+" · Saved on this device"}
         actions={
           <>
-            {account&&<Button disabled={!db||busy} onClick={()=>showCloud(true)}><Cloud size={16}/>Account copies</Button>}
             <label className="nb-file"><FileText size={16}/>Import PDF<input aria-label="Import PDF" type="file" className="sr-only" accept="application/pdf" disabled={busy||status!=='ready'} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void importPdf(f)}}/></label>
             <label className="motion-press inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-fill px-4 text-sm font-medium text-ink hover:bg-fill-strong pointer-coarse:h-10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent-fill">
               <FileUp className="size-4" aria-hidden="true" />

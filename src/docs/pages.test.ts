@@ -64,6 +64,26 @@ describe('pages', () => {
     expect((await loadDocument(db, docId))!.pages[0]!.strokes[0]!.id).toBe('s1')
   })
 
+  it('duplicates text, pictures and the PDF background too, and the copy survives a reload', async () => {
+    const l = (await loadDocument(db, docId))!
+    const src = {
+      ...l.pages[0]!,
+      rev: 1,
+      background: { asset: 'a'.repeat(64), page: 2, text: 'Chapter 4', w: 820, h: 1060 },
+      objects: [
+        { id: 't1', kind: 'text' as const, x: 60, y: 52, w: 700, size: 21, color: '#1f2937', text: 'Binary search trees' },
+        { id: 'i1', kind: 'image' as const, x: 60, y: 200, w: 300, h: 200, asset: 'b'.repeat(64), alt: 'A tree' },
+      ],
+    }
+    await savePage(db, docId, src)
+    const { page } = await duplicatePage(db, docId, src, 1)
+    const copy = (await loadDocument(db, docId))!.pages[1]!
+    expect(copy.id).toBe(page.id)
+    expect(copy.background).toEqual(src.background)
+    expect(copy.objects).toMatchObject([{ text: 'Binary search trees' }, { asset: 'b'.repeat(64), alt: 'A tree' }])
+    expect(copy.objects!.some((o) => o.id === 't1' || o.id === 'i1')).toBe(false)
+  })
+
   it('removes a page with its row and queued writes, but never the last page', async () => {
     const l = (await loadDocument(db, docId))!
     const second = await addPage(db, docId, 1, 'lined')

@@ -20,7 +20,10 @@ export interface DocMeta {
   /** Last page the student was on. */
   current: number
   subjectId: string | null
-  cloud?:{id:string;revision:string;saved:number}
+  /** Ids of bookmarked pages. Absent on notebooks from before bookmarks were kept here. */
+  bookmarks?: string[]
+  /** When it went to Trash. Absent or null means it is not there. */
+  deletedAt?: number | null
   favourite: boolean
   archivedAt: number | null
   createdAt: number

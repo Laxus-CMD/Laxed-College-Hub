@@ -147,7 +147,7 @@ export function addPage(db: Db, docId: string, index: number, paper: Template | 
   return insertPage(db, docId, index, page, now).then((meta) => ({ meta, page }))
 }
 
-/** A copy with fresh stroke ids, placed right after the original. */
+/** A copy of the whole page (ink, text, pictures and PDF background) with fresh ids, placed right after the original. */
 export function duplicatePage(db: Db, docId: string, source: Page, index: number, now = Date.now()): Promise<{ meta: DocMeta; page: Page }> {
   // A copy of an unreadable page would be an empty page that looks like a real one.
   if (source.locked) return Promise.reject(new Error('This page was made by a newer version of College Hub and is kept untouched.'))
@@ -156,6 +156,9 @@ export function duplicatePage(db: Db, docId: string, source: Page, index: number
     template: source.template,
     ...(source.spacing ? { spacing: source.spacing } : {}),
     ...(source.landscape ? { landscape: true } : {}),
+    // Pictures and PDFs are shared by their hash, so a copy costs no extra space.
+    ...(source.background ? { background: { ...source.background } } : {}),
+    ...(source.objects?.length ? { objects: source.objects.map((o) => ({ ...o, id: uid() })) } : {}),
     rev: 0,
     strokes: source.strokes.map((s) => ({ ...s, id: uid(), pts: s.pts.slice() })),
   }

@@ -30,7 +30,7 @@ interface Manifest {
   version: number
   exportedAt: string
   app: { name: 'College Hub'; version: string }
-  document: { title: string; cover: string; kind: 'notebook'; pageCount: number;subjectId?:string|null;current?:number }
+  document: { title: string; cover: string; kind: 'notebook'; pageCount: number;subjectId?:string|null;current?:number; favourite?: boolean; bookmarks?: string[] }
   pages: { id: string; file: string }[]
   assets: { hash: string; mime: string; size: number }[]
 }
@@ -58,7 +58,7 @@ export async function exportChdoc(db: Db, docId: string, appVersion: string, now
     version: CHDOC_VERSION,
     exportedAt: now.toISOString(),
     app: { name: 'College Hub', version: appVersion },
-    document: { title: loaded.meta.title, cover: loaded.meta.cover, kind: 'notebook', pageCount: loaded.pages.length,subjectId:loaded.meta.subjectId,current:loaded.meta.current },
+    document: { title: loaded.meta.title, cover: loaded.meta.cover, kind: 'notebook', pageCount: loaded.pages.length,subjectId:loaded.meta.subjectId,current:loaded.meta.current, favourite: loaded.meta.favourite, bookmarks: (loaded.meta.bookmarks ?? []).filter((id) => loaded.meta.pageOrder.includes(id)) },
     pages: loaded.pages.map((p, i) => ({ id: p.id, file: pageFile(i) })),
     assets,
   }
@@ -130,7 +130,8 @@ export async function importChdoc(db: Db, file: Blob, now = Date.now()): Promise
     pageOrder: pages.map((p) => p.id),
     current: Number.isInteger(manifest.document.current)?Math.max(0,Math.min(pages.length-1,manifest.document.current!)):0,
     subjectId: typeof manifest.document.subjectId==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(manifest.document.subjectId)?manifest.document.subjectId:null,
-    favourite: false,
+    favourite: manifest.document.favourite === true,
+    bookmarks: Array.isArray(manifest.document.bookmarks) ? pages.map((p) => p.id).filter((id) => (manifest.document.bookmarks as unknown[]).includes(id)) : [],
     archivedAt: null,
     createdAt: now,
     updatedAt: now,

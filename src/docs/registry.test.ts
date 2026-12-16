@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { dbName, openDocsDb, ownerKey, type Db } from './db'
-import { archiveDoc, cleanTitle, createDoc, deleteDoc, getDoc, listDocs, markOpened, renameDoc, setFavourite, TITLE_MAX } from './registry'
+import { archiveDoc, cleanTitle, createDoc, deleteDoc, getDoc, listDocs, markOpened, renameDoc, setFavourite, TITLE_MAX, trashDoc } from './registry'
 import { encodePage, newPage } from './ink'
 
 let n = 0
@@ -32,6 +32,19 @@ describe('registry', () => {
     expect(d).toMatchObject({ kind: 'notebook', title: 'Organic chemistry', current: 0, favourite: false, archivedAt: null, schema: 1 })
     expect(d.pageOrder).toHaveLength(1)
     expect(await getDoc(db, d.id)).toEqual(d)
+  })
+
+  it('keeps Trash out of every other list, and brings a notebook back as it was', async () => {
+    const a = await createDoc(db, { title: 'Open' })
+    const b = await createDoc(db, { title: 'Archived' })
+    await archiveDoc(db, b.id, true)
+    await trashDoc(db, a.id, true)
+    await trashDoc(db, b.id, true)
+    expect(await listDocs(db)).toEqual([])
+    expect(await listDocs(db, { archived: true })).toEqual([])
+    expect((await listDocs(db, { trashed: true })).map((d) => d.title).sort()).toEqual(['Archived', 'Open'])
+    await trashDoc(db, b.id, false)
+    expect((await listDocs(db, { archived: true })).map((d) => d.title)).toEqual(['Archived'])
   })
 
   it('names a blank title and caps a long one', () => {

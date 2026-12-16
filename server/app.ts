@@ -1,4 +1,3 @@
-import {notebookRoutes} from './routes/notebooks.ts'
 import express from 'express'
 import helmet from 'helmet'
 import type { Config } from './config.ts'
@@ -79,7 +78,6 @@ export function createApp(
   // The scheduler's door: a shared secret and nothing else. No cookie, no session, so no CSRF to guard against.
   app.use('/api/internal', express.json({ limit: '1kb' }), internalRoutes(db, config, transport))
   app.use('/api', csrfGuard(config), loadSession(db, config))
-  app.use('/api/notebooks',notebookRoutes(db))
   // Reads its own, bigger bodies.
   const notify = notifyEnv(config)
   app.use(

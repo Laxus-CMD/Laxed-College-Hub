@@ -16,6 +16,7 @@ interface DocsState {
   db: Db | null
   docs: DocMeta[]
   archived: DocMeta[]
+  trash: DocMeta[]
   error: string | null
   /** Opens (or switches to) the owner's database. Safe to call repeatedly with the same owner. */
   open: (owner: Owner) => Promise<void>
@@ -31,6 +32,7 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
   db: null,
   docs: [],
   archived: [],
+  trash: [],
   error: null,
 
   async open(owner) {
@@ -40,7 +42,7 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
     const mine = ++attempt
     // Switching owner: drop the old connection and every document in memory first, so nothing of one owner shows for another.
     cur.db?.close()
-    set({ status: 'opening', owner: key, db: null, docs: [], archived: [], error: null })
+    set({ status: 'opening', owner: key, db: null, docs: [], archived: [], trash: [], error: null })
     try {
       if (typeof indexedDB === 'undefined') throw new Error('This browser cannot store documents on this device.')
       const db = await openDocsDb(owner)
@@ -51,7 +53,7 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
       // Another tab upgrading or deleting this database needs us to let go.
       db.addEventListener('versionchange', () => {
         db.close()
-        if (get().db === db) set({ status: 'idle', owner: null, db: null, docs: [], archived: [] })
+        if (get().db === db) set({ status: 'idle', owner: null, db: null, docs: [], archived: [], trash: [] })
       })
       set({ db, status: 'ready' })
       await get().refresh()
@@ -65,9 +67,9 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
     const { db, owner } = get()
     if (!db) return
     try {
-      const [docs, archived] = await Promise.all([registry.listDocs(db), registry.listDocs(db, { archived: true })])
+      const [docs, archived, trash] = await Promise.all([registry.listDocs(db), registry.listDocs(db, { archived: true }), registry.listDocs(db, { trashed: true })])
       // Ignore an answer that arrives after the owner changed.
-      if (get().db === db && get().owner === owner) set({ docs, archived })
+      if (get().db === db && get().owner === owner) set({ docs, archived, trash })
     } catch (err) {
       if (get().db === db) set({ status: 'failed', error: err instanceof Error ? err.message : 'Could not read your documents.' })
     }
@@ -76,7 +78,7 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
   close() {
     attempt++
     get().db?.close()
-    set({ status: 'idle', owner: null, db: null, docs: [], archived: [], error: null })
+    set({ status: 'idle', owner: null, db: null, docs: [], archived: [], trash: [], error: null })
   },
 }))
 

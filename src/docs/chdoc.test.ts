@@ -6,7 +6,7 @@ import { CHDOC_FORMAT, ChdocError, exportChdoc, importChdoc } from './chdoc'
 import { openDocsDb, type Db } from './db'
 import { encodePage, newPage, type Stroke } from './ink'
 import { addPage, loadDocument, savePage } from './pages'
-import { createDoc, listDocs } from './registry'
+import { createDoc, listDocs, setBookmarks, setFavourite } from './registry'
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
 const PDF = new TextEncoder().encode('%PDF-1.7 body')
@@ -36,6 +36,17 @@ async function good(): Promise<Record<string, Uint8Array>> {
   return unzipSync(new Uint8Array(await (await exportChdoc(db, id, '2.0.0')).arrayBuffer()))
 }
 const withEntries = (entries: Record<string, Uint8Array>, patch: Zippable = {}) => build({ ...entries, ...patch })
+
+describe('what a backup remembers', () => {
+  it('keeps the favourite mark and the bookmarks of pages it holds', async () => {
+    const id = await seed()
+    const page = (await loadDocument(db, id))!.pages[1]!.id
+    await setFavourite(db, id, true)
+    await setBookmarks(db, id, [page, 'a-page-deleted-since'])
+    const back = await importChdoc(db, await exportChdoc(db, id, '2.0.0'))
+    expect(back).toMatchObject({ favourite: true, bookmarks: [page] })
+  })
+})
 
 describe('export', () => {
   it('writes a manifest, one file per page, and each picture or PDF once by hash', async () => {

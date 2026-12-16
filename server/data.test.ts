@@ -1,4 +1,3 @@
-import {createHash,randomUUID} from 'node:crypto'
 // @vitest-environment node
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -66,27 +65,6 @@ async function student() {
   return { email, cookie, accountId, load, tab, ...tab('tab-main-1') }
 }
 
-it('isolates notebooks, verifies uploads before publishing and rejects stale devices',async()=>{
- const a=await student(),b=await student()
- const api=async(body:object)=>call(a.cookie,'POST','/notebooks',{accountId:a.accountId,...body})
- const data=Buffer.from('test archive')
- const request={id:'doc',upload:randomUUID(),revision:null}
- const finish={...request,op:'finish',title:'Math',parts:1,digest:createHash('sha256').update(data).digest('hex')}
- expect((await api(finish)).status).toBe(422)
- expect((await api({...request,op:'put',part:0,payload:data.toString('base64')})).status).toBe(200)
- expect((await api({...finish,digest:'0'.repeat(64)})).status).toBe(422)
- expect((await api({op:'list'})).json.docs).toHaveLength(0)
- const result=await api(finish)
- expect(result.status,JSON.stringify(result.json)).toBe(200)
- const revision=result.json.revision
- expect((await api(finish)).status).toBe(409)
- expect((await api({op:'list'})).json.docs).toHaveLength(1)
- expect((await call(b.cookie,'POST','/notebooks',{accountId:b.accountId,op:'list'})).json.docs).toHaveLength(0)
- expect((await api({op:'list',accountId:b.accountId})).status).toBe(409)
- expect((await api({op:'get',id:'doc',revision,part:0})).json.payload).toBe(data.toString('base64'))
- expect((await api({op:'remove',id:'doc',revision})).status).toBe(200)
- expect((await api({op:'list'})).json.docs).toHaveLength(0)
-})
 const AT = '2026-11-22T03:00:00.000Z'
 const course = (id: string, extra = {}) => ({ id, code: 'CS 101', name: 'Data Structures', units: 3, color: '#4fd1c5', ...extra })
 const session = (id: string, courseId: string, extra = {}) => ({ id, courseId, days: [1, 4], start: '09:15', end: '10:45', room: 'UH 310', ...extra })
