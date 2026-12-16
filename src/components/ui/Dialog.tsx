@@ -10,7 +10,7 @@ interface DialogProps {
   children: ReactNode
   /** "drawer" slides in from the right. */
   variant?: 'modal' | 'drawer'
-  wide?: boolean
+  wide?: boolean | 'document'
 }
 
 /** Modal or side drawer. Traps focus, closes on Escape or a click outside, and returns focus on close. */
@@ -41,7 +41,7 @@ export function Dialog({ title, onClose, children, variant = 'modal', wide = fal
           drawer
             ? 'h-full w-full max-w-[420px] animate-[slide-in_260ms_var(--ease-apple)] rounded-l-3xl max-sm:rounded-none'
             : 'w-full animate-[pop-in_220ms_var(--ease-apple)] rounded-2xl',
-          !drawer && (wide ? 'max-w-[640px]' : 'max-w-[480px]'),
+          !drawer && (wide === 'document' ? 'max-w-[1080px]' : wide ? 'max-w-[640px]' : 'max-w-[480px]'),
         )}
       >
         <div className="mb-5 flex items-center justify-between gap-3">

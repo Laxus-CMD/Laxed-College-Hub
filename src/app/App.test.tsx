@@ -101,7 +101,7 @@ describe('Navigation and search', () => {
   it('finds a task from search and jumps to it', async () => {
     const u = user()
     render(<App />)
-    await u.type(screen.getByRole('combobox'), 'binary')
+    await u.type(screen.getByRole('combobox',{name:/Search courses/}), 'binary')
     await u.click(await screen.findByRole('option', { name: /Binary Search Tree/ }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Tasks & Assignments' })).toBeInTheDocument()
   })

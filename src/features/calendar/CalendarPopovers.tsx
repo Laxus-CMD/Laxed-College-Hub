@@ -6,8 +6,7 @@ import { Input, Label, Select } from '@/components/ui/Field'
 import { cn } from '@/lib/cn'
 import { dateKey, formatClock, formatRange, parseDateKey, toMinutes } from '@/lib/time'
 import { endTerm, deleteTask } from '@/store/actions'
-import { useScheduleStore } from '@/store/useScheduleStore'
-import { useTaskStore } from '@/store/useTaskStore'
+import { useScheduleStore, useTaskStore } from '@/store/scoped'
 import { useUiStore } from '@/store/useUiStore'
 import { fieldsOf, TASK_TYPES, typeOf, type TaskType } from '@/features/assignments/taskType'
 import { dueParts, shortDay } from './calendarModel'
@@ -121,7 +120,7 @@ export function TaskDetails({ id, onClose }: { id: string; onClose: () => void }
             openDialog({ type: 'task', id })
           }}
         >
-          More options
+          {task.study?.parent ? "Study material & focus":"More options"}
         </Button>
       </div>
     </div>

@@ -77,6 +77,9 @@ function withoutTaskFields(changes: Changes, fields: readonly ApiFeature[]): Cha
   return { ...changes, upsert: { ...changes.upsert, tasks: changes.upsert.tasks.map(trim) as Changes['upsert']['tasks'] } }
 }
 
+const needsWorkspace=(changes:Changes)=>!useSyncStore.getState().features.includes('workspace')&&(
+ !!changes.profile?.workspace||changes.upsert.courses.some(c=>c.termId||c.syllabus)||changes.upsert.tasks.some(t=>t.termId||t.study))
+const upgrade='This account needs a newer server to save term data. Your copy stays on this device.'
 function forApi(changes: Changes): Changes {
   const { features } = useSyncStore.getState()
   let out = changes
@@ -139,6 +142,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  */
 export function notYetApplied(changes: Changes, server: Doc): Changes {
   const out: Changes = {
+    ...(changes.workspaceBase?{workspaceBase:changes.workspaceBase}:{}),
     upsert: { courses: [], sessions: [], tasks: [], notes: [], components: [] },
     remove: { courses: [], sessions: [], tasks: [], notes: [], components: [] },
   }
@@ -339,6 +343,7 @@ export class SyncEngine {
         continue
       }
       try {
+        if(needsWorkspace(changes))throw new Error(upgrade)
         const body = { accountId: p.accountId, clientId: p.clientId, baseRevision: p.revision, ...forApi(changes) }
         const res = await withTimeout(request<SaveResponse>('POST', '/data/sync', body, { sequence: p.sequence }))
         if (epoch !== this.epoch) return { saved, refused }
@@ -494,6 +499,7 @@ export class SyncEngine {
     // Anything unsaved goes first, so a refusal is about the import alone.
     if (!(await this.flush()) || !this.open_) return { error: 'Your latest changes are not saved yet. Try again once they are.' }
     const before = readStores()
+    if(needsWorkspace(diff(before,doc)))return {error:upgrade}
     const epoch = this.epoch
     this.fillStores(doc)
     useSyncStore.setState({ status: 'unsaved' })
@@ -549,6 +555,7 @@ export class SyncEngine {
 
   private async send(open: Open, sent: Doc, changes: Changes, closing: boolean): Promise<void> {
     const epoch = this.epoch
+    if(needsWorkspace(changes)){this.keepNow();useSyncStore.setState({status:'blocked',message:upgrade});return}
     const body = { accountId: open.account.id, clientId: this.clientId, baseRevision: open.revision, ...forApi(changes) }
     const keepalive = closing && JSON.stringify(body).length < KEEPALIVE_LIMIT
     if (!this.retryDelay) useSyncStore.setState({ status: 'saving', message: null })

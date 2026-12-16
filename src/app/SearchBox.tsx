@@ -1,3 +1,5 @@
+import {initial,browse} from '@/store/terms'
+import {useSettingsStore} from '@/store/useSettingsStore'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Search } from 'lucide-react'
 import { Dot } from '@/components/ui/Chip'
@@ -40,8 +42,16 @@ export function SearchBox() {
     return () => document.removeEventListener('mousedown', onDown)
   }, [])
 
+  const w=useSettingsStore(s=>s.workspace)??initial
+  function context(h:SearchHit){
+    const item=h.kind==='task'?tasks.find(t=>t.id===h.id):h.kind==='class'?sessions.find(t=>t.id===h.id):notes.find(t=>t.id===h.id)
+    const course=courses.find(c=>c.id===(h.kind==='course'?h.id:item?.courseId))
+    const id=course?.termId??(item&&'termId' in item?item.termId:undefined)??'first'
+    return {id,label:(w.terms.find(t=>t.id===id)?.name??'')+' / '+(course?.code??'General')}
+  }
   const go = (hit: SearchHit | undefined) => {
     if (!hit) return
+    browse(context(hit).id)
     setOpen(false)
     setQuery('')
     if (hit.kind === 'course') {
@@ -124,7 +134,7 @@ export function SearchBox() {
                 <Dot color={h.color ?? 'var(--color-faint)'} />
                 <span className="min-w-0 flex-1">
                   <b className="block truncate text-[13px] font-medium">{h.title}</b>
-                  <span className="block truncate text-xs text-muted">{h.subtitle}</span>
+                  <span className="block truncate text-xs text-muted">{context(h).label} · {h.subtitle}</span>
                 </span>
                 <span className="text-[11px] text-faint">{KIND_LABEL[h.kind]}</span>
               </button>

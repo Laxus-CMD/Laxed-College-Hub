@@ -60,6 +60,9 @@ When a change mixes kinds, the largest one wins. Explain the recommendation in o
 
 ## Version history (working baseline)
 
+**2026-12-14 local review.** Fetched main at 92565c5 includes 1.10.1 (PR #28) and merged notifications (PR #21). Main contains two 011 files and ends at 014. The independent feat/term-workspaces branch adds 015_workspaces.sql. Proposed 2.0.0 under the operator-action rule because the API needs migration 015 and older clients flatten terms. This recommendation is independent of V2 Notebook. Owner approval pending. No release, tag, push or deployment. Review fixes use the existing migration 015 JSON fields and backup format 1. See docs/term-workspaces.md for test scope. Deployment status unverified.
+
+
 **v1.6.0 is the first approved version.** The owner approved it on 2026-11-23 for the save-recovery work in PR #12. It was released by PR #13 (`release/v1.6.0`, merge commit `3d042dd`), which set `package.json` and `package-lock.json` to 1.6.0 and dated the CHANGELOG entry `1.6.0 · 2026-11-23`. Every older number is still **proposed** (they are not in `package.json` or the CHANGELOG headings): label them that way until the owner approves them, and say when your own findings disagree with this table. The project has **no Git tags**, not even v1.6.0. Tag only when explicitly asked.
 
 **v1.7.0 is approved and released.** The owner approved the PR and merge on 2026-11-23. PR #14 (`release/v1.7.0`, head `7c612cf`) was merged as `38cee16`. CI passed, Vercel production status `success` (the production build runs migrations and fails on any migration error, so `005_grade_component_total.sql` ran), GitHub Pages "Deploy demo" `success`. The live site could not be fetched from Claude's machine (DNS), so the bundle itself was not checked. **Not tagged.**

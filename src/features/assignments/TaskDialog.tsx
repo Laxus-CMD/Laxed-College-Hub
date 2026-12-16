@@ -1,3 +1,6 @@
+import { CalendarClock, Play } from 'lucide-react'
+import { focus } from '@/terms/focus'
+import Planner from '@/terms/Planner'
 import { useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Choice, ChoiceGroup, Input, Label, Select } from '@/components/ui/Field'
@@ -6,8 +9,7 @@ import { ESTIMATES, estimateLabel } from '@/features/assignments/estimate'
 import { fieldsOf, TASK_TYPES, typeOf, type TaskType } from '@/features/assignments/taskType'
 import { useCanStore } from '@/sync/useSyncStore'
 import { deleteTask } from '@/store/actions'
-import { useScheduleStore } from '@/store/useScheduleStore'
-import { useTaskStore } from '@/store/useTaskStore'
+import { useScheduleStore, useTaskStore } from '@/store/scoped'
 import { useUiStore } from '@/store/useUiStore'
 
 /** Splits a stored due value into the date and time inputs. 23:59 means "no time". */
@@ -18,6 +20,8 @@ function splitDue(due?: string): { date: string; time: string } {
 }
 
 export function TaskDialog({ id, courseId }: { id?: string; courseId?: string }) {
+  const [planning, plan] = useState(false)
+  const enabled = useCanStore('workspace')
   const close = useUiStore((s) => s.closeDialog)
   const courses = useScheduleStore((s) => s.courses)
   const existing = useTaskStore((s) => s.tasks.find((t) => t.id === id))
@@ -55,6 +59,14 @@ export function TaskDialog({ id, courseId }: { id?: string; courseId?: string })
     close()
   }
 
+  if (planning && existing)
+    return (
+      <Dialog title="Study checklist" onClose={close}>
+        <div className="term-tools">
+          <Planner close={close} initial={existing.study?.parent ?? existing.id} />
+        </div>
+      </Dialog>
+    )
   return (
     <Dialog title={existing ? 'Edit task' : 'New task'} onClose={close}>
       <form onSubmit={onSubmit} className="flex flex-col gap-4">
@@ -99,7 +111,9 @@ export function TaskDialog({ id, courseId }: { id?: string; courseId?: string })
               <Select value={estimate} onChange={(e) => setEstimate(e.target.value)}>
                 <option value="">Not set</option>
                 {/* A value saved elsewhere that is not in the list still shows as itself. */}
-                {estimate && !ESTIMATES.some((m) => String(m) === estimate) ? <option value={estimate}>{estimateLabel(Number(estimate))}</option> : null}
+                {estimate && !ESTIMATES.some((m) => String(m) === estimate) ? (
+                  <option value={estimate}>{estimateLabel(Number(estimate))}</option>
+                ) : null}
                 {ESTIMATES.map((m) => (
                   <option key={m} value={m}>
                     {estimateLabel(m)}
@@ -122,6 +136,26 @@ export function TaskDialog({ id, courseId }: { id?: string; courseId?: string })
             </Label>
           ) : null}
         </div>
+        {enabled && existing && !existing.done && (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="tinted" type="button" onClick={() => plan(true)}>
+              <CalendarClock size={16} />
+              {existing.study?.parent ? 'Open study material' : 'Make a study plan'}
+            </Button>
+            {existing.study?.parent && (
+              <Button
+                type="button"
+                onClick={() => {
+                  close()
+                  focus(existing.title)
+                }}
+              >
+                <Play size={16} />
+                Focus Space
+              </Button>
+            )}
+          </div>
+        )}
         <div className="mt-1 flex flex-wrap items-center gap-2.5">
           {existing ? (
             <Button

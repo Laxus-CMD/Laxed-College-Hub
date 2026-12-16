@@ -5,8 +5,7 @@ import { Dot } from '@/components/ui/Chip'
 import { cn } from '@/lib/cn'
 import { GRADE_POINTS, projectCgpa, requiredTermGpa } from '@/features/grades/gradeMath'
 import { useTermGpa } from '@/features/grades/useCourseGrades'
-import { useGradeStore } from '@/store/useGradeStore'
-import { useScheduleStore } from '@/store/useScheduleStore'
+import { useGradeStore, useScheduleStore } from '@/store/scoped'
 
 const trim = (n: number) => String(Number(n.toFixed(1)))
 const parse = (v: string): number | null => (v === '' || Number.isNaN(Number(v)) ? null : Number(v))

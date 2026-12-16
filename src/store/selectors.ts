@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { Course } from '@/types'
-import { useScheduleStore } from '@/store/useScheduleStore'
+import { useScheduleStore } from '@/store/scoped'
 
 /** Courses keyed by id, for quick lookups while rendering lists. */
 export function useCourseMap(): Map<string, Course> {

@@ -84,6 +84,38 @@ const full = {
 }
 
 describe('loading and saving', () => {
+  it('keeps workspace links on legacy writes and plans reminders only for the active term',async()=>{
+    const {loadSources}=await import('./notify/materialize.ts')
+    const s=await student()
+    const terms=['first','second'].map(id=>({id,name:id,past:false,start:''}))
+    const workspace={active:'first',terms}
+    const due='2027-04-01'
+    const study={topics:[{name:'Vectors',status:'Ready',note:''}]}
+    await s.save({profile:{workspace},upsert:{courses:[{...course('c'),termId:'second'}],tasks:[task('a',{due}),task('b',{termId:'second',study,due,courseId:'c'})]}})
+    expect((await loadSources(db,s.accountId)).tasks.map(t=>t.id)).toEqual(['a'])
+    await s.save({profile:{workspace:{...workspace,active:'second'}},upsert:{courses:[course('c')],tasks:[task('b',{due,courseId:'c'})]}})
+    const data=await s.load()
+    expect(data.tasks[1]).toMatchObject({termId:'second',study})
+    expect(data.courses[0]).toMatchObject({termId:'second'})
+    expect((await loadSources(db,s.accountId)).tasks.map(t=>t.id)).toEqual(['b'])
+  })
+
+  it('merges concurrent term creation, preserves activation and rolls back competing rollover writes',async()=>{
+    const s=await student()
+    const term=(id:string)=>({id,name:id,past:false,start:''})
+    const base={active:'first',terms:[term('first'),term('second'),term('third')]}
+    await s.save({profile:{workspace:base}})
+    const other=s.tab('tab-second-2')
+    const active={active:'second',terms:[{...term('first'),past:true},term('second'),term('third'),term('fourth')]}
+    await s.save({profile:{workspace:active}})
+    const res=await other.send({workspaceBase:base,profile:{workspace:{...base,terms:[...base.terms,term('fifth')]}}},1)
+    expect(res.status).toBe(200)
+    expect(res.json.data.profile.workspace).toEqual({...active,terms:[...active.terms,term('fifth')]})
+    const conflict=await other.send({workspaceBase:base,profile:{workspace:{...base,active:'third'}},upsert:{tasks:[task('shouldRollback')]}},1)
+    expect(conflict.status).toBe(422)
+    expect((await s.load()).tasks).toEqual([])
+  })
+
   it('starts empty', async () => {
     const s = await student()
     expect(await s.load()).toEqual({
@@ -129,7 +161,7 @@ describe('loading and saving', () => {
   it('answers ?since with nothing when nothing changed', async () => {
     const s = await student()
     await s.save(full)
-    expect((await call(s.cookie, 'GET', '/data?since=1')).json).toEqual({ accountId: s.accountId, revision: 1, data: null, features: ['taskMode', 'progress', 'estimate'] })
+    expect((await call(s.cookie, 'GET', '/data?since=1')).json).toEqual({ accountId: s.accountId, revision: 1, data: null, features: ['taskMode', 'progress', 'estimate', 'workspace'] })
     expect((await call(s.cookie, 'GET', '/data?since=0')).json.data.courses).toHaveLength(2)
     expect((await call(s.cookie, 'GET', '/data?since=abc')).status).toBe(400)
   })
@@ -629,8 +661,8 @@ describe('the Tasks workspace mode', () => {
 describe('task progress (Flow)', () => {
   it('is reported as something this API can store, on every load', async () => {
     const s = await student()
-    expect((await call(s.cookie, 'GET', '/data')).json.features).toEqual(['taskMode', 'progress', 'estimate'])
-    expect((await call(s.cookie, 'GET', '/data?since=0')).json).toMatchObject({ data: null, features: ['taskMode', 'progress', 'estimate'] })
+    expect((await call(s.cookie, 'GET', '/data')).json.features).toEqual(['taskMode', 'progress', 'estimate', 'workspace'])
+    expect((await call(s.cookie, 'GET', '/data?since=0')).json).toMatchObject({ data: null, features: ['taskMode', 'progress', 'estimate', 'workspace'] })
   })
 
   it('stores it, keeps it when an older app saves the task without knowing, and clears it on null', async () => {

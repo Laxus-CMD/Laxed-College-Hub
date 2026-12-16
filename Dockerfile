@@ -12,6 +12,7 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY server ./server
+COPY shared ./shared
 # Tests are not needed at runtime.
 RUN rm -f server/*.test.ts
 USER node

@@ -2,8 +2,7 @@ import { useMemo } from 'react'
 import type { Course, Task } from '@/types'
 import { useNow } from '@/lib/useNow'
 import { useCourseMap } from '@/store/selectors'
-import { useScheduleStore } from '@/store/useScheduleStore'
-import { useTaskStore } from '@/store/useTaskStore'
+import { useScheduleStore, useTaskStore } from '@/store/scoped'
 import { useUiStore } from '@/store/useUiStore'
 
 export interface Workspace {

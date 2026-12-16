@@ -31,6 +31,8 @@ PR 11 2026-11-22  Open (Dependabot)   Bump @testing-library/jest-dom from 7.0.1 
 -     2026-12-06  Local, unpushed     Notifications: Phase 1 checkpoint (branch feat/notifications, 0c12eb1)
 -     2026-12-06  Local, unpushed     Notifications: phases 2-6 continuation checkpoint (feat/notifications, 9a0724d)
 
+PR 21 2026-12-14  Merged              Notifications (92565c5)
+-     2026-12-14  Local, unpushed     Term workspaces, syllabus review and assessment planning
 
 PULL REQUESTS AND UPDATES
 -------------------------
@@ -296,3 +298,12 @@ PULL REQUESTS AND UPDATES
       7. Owner go before any production activation.
   - Log gap unchanged: PRs 15-17 and other merges after PR 14 are still not
     recorded here.
+
+2026-12-14 - Term workspaces, syllabus review and assessment planning
+  - Checked origin/main at 92565c5. PR 21 merged. Package remains 1.10.1.
+  - Local branch feat/term-workspaces adds migration 015, term-aware views,
+    local PDF review, Canvas linking, Replay and study blocks.
+  - Review fixes cover stale saves, recovery, rollover, backup links,
+    sample clearing, deferred blocks, scoped rendering and local PDF removal.
+  - Evidence and rollout limits in docs/term-workspaces.md.
+  - Proposed 2.0.0 pending owner approval. No release or deployment.

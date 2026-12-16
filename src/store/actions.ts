@@ -1,3 +1,6 @@
+import {pruneSources,sourceOwner} from '@/terms/sources'
+import {readStores,writeStores} from '@/sync/doc'
+import {withoutUntouchedSample} from '@/sync/deviceData'
 import { fieldsForStage, stageLabel, stageOf, type Stage } from '@/lib/stage'
 import { makeDemoData } from '@/data/demo'
 import type { GradeComponent } from '@/types'
@@ -49,7 +52,18 @@ export function restoreSnapshot(snap: Snapshot): void {
 
 /** Shows a toast with an Undo button that puts everything back as it was. */
 export function toastWithUndo(message: string, before: Snapshot): void {
-  useUiStore.getState().showToast({ message, undo: () => restoreSnapshot(before) })
+  const owner = sourceOwner()
+  const courses = before.schedule.courses
+  const undo = () => restoreSnapshot(before)
+  useUiStore.getState().showToast({ message, undo })
+  if (!courses.some(c => c.syllabus) || courses === useScheduleStore.getState().courses) return
+  const stop = useUiStore.subscribe(({toast}) => {
+    if (toast?.undo === undo) return
+    stop()
+    if (owner !== sourceOwner()) return
+    void pruneSources(owner,courses,useScheduleStore.getState().courses).catch(() =>
+      useUiStore.getState().showToast({message:'Could not remove the local PDF.'}))
+  })
 }
 
 /** A grade component that was just removed, with where it was, so Undo can put it back exactly. */
@@ -172,8 +186,14 @@ export function deleteNote(noteId: string): void {
 }
 
 /** Empties every store. Name and grading scale stay. */
-export function clearAllData(): void {
+export function clearAllData(firstOnly=false): void {
   const before = takeSnapshot()
+  if(firstOnly){
+    const kept=withoutUntouchedSample(readStores(),true)
+    writeStores({...kept,profile:{...kept.profile,isDemo:false,bannerDismissed:false}})
+    toastWithUndo('Sample data cleared.',before)
+    return
+  }
   useScheduleStore.setState({ courses: [], sessions: [] })
   useTaskStore.setState({ tasks: [] })
   useNoteStore.setState({ notes: [] })
@@ -183,7 +203,7 @@ export function clearAllData(): void {
   ui.setTaskCourse('')
   ui.selectNote(null)
   ui.closeDrawer()
-  toastWithUndo('Sample data cleared.', before)
+  toastWithUndo('Data cleared.', before)
 }
 
 export function loadDemoData(): void {

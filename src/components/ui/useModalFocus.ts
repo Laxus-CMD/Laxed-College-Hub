@@ -2,7 +2,7 @@ import { useEffect, type KeyboardEvent, type MouseEvent, type RefObject } from '
 
 // A radio group is one Tab stop, so only its checked radio counts.
 export const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]):not([type=radio]), input[type=radio]:checked, select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  'summary, a[href], button:not([disabled]), input:not([hidden]):not([disabled]):not([type=radio]), input[type=radio]:checked, select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 /**
  * Focus for a modal panel: moves in on open, stays in with Tab, and goes back on close.
@@ -30,7 +30,12 @@ export function useModalFocus(panel: RefObject<HTMLElement | null>, onClose: () 
       return
     }
     if (e.key !== 'Tab' || !panel.current) return
-    const items = [...panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)]
+    const items = [...panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+      (item) =>
+        item.tabIndex >= 0 &&
+        !item.closest('[hidden], [inert], [style*="display: none"]') &&
+        (!item.closest('details:not([open])') || item.matches('details:not([open]) > summary')),
+    )
     const first = items[0]
     const last = items[items.length - 1]
     if (!first || !last) return

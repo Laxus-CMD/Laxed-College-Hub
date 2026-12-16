@@ -6,7 +6,7 @@ import { Dialog } from '@/components/ui/Dialog'
 import { addDays, dateKey, parseDateKey, toMinutes, WEEK_ORDER, WEEKDAY_SHORT } from '@/lib/time'
 import { findConflicts } from '@/features/schedule/scheduleUtils'
 import { deleteSession } from '@/store/actions'
-import { useScheduleStore } from '@/store/useScheduleStore'
+import { useScheduleStore } from '@/store/scoped'
 import { useUiStore, type DialogState } from '@/store/useUiStore'
 
 type SessionDialogState = Extract<NonNullable<DialogState>, { type: 'session' }>

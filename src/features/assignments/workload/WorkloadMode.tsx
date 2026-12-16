@@ -8,7 +8,7 @@ import { ESTIMATES, estimateLabel, estimateShort } from '@/features/assignments/
 import { dueLabel, DUE_TONE_CLASS } from '@/features/assignments/urgency'
 import { useWorkspace } from '@/features/assignments/workspace/useWorkspace'
 import { useCanStore } from '@/sync/useSyncStore'
-import { useTaskStore } from '@/store/useTaskStore'
+import { useTaskStore } from '@/store/scoped'
 import { useUiStore } from '@/store/useUiStore'
 import { heaviestDays, valueOf, workload, type CourseLoad, type DayLoad, type Load, type Measure } from './workloadModel'
 

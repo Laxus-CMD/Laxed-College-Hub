@@ -4,8 +4,9 @@ import { loadSettings, type NotificationSettings } from './settings.ts'
 
 /** The rows reminders are derived from, read fresh from the saved data. */
 export async function loadSources(db: Queryable, userId: string): Promise<{ classes: ClassRow[]; tasks: TaskRow[] }> {
-  const classes = await db.query<ClassRow>('SELECT id, days, start_time, starts_on, ends_on FROM class_sessions WHERE user_id = $1', [userId])
-  const tasks = await db.query<TaskRow>('SELECT id, kind, due, done, category FROM tasks WHERE user_id = $1 AND done = false AND due IS NOT NULL', [userId])
+  const active = "COALESCE((SELECT workspace->>'active' FROM student_profiles WHERE user_id=$1),'first')"
+  const classes = await db.query<ClassRow>(`SELECT id, days, start_time, starts_on, ends_on FROM class_sessions WHERE user_id = $1 AND course_id IN (SELECT id FROM courses WHERE user_id=$1 AND COALESCE(term_id,'first')=${active})`, [userId])
+  const tasks = await db.query<TaskRow>(`SELECT id, kind, due, done, category FROM tasks WHERE user_id = $1 AND done = false AND due IS NOT NULL AND COALESCE(term_id,'first')=${active}`, [userId])
   return { classes: classes.rows.map((c) => ({ ...c, days: Array.from(c.days, Number) })), tasks: tasks.rows }
 }
 

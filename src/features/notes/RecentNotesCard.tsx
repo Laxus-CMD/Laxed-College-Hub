@@ -3,7 +3,7 @@ import { CourseChip } from '@/components/ui/Chip'
 import { plainPreview } from '@/lib/markdown'
 import { navigate } from '@/lib/route'
 import { useCourseMap } from '@/store/selectors'
-import { useNoteStore } from '@/store/useNoteStore'
+import { useNoteStore } from '@/store/scoped'
 import { useUiStore } from '@/store/useUiStore'
 
 export function RecentNotesCard() {

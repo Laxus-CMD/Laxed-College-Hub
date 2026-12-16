@@ -4,6 +4,21 @@ Patch notes for College Hub. Newest first.
 
 ## Unreleased
 
+### Merged on main
+
+- Notifications merged in PR #21 (`92565c5`). The actual migration files include both 011_push_subscriptions.sql and 011_sync_client_sequences.sql, then notification migrations 012 through 014. Keep both 011 files.
+
+### Local feature branch under review
+
+- Polished term controls, expandable syllabus review, Replay, Canvas comparisons and study blocks. Primary actions stay within reach during long reviews. Added keyboard navigation for segmented tabs and loading feedback for local imports.
+- Prepare upcoming terms with a grade scale and calendar preset. Browse a past term to enter a late grade. Activation switches reminders and lets you move selected unfinished tasks.
+- Review a PDF alongside editable grades, weekly topics and assessments. Local text extraction works without AI. Compatible browsers can use an on-device model. Original PDFs stay in this browser, outside JSON backups. Confirmed setup data, including excerpts, follows account sync.
+- Link Canvas deadlines to assessments, review changed dates, plan study time, and revisit course material through Syllabus Replay.
+- Fixed concurrent term saves, interrupted syllabus revisions, rollover links and backup merges. Clearing samples keeps personal work. Deferred study blocks reserve their time. Term views share filtered data.
+- Remove a local PDF from Replay. Course deletion cleans up unshared originals after Undo expires.
+- Operators must apply 015_workspaces.sql before serving the updated API. Coordinate client rollout because older clients display all terms together. See [verification and compatibility notes](docs/term-workspaces.md).
+
+
 ## 1.10.1 · 2026-12-09 · Save ordering and admin safety
 
 Patch release: compatible fixes (PR #28). Written from the PR description and merge history; not re-verified in a multi-tab browser session.

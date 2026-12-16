@@ -385,7 +385,7 @@ describe('terms', () => {
   it('ends the term for every running class, keeps its history, and can be undone', () => {
     useScheduleStore.setState({ sessions: [cls('fnd'), cls('next', { courseId: 'c-cs101', startsOn: '2027-01-11' })] })
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: 'Term' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Class dates' }))
     const end = pop('Term')
     fireEvent.change(within(end).getByLabelText('Last day of the term'), { target: { value: '2026-11-24' } })
     expect(within(end).getByRole('status')).toHaveTextContent('1 class ends on Tue, Nov 24.')
