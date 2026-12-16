@@ -63,20 +63,34 @@ interface LoadResponse {
  */
 /** Task fields an API stores only once it lists them, named as the feature. */
 const TASK_FIELDS = ['progress', 'estimate'] as const satisfies readonly ApiFeature[]
+/** Note fields an API stores only once it lists `noteDetails`. */
+const NOTE_FIELDS = ['pinned', 'archivedAt', 'deletedAt', 'taskId'] as const
+/** Every feature whose fields are left out of a save until the API lists it. */
+const GATED = [...TASK_FIELDS, 'noteDetails'] as const satisfies readonly ApiFeature[]
 
-/** Task fields that `doc` gives a value, beyond `before`, which the account's API has not said it can store. */
+/** Gated features that `doc` uses, beyond `before`, which the account's API has not said it can store. */
 export function unstorable(doc: Doc, before: Doc): ApiFeature[] {
   const { features } = useSyncStore.getState()
   const had = new Map(before.tasks.map((t) => [t.id, t]))
   const added = doc.tasks.filter((t) => had.get(t.id) !== t)
-  return TASK_FIELDS.filter((f) => !features.includes(f) && added.some((t) => t[f] !== null && t[f] !== undefined && had.get(t.id)?.[f] !== t[f]))
+  const missing: ApiFeature[] = TASK_FIELDS.filter((f) => !features.includes(f) && added.some((t) => t[f] !== null && t[f] !== undefined && had.get(t.id)?.[f] !== t[f]))
+  if (!features.includes('noteDetails')) {
+    const notes = new Map(before.notes.map((n) => [n.id, n]))
+    if (doc.notes.some((n) => NOTE_FIELDS.some((f) => n[f] && notes.get(n.id)?.[f] !== n[f]))) missing.push('noteDetails')
+  }
+  return missing
 }
 
-/** Changes without these task fields, so the server (and `apply`) keep what they already hold. */
-function withoutTaskFields(changes: Changes, fields: readonly ApiFeature[]): Changes {
-  if (!fields.length || !changes.upsert.tasks.some((t) => fields.some((f) => f in t))) return changes
-  const trim = (t: object) => Object.fromEntries(Object.entries(t).filter(([k]) => !(fields as readonly string[]).includes(k)))
-  return { ...changes, upsert: { ...changes.upsert, tasks: changes.upsert.tasks.map(trim) as Changes['upsert']['tasks'] } }
+/** Changes without the fields of these features, so the server (and `apply`) keep what they already hold. */
+function withoutGated(changes: Changes, features: readonly ApiFeature[]): Changes {
+  const trim = <T extends object>(list: T[], fields: readonly string[]): T[] =>
+    fields.length && list.some((r) => fields.some((f) => f in r))
+      ? list.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !fields.includes(k))) as T)
+      : list
+  const tasks = trim(changes.upsert.tasks, TASK_FIELDS.filter((f) => features.includes(f)))
+  const notes = trim(changes.upsert.notes, features.includes('noteDetails') ? NOTE_FIELDS : [])
+  if (tasks === changes.upsert.tasks && notes === changes.upsert.notes) return changes
+  return { ...changes, upsert: { ...changes.upsert, tasks, notes } }
 }
 
 /**
@@ -98,7 +112,7 @@ function forApi(changes: Changes): Changes {
     const { taskMode: _t, ...profile } = out.profile
     out = { ...out, profile: Object.keys(profile).length ? profile : undefined }
   }
-  return withoutTaskFields(out, TASK_FIELDS.filter((f) => !features.includes(f)))
+  return withoutGated(out, GATED.filter((f) => !features.includes(f)))
 }
 
 /** What the API says it can store, keeping only what this app knows about. */
@@ -346,9 +360,9 @@ export class SyncEngine {
       // was just read, but the delayed original can still be applied before this request, and only the
       // reversal itself (applied in the same transaction that records its number) puts them right.
       const settling = p.settles === true && p.sequence !== undefined
-      const changes = withoutTaskFields(
+      const changes = withoutGated(
         settling ? p.changes : notYetApplied(p.changes, open.base),
-        TASK_FIELDS.filter((f) => !(p.features ?? []).includes(f)),
+        GATED.filter((f) => !(p.features ?? []).includes(f)),
       )
       // From here on, only this exact entry may be deleted. Anything written under the same key
       // while a request is out, for example by the tab that made it, is newer and stays.
@@ -773,7 +787,7 @@ export class SyncEngine {
   private rebase(open: Open, sent: Doc, data: ServerDoc, noteCopies: Record<string, string> = {}, withhold: readonly ApiFeature[] = []): void {
     const now = readStores()
     const server = this.fromServer(data)
-    const next = apply(server, withoutTaskFields(diff(sent, now), withhold), noteCopies)
+    const next = apply(server, withoutGated(diff(sent, now), withhold), noteCopies)
     open.base = server
     if (!docsEqual(now, next)) {
       this.fillStores(next)

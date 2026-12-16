@@ -161,7 +161,7 @@ describe('loading and saving', () => {
   it('answers ?since with nothing when nothing changed', async () => {
     const s = await student()
     await s.save(full)
-    expect((await call(s.cookie, 'GET', '/data?since=1')).json).toEqual({ accountId: s.accountId, revision: 1, data: null, features: ['taskMode', 'progress', 'estimate', 'workspace', 'syllabus'] })
+    expect((await call(s.cookie, 'GET', '/data?since=1')).json).toEqual({ accountId: s.accountId, revision: 1, data: null, features: ['taskMode', 'progress', 'estimate', 'workspace', 'syllabus', 'noteDetails'] })
     expect((await call(s.cookie, 'GET', '/data?since=0')).json.data.courses).toHaveLength(2)
     expect((await call(s.cookie, 'GET', '/data?since=abc')).status).toBe(400)
   })
@@ -661,8 +661,8 @@ describe('the Tasks workspace mode', () => {
 describe('task progress (Flow)', () => {
   it('is reported as something this API can store, on every load', async () => {
     const s = await student()
-    expect((await call(s.cookie, 'GET', '/data')).json.features).toEqual(['taskMode', 'progress', 'estimate', 'workspace', 'syllabus'])
-    expect((await call(s.cookie, 'GET', '/data?since=0')).json).toMatchObject({ data: null, features: ['taskMode', 'progress', 'estimate', 'workspace', 'syllabus'] })
+    expect((await call(s.cookie, 'GET', '/data')).json.features).toEqual(['taskMode', 'progress', 'estimate', 'workspace', 'syllabus', 'noteDetails'])
+    expect((await call(s.cookie, 'GET', '/data?since=0')).json).toMatchObject({ data: null, features: ['taskMode', 'progress', 'estimate', 'workspace', 'syllabus', 'noteDetails'] })
   })
 
   it('stores it, keeps it when an older app saves the task without knowing, and clears it on null', async () => {
@@ -682,6 +682,32 @@ describe('task progress (Flow)', () => {
     const res = await s.send({ upsert: { tasks: [task('odd', { progress: 'blocked' })] } })
     expect(res.status).toBe(400)
     expect((await s.load()).tasks).toEqual([])
+  })
+})
+
+describe('note details (Notebook)', () => {
+  const when = '2026-12-10T08:00:00.000Z'
+  const base = { id: 'n1', title: 'Limits', body: 'text', createdAt: AT, updatedAt: AT }
+  it('stores them, keeps them when an older app saves the note without knowing, and clears them on null', async () => {
+    const s = await student()
+    const details = { pinned: true, archivedAt: when, deletedAt: when, taskId: 'exam-2' }
+    await s.save({ upsert: { notes: [{ ...base, ...details }] } })
+    expect((await s.load()).notes).toEqual([{ ...base, ...details }])
+    // An older app edits the text, then only the links. It has never heard of these fields.
+    expect((await s.send({ upsert: { notes: [{ ...base, body: 'more' }] } }, s.state.revision)).json.data.notes[0]).toMatchObject({ body: 'more', ...details })
+    const { title: _t, body: _b, ...links } = base
+    await s.save({ upsert: { notes: [links] } })
+    expect((await s.load()).notes[0]).toMatchObject({ body: 'more', ...details })
+    await s.save({ upsert: { notes: [{ ...base, pinned: null, archivedAt: null, deletedAt: null, taskId: null }] } })
+    expect((await s.load()).notes).toEqual([base])
+  })
+
+  it('refuses a time or a task id it cannot read, and saves nothing', async () => {
+    const s = await student()
+    for (const bad of [{ deletedAt: 'yesterday' }, { taskId: 'a b' }, { pinned: 'yes' }]) {
+      expect((await s.send({ upsert: { notes: [{ ...base, ...bad }] } })).status).toBe(400)
+    }
+    expect((await s.load()).notes).toEqual([])
   })
 })
 

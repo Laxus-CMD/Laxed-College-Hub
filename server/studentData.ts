@@ -71,6 +71,10 @@ const TABLES: Record<Kind, { table: string; columns: readonly Column[] }> = {
       ['courseId', 'course_id', 'text'],
       ['sessionId', 'session_id', 'text'],
       ['sessionDate', 'session_date', 'text'],
+      ['pinned', 'pinned', 'boolean'],
+      ['archivedAt', 'archived_at', 'timestamptz'],
+      ['deletedAt', 'deleted_at', 'timestamptz'],
+      ['taskId', 'task_id', 'text'],
       ['createdAt', 'created_at', 'timestamptz'],
       ['updatedAt', 'updated_at', 'timestamptz'],
     ],
@@ -145,7 +149,8 @@ function compact(record: Json): Json {
 
 function toNote({ sessionDate, ...n }: Json): Json {
   const iso = (v: unknown) => new Date(v as string).toISOString()
-  return compact({ ...n, createdAt: iso(n.createdAt), updatedAt: iso(n.updatedAt), sessionDate: n.sessionId ? sessionDate : null })
+  const maybeIso = (v: unknown) => (v === null ? null : iso(v))
+  return compact({ ...n, createdAt: iso(n.createdAt), updatedAt: iso(n.updatedAt), archivedAt: maybeIso(n.archivedAt), deletedAt: maybeIso(n.deletedAt), sessionDate: n.sessionId ? sessionDate : null })
 }
 
 export async function loadData(db: Queryable, userId: string): Promise<StudentData> {
@@ -342,7 +347,9 @@ async function saveInTransaction(db: Db, userId: string, body: SaveBody, sequenc
     const sessions = await existingIds(t, userId, 'sessions', upsert.notes)
     const noteCopies: Record<string, string> = {}
     const notes: Json[] = []
-    for (const sent of upsert.notes) {
+    const notes_ = await keepMissing(t, userId, 'notes', upsert.notes, KEEP_IF_MISSING.notes)
+    if (notes_.kept) adjusted = true
+    for (const sent of notes_.list) {
       const old = saved.get(sent.id)
       let note = unlinkCourse(sent)
       if (note.sessionId !== null && !sessions.has(note.sessionId)) {
@@ -502,7 +509,7 @@ async function enforceQuotas(t: Queryable, userId: string): Promise<void> {
 async function keepMissing<T extends { id: string }>(
   t: Queryable,
   userId: string,
-  table: 'class_sessions' | 'tasks' | 'courses',
+  table: 'class_sessions' | 'tasks' | 'courses' | 'notes',
   list: T[],
   fields: readonly (readonly [string, string])[],
 ): Promise<{ list: T[]; kept: boolean }> {

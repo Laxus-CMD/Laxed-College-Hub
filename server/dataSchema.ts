@@ -12,7 +12,7 @@ import { z } from 'zod'
  * talks to cannot keep, so an app deployed before its API never loses data. Must match
  * API_FEATURES in src/types.
  */
-export const FEATURES = ['taskMode', 'progress', 'estimate', 'workspace', 'syllabus'] as const
+export const FEATURES = ['taskMode', 'progress', 'estimate', 'workspace', 'syllabus', 'noteDetails'] as const
 
 /** The Tasks workspace modes. Must match TASK_MODES in src/types and the CHECK in migration 008. */
 export const TASK_MODES = ['classic', 'flow', 'workload', 'between'] as const
@@ -25,6 +25,7 @@ export const KEEP_IF_MISSING = {
   sessions: [['startsOn', 'starts_on'], ['endsOn', 'ends_on']],
   courses: [['termId','term_id'],['syllabus','syllabus']],
   tasks: [['termId','term_id'],['study','study'],['category', 'category'], ['progress', 'progress'], ['estimate', 'estimate']],
+  notes: [['pinned', 'pinned'], ['archivedAt', 'archived_at'], ['deletedAt', 'deleted_at'], ['taskId', 'task_id']],
   // Handled by keepTotals in studentData.ts, which also defaults it; listed so the contract test covers it.
   components: [['totalScore', 'total_score']],
 } as const
@@ -121,6 +122,11 @@ const note = z
     courseId: maybe(id),
     sessionId: maybe(id),
     sessionDate: maybe(date),
+    /** Missing keeps what is saved (apps before the Notebook do not know these); null clears them. */
+    pinned: z.boolean().nullable().optional(),
+    archivedAt: stamp.nullable().optional(),
+    deletedAt: stamp.nullable().optional(),
+    taskId: id.nullable().optional(),
     createdAt: stamp,
     updatedAt: stamp,
   })

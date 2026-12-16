@@ -136,6 +136,11 @@ const CLEAN: { [K in Kind]: (r: Doc[K][number]) => Doc[K][number] } = {
       courseId: matching(n.courseId, ID),
       sessionId,
       sessionDate: sessionId ? matching(n.sessionDate, DATE) : undefined,
+      // Always sent, as a value or null: the server keeps what is saved only when they are missing (older apps).
+      pinned: n.pinned === true ? true : null,
+      archivedAt: n.archivedAt ? stamp(n.archivedAt) : null,
+      deletedAt: n.deletedAt ? stamp(n.deletedAt) : null,
+      taskId: matching(n.taskId ?? undefined, ID) ?? null,
       createdAt: stamp(n.createdAt),
       updatedAt: stamp(n.updatedAt),
     })
@@ -325,6 +330,7 @@ export const KEEP_IF_MISSING: Partial<Record<Kind, readonly string[]>> = {
   sessions: ['startsOn', 'endsOn'],
   courses:['termId','syllabus'],
   tasks: ['termId','study','category', 'progress', 'estimate'],
+  notes: ['pinned', 'archivedAt', 'deletedAt', 'taskId'],
   components: ['totalScore'],
 }
 
@@ -341,18 +347,18 @@ export function apply(doc: Doc, changes: Changes, renamed: Record<string, string
     for (const sent of changes.upsert[kind]) {
       const id = rename(sent.id)
       const old = records.get(id) as Note | undefined
+      const was = old as Record<string, unknown> | undefined
+      const kept = was
+        ? Object.fromEntries(
+            (KEEP_IF_MISSING[kind] ?? [])
+              .filter((k) => (sent as Record<string, unknown>)[k] === undefined && was[k] != null)
+              .map((k) => [k, was[k]]),
+          )
+        : {}
       if (kind === 'notes' && (sent as NotePatch).body === undefined) {
         // Only the links changed. If the note is gone, there is nothing left to link.
-        if (old) records.set(id, { ...sent, id, title: old.title, body: old.body })
+        if (old) records.set(id, { ...sent, ...kept, id, title: old.title, body: old.body })
       } else {
-        const was = old as Record<string, unknown> | undefined
-        const kept = was
-          ? Object.fromEntries(
-              (KEEP_IF_MISSING[kind] ?? [])
-                .filter((k) => (sent as Record<string, unknown>)[k] === undefined && was[k] != null)
-                .map((k) => [k, was[k]]),
-            )
-          : {}
         records.set(id, { ...sent, ...kept, id })
       }
     }

@@ -98,7 +98,7 @@ export function ImportDialog() {
         return
       }
     }
-    if (typeof outcome === 'object' && 'unstored' in outcome) setUnstored(outcome.unstored.map((f) => (f === 'progress' ? 'task progress' : 'time estimates')))
+    if (typeof outcome === 'object' && 'unstored' in outcome) setUnstored(outcome.unstored.map((f) => (f === 'progress' ? 'task progress' : f === 'noteDetails' ? 'pinned, archived or deleted notes' : 'time estimates')))
     setStep(outcome === 'saved' ? 'done' : outcome === 'pending' ? 'pending' : 'partly')
   }
 

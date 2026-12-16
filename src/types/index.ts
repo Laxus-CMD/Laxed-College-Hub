@@ -42,7 +42,7 @@ export type TaskMode = (typeof TASK_MODES)[number]
  * What an account's API can store beyond 1.9.0, as it reports with every load. Guests store
  * everything in the browser. Must match FEATURES in server/dataSchema.ts.
  */
-export const API_FEATURES = ['taskMode', 'progress', 'estimate', 'workspace', 'syllabus'] as const
+export const API_FEATURES = ['taskMode', 'progress', 'estimate', 'workspace', 'syllabus', 'noteDetails'] as const
 export type ApiFeature = (typeof API_FEATURES)[number]
 
 /** How far along an open task is. Not started when missing; completion is `done`. */
@@ -105,6 +105,13 @@ export interface Note {
   sessionId?: string
   /** "YYYY-MM-DD" of the meeting this note belongs to. */
   sessionDate?: string
+  pinned?: boolean | null
+  /** ISO time it was archived. */
+  archivedAt?: string | null
+  /** ISO time it went to Trash. Trash is emptied 30 days later. */
+  deletedAt?: string | null
+  /** The task or exam it is for. The task may be gone; the note stays. */
+  taskId?: string | null
   createdAt: string // ISO
   updatedAt: string // ISO
 }

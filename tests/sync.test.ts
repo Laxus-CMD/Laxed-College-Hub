@@ -633,6 +633,19 @@ describe('what the API can store', () => {
     expect((await stored()).tasks[0]).toMatchObject({ title: 'Essay, final', estimate: 90, progress: 'started' })
   })
 
+  it('keeps what an older app never knew about a note, and never sends it to an API that cannot store it', async () => {
+    const a = await signUp()
+    const at = '2026-12-10T08:00:00.000Z'
+    await otherDevice(a, { upsert: { notes: [{ id: 'n-pin', title: 'Limits', body: 'text', pinned: true, taskId: 'exam', createdAt: at, updatedAt: at }] } })
+    const e = await openApp(a)
+    expect(useNoteStore.getState().notes[0]).toMatchObject({ pinned: true, taskId: 'exam' })
+    // A rolled-back API stops listing the feature. The text is still saved; the pin stays in the account.
+    useSyncStore.setState({ features: API_FEATURES.filter((f) => f !== 'noteDetails') })
+    useNoteStore.getState().updateNote('n-pin', { body: 'more', pinned: null })
+    expect(await e.flush()).toBe(true)
+    expect((await stored()).notes[0]).toMatchObject({ body: 'more', pinned: true, taskId: 'exam' })
+  })
+
   it('learns it with the first load', async () => {
     const a = await signUp()
     await openApp(a)
