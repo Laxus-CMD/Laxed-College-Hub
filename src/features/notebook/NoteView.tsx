@@ -63,6 +63,8 @@ interface Props {
   owner: string
   /** Just made: the cursor starts in the title, or in the text when the note came with a title. */
   fresh: boolean
+  /** The student was naming it: the cursor goes back to this place in the title. */
+  titleAt?: number
   /** Opened to write: the cursor goes where it was. */
   writing: boolean
   /** One pane at a time. */
@@ -106,7 +108,7 @@ export function NoteView(p: Props) {
   const title = useRef<HTMLTextAreaElement>(null)
   const text = useRef<HTMLTextAreaElement | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
-  const wantsText = useRef(p.writing || (p.fresh && !!note.title))
+  const wantsText = useRef(p.titleAt === undefined && (p.writing || (p.fresh && !!note.title)))
   const canEdit = !readOnly
 
   const focusText = () => {
@@ -127,6 +129,13 @@ export function NoteView(p: Props) {
       if (p.writing) v.dispatch({ scrollIntoView: true })
     }
   }
+
+  const naming = useEffectEvent(() => {
+    if (p.titleAt === undefined) return
+    title.current?.focus()
+    title.current?.setSelectionRange(p.titleAt, p.titleAt)
+  })
+  useLayoutEffect(() => naming(), [])
 
   // A title as tall as its words.
   useLayoutEffect(() => {

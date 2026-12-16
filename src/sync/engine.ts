@@ -323,6 +323,9 @@ export class SyncEngine {
       if (epoch !== this.epoch) return
       this.open_ = open
       this.lastChecked = Date.now()
+      // Those edits were made without seeing what came later. Saved from back then, when they finally fit, the
+      // server keeps both versions of a note that another device has written in since.
+      for (const { entry } of refused) open.revision = Math.min(open.revision, entry.revision)
       // What the account cannot take stays on screen, so the student can see it and fix it.
       this.fillStores(refused.reduce((doc, r) => apply(doc, r.changes), open.base))
       useSyncStore.setState({ phase: 'ready' })
@@ -608,8 +611,9 @@ export class SyncEngine {
       this.unsureActive = []
       this.retryDelay = 0
       this.lastChecked = Date.now()
-      if (!res.data) open.base = sent
-      if (!res.data || this.rebase(open, sent, res.data, res.noteCopies)) open.revision = res.revision
+      if (res.data) this.rebase(open, sent, res.data, res.noteCopies)
+      else open.base = sent
+      open.revision = res.revision
       this.settled()
     } catch (err) {
       if (epoch !== this.epoch) return
@@ -770,7 +774,8 @@ export class SyncEngine {
       if (answer.data) {
         // Edits made meanwhile hold null for a newly listed field (this tab never had its value):
         // they are laid over the server without it, so the server's value stays.
-        if (this.rebase(open, base, answer.data, {}, features.filter((f) => !known.includes(f)))) open.revision = answer.revision
+        this.rebase(open, base, answer.data, {}, features.filter((f) => !known.includes(f)))
+        open.revision = answer.revision
       }
       if (features.join() !== known.join()) useSyncStore.setState({ features })
       if (!answer.data) return
@@ -785,23 +790,29 @@ export class SyncEngine {
   }
 
   /**
-   * Takes the server's version, and puts edits made since `sent` back on top. Returns whether this tab is now
-   * up to date. It is not when a note was written in here and elsewhere at once: the words here hide the other
-   * device's, so the old revision has to stay, and then the next save keeps both versions.
+   * Takes the server's version, and puts edits made since `sent` back on top. `copied` are the notes the server
+   * has already kept two versions of. A note written in here and elsewhere in this same moment gets its copy now:
+   * laid on top, these words would hide the other device's, and the next save would replace them for good.
    */
-  private rebase(open: Open, sent: Doc, data: ServerDoc, noteCopies: Record<string, string> = {}, withhold: readonly ApiFeature[] = []): boolean {
+  private rebase(open: Open, sent: Doc, data: ServerDoc, copied: Record<string, string> = {}, withhold: readonly ApiFeature[] = []): void {
     // The last words typed belong to this device's version. Later, the editor may be showing the other one.
     flushEditors()
     const now = readStores()
     const server = this.fromServer(data)
-    const next = apply(server, withoutGated(diff(sent, now), withhold), noteCopies)
-    open.base = server
+    const edits = withoutGated(diff(sent, now), withhold)
     const written = (doc: Doc) => new Map(doc.notes.map((n) => [n.id, `${n.title}\n${n.body}`]))
     const [was, here, there] = [written(sent), written(now), written(server)]
-    const hidden = [...here].some(([id, text]) => {
-      const theirs = there.get(id)
-      return !noteCopies[id] && was.has(id) && theirs !== undefined && text !== was.get(id) && theirs !== was.get(id) && text !== theirs
+    const movedOn = (id: string) => was.has(id) && there.has(id) && there.get(id) !== was.get(id)
+    const noteCopies = { ...copied }
+    edits.upsert.notes = edits.upsert.notes.map((n) => {
+      if (copied[n.id] || !movedOn(n.id) || here.get(n.id) === was.get(n.id) || here.get(n.id) === there.get(n.id)) return n
+      noteCopies[n.id] = uid('n')
+      return { ...n, title: `${[...(n.title || 'Untitled note')].slice(0, 250).join('')} (copy)` }
     })
+    // Deleted here while another device was writing in it: what was written stays, as it does on the server.
+    edits.remove.notes = edits.remove.notes.filter((id) => !movedOn(id))
+    const next = apply(server, edits, noteCopies)
+    open.base = server
     // Before the copy is opened, so whoever shows it knows where it came from.
     this.sayCopies(noteCopies)
     if (!docsEqual(now, next)) {
@@ -812,7 +823,6 @@ export class SyncEngine {
       const copy = ui.selectedNoteId ? noteCopies[ui.selectedNoteId] : undefined
       if (copy) ui.selectNote(copy)
     }
-    return !hidden
   }
 
   /** Remembers which notes are two versions of one, so they can be compared, and says so. */

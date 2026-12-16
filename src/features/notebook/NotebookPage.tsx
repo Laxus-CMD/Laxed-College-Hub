@@ -60,7 +60,7 @@ export default function NotebookPage() {
   const termOf = useTermOf()
   const [finding, setFinding] = useState(false)
   /** How the open note was opened: just made, or to write in. */
-  const [opened, setOpened] = useState<{ id: string; how: 'fresh' | 'write' } | null>(null)
+  const [opened, setOpened] = useState<{ id: string; how: 'fresh' | 'write'; titleAt?: number } | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const past = !!term.past
   const courseMap = useMemo(() => new Map(allCourses.map((c) => [c.id, c])), [allCourses])
@@ -166,7 +166,9 @@ export default function NotebookPage() {
       useUiStore.subscribe((is, was) => {
         const copy = is.selectedNoteId
         if (!copy || copy === was.selectedNoteId || is.noteConflicts[copy] !== was.selectedNoteId) return
-        if (!document.activeElement?.closest('[data-note-scroll]')) return
+        const at = document.activeElement
+        if (!at?.closest('[data-note-scroll]')) return
+        if (at instanceof HTMLTextAreaElement && at.getAttribute('aria-label') === 'Title') return setOpened({ id: copy, how: 'fresh', titleAt: at.selectionStart })
         carryPlace(was.selectedNoteId!, copy)
         setOpened({ id: copy, how: 'write' })
       }),
@@ -409,6 +411,7 @@ export default function NotebookPage() {
               note={active}
               owner={ink.owner ?? 'none'}
               fresh={opened?.id === active.id && opened.how === 'fresh'}
+              titleAt={opened?.id === active.id ? opened.titleAt : undefined}
               writing={opened?.id === active.id && opened.how === 'write'}
               phone={!wide}
               readOnly={!!locked}

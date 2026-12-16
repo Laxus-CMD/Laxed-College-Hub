@@ -835,6 +835,62 @@ describe('two devices', () => {
     expect((await stored()).notes).toHaveLength(3)
   })
 
+  it('never puts a second conflict over the copy made for the first', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    useNoteStore.setState({ notes: [note('n1', 'one'), note('n4', 'four')] })
+    await e.flush()
+    await otherDevice(a, { upsert: { notes: [note('n1', 'one PHONE'), note('n4', 'four PHONE')] } })
+    useNoteStore.getState().updateNote('n1', { body: 'one LAPTOP' })
+    let typed = false
+    afterServer = () => {
+      if (!typed) useNoteStore.getState().updateNote('n4', { body: 'four LAPTOP' })
+      typed = true
+    }
+    await e.flush()
+    useNoteStore.getState().updateNote('n1', { body: 'one PHONE and more' })
+    await e.flush()
+    const all = ['four LAPTOP', 'four PHONE', 'one LAPTOP', 'one PHONE and more']
+    expect((await stored()).notes.map((n: { body: string }) => n.body).sort()).toEqual(all)
+    expect(useNoteStore.getState().notes.map((n) => n.body).sort()).toEqual(all)
+  })
+
+  it('keeps what another device wrote in a note that is being deleted here', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    useNoteStore.setState({ notes: [note('n1', 'one')] })
+    await e.flush()
+    await otherDevice(a, { upsert: { notes: [note('n1', 'one PHONE')] } })
+    addTask('unrelated')
+    let done = false
+    afterServer = () => {
+      if (!done) useNoteStore.getState().removeNote('n1')
+      done = true
+    }
+    await e.flush()
+    await e.flush()
+    expect((await stored()).notes.map((n: { body: string }) => n.body)).toEqual(['one PHONE'])
+  })
+
+  it('keeps both versions when an earlier visit\'s refused edits fit at last', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    useNoteStore.setState({ notes: [note('n1', 'one')] })
+    await e.flush()
+    network = (_m, url) => (url.includes('/data/sync') ? Promise.reject(new TypeError('offline')) : undefined)
+    useNoteStore.getState().updateNote('n1', { body: 'one LAPTOP' })
+    await e.flush().catch(() => {})
+    e.close()
+    await otherDevice(a, { upsert: { notes: [note('n1', 'one PHONE')] } })
+    network = (_m, url) => (url.includes('/data/sync') ? new Response(JSON.stringify({ error: 'Your account is full.' }), { status: 413, headers: { 'content-type': 'application/json' } }) : undefined)
+    const again = await openApp(a)
+    expect(useNoteStore.getState().notes.map((n) => n.body)).toEqual(['one LAPTOP'])
+    network = null
+    useNoteStore.getState().updateNote('n1', { body: 'one LAPTOP, again' })
+    await again.flush()
+    expect((await stored()).notes.map((n: { body: string }) => n.body).sort()).toEqual(['one LAPTOP, again', 'one PHONE'])
+  })
+
   it('keeps the last words when the session closes under an open editor', async () => {
     const a = await signUp()
     const e = await openApp(a)
