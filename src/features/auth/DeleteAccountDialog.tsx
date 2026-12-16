@@ -1,3 +1,4 @@
+import {removeSource} from '@/terms/sources'
 import { useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
@@ -24,6 +25,7 @@ export function DeleteAccountDialog() {
     setError(null)
     try {
       await accountsApi.deleteAccount(byPassword ? { password: value } : { email: value })
+      void removeSource(account.id).catch(() => undefined)
       close()
       sync.discard()
       useAuthStore.getState().endedOnServer()

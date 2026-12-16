@@ -1,4 +1,4 @@
-import { workspace } from '../shared/workspace.ts'
+import { workspace, syllabus, study } from '../shared/workspace.ts'
 import { z } from 'zod'
 
 /**
@@ -12,7 +12,7 @@ import { z } from 'zod'
  * talks to cannot keep, so an app deployed before its API never loses data. Must match
  * API_FEATURES in src/types.
  */
-export const FEATURES = ['taskMode', 'progress', 'estimate', 'workspace'] as const
+export const FEATURES = ['taskMode', 'progress', 'estimate', 'workspace', 'syllabus'] as const
 
 /** The Tasks workspace modes. Must match TASK_MODES in src/types and the CHECK in migration 008. */
 export const TASK_MODES = ['classic', 'flow', 'workload', 'between'] as const
@@ -23,8 +23,8 @@ export const TASK_MODES = ['classic', 'flow', 'workload', 'between'] as const
  */
 export const KEEP_IF_MISSING = {
   sessions: [['startsOn', 'starts_on'], ['endsOn', 'ends_on']],
-  courses: [['termId', 'term_id']],
-  tasks: [['termId','term_id'],['category', 'category'], ['progress', 'progress'], ['estimate', 'estimate']],
+  courses: [['termId','term_id'],['syllabus','syllabus']],
+  tasks: [['termId','term_id'],['study','study'],['category', 'category'], ['progress', 'progress'], ['estimate', 'estimate']],
   // Handled by keepTotals in studentData.ts, which also defaults it; listed so the contract test covers it.
   components: [['totalScore', 'total_score']],
 } as const
@@ -59,7 +59,7 @@ const dueDate = z.string().regex(/^\d{4,6}-\d{2}-\d{2}(T\d{2}:\d{2})?$/, 'Bad da
 const stamp = z.iso.datetime({ offset: true }).transform((s) => new Date(s).toISOString())
 
 const course = z.object({
-  termId:id.optional(),
+  termId:id.optional(), syllabus:syllabus.optional(),
   id,
   code: text(100),
   name: text(300),
@@ -94,7 +94,7 @@ const session = z.object({
 })
 
 const task = z.object({
-  termId:id.optional(),
+  termId:id.optional(), study:study.optional(),
   id,
   kind: z.enum(['assignment', 'todo']),
   title: text(1000),

@@ -1,6 +1,14 @@
 import { navigate, type Route } from '@/lib/route'
 import { useNotificationStore } from '@/features/notifications/store'
+import { browse, initial, owner } from '@/store/terms'
+import { useSettingsStore } from '@/store/useSettingsStore'
 import { useUiStore } from '@/store/useUiStore'
+
+/** Reminders are only ever about the active term, so that is the one to show, whichever was being browsed. */
+function showActiveTerm(): void {
+  const active = (useSettingsStore.getState().workspace ?? initial).active
+  if (owner() !== active) browse(active)
+}
 
 /**
  * Where a notification may take the student. This is the only mapping, and anything not in it is ignored:
@@ -18,6 +26,7 @@ export const isPlace = (route: unknown): route is keyof typeof PLACES => typeof 
 export function openPlace(route: unknown): boolean {
   if (!isPlace(route)) return false
   useUiStore.getState().closeDialog()
+  if (route !== 'notifications') showActiveTerm()
   PLACES[route]!()
   return true
 }

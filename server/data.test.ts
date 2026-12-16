@@ -112,11 +112,12 @@ describe('loading and saving', () => {
     const terms=['first','second'].map(id=>({id,name:id,past:false,start:''}))
     const workspace={active:'first',terms}
     const due='2027-04-01'
-    await s.save({profile:{workspace},upsert:{courses:[{...course('c'),termId:'second'}],tasks:[task('a',{due}),task('b',{termId:'second',due,courseId:'c'})]}})
+    const study={topics:[{name:'Vectors',status:'Ready',note:''}]}
+    await s.save({profile:{workspace},upsert:{courses:[{...course('c'),termId:'second'}],tasks:[task('a',{due}),task('b',{termId:'second',study,due,courseId:'c'})]}})
     expect((await loadSources(db,s.accountId)).tasks.map(t=>t.id)).toEqual(['a'])
     await s.save({profile:{workspace:{...workspace,active:'second'}},upsert:{courses:[course('c')],tasks:[task('b',{due,courseId:'c'})]}})
     const data=await s.load()
-    expect(data.tasks[1]).toMatchObject({termId:'second'})
+    expect(data.tasks[1]).toMatchObject({termId:'second',study})
     expect(data.courses[0]).toMatchObject({termId:'second'})
     expect((await loadSources(db,s.accountId)).tasks.map(t=>t.id)).toEqual(['b'])
   })
@@ -182,7 +183,7 @@ describe('loading and saving', () => {
   it('answers ?since with nothing when nothing changed', async () => {
     const s = await student()
     await s.save(full)
-    expect((await call(s.cookie, 'GET', '/data?since=1')).json).toEqual({ accountId: s.accountId, revision: 1, data: null, features: ['taskMode', 'progress', 'estimate', 'workspace'] })
+    expect((await call(s.cookie, 'GET', '/data?since=1')).json).toEqual({ accountId: s.accountId, revision: 1, data: null, features: ['taskMode', 'progress', 'estimate', 'workspace', 'syllabus'] })
     expect((await call(s.cookie, 'GET', '/data?since=0')).json.data.courses).toHaveLength(2)
     expect((await call(s.cookie, 'GET', '/data?since=abc')).status).toBe(400)
   })
@@ -682,8 +683,8 @@ describe('the Tasks workspace mode', () => {
 describe('task progress (Flow)', () => {
   it('is reported as something this API can store, on every load', async () => {
     const s = await student()
-    expect((await call(s.cookie, 'GET', '/data')).json.features).toEqual(['taskMode', 'progress', 'estimate', 'workspace'])
-    expect((await call(s.cookie, 'GET', '/data?since=0')).json).toMatchObject({ data: null, features: ['taskMode', 'progress', 'estimate', 'workspace'] })
+    expect((await call(s.cookie, 'GET', '/data')).json.features).toEqual(['taskMode', 'progress', 'estimate', 'workspace', 'syllabus'])
+    expect((await call(s.cookie, 'GET', '/data?since=0')).json).toMatchObject({ data: null, features: ['taskMode', 'progress', 'estimate', 'workspace', 'syllabus'] })
   })
 
   it('stores it, keeps it when an older app saves the task without knowing, and clears it on null', async () => {

@@ -1,7 +1,8 @@
-import { moveWork } from './rollover'
+import { unfinishedGroups, moveWork } from './rollover'
 import { useUiStore } from '@/store/useUiStore'
-import { useState } from 'react'
-import { CalendarDays, ChevronDown, Plus, ArrowRight, Check } from 'lucide-react'
+import { lazy, Suspense, useState } from 'react'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { CalendarDays, ChevronDown, Plus, BookOpen, ArchiveRestore, ArrowRight, Check } from 'lucide-react'
 import { Dialog } from '@/components/ui/Dialog'
 import { Button } from '@/components/ui/Button'
 import { useSettingsStore } from '@/store/useSettingsStore'
@@ -14,6 +15,7 @@ import { DEFAULT_SCALE } from '@/features/grades/gradeMath'
 import { useCanStore } from '@/sync/useSyncStore'
 import { uid } from '@/lib/cn'
 import './terms.css'
+const Setup = lazy(() => import('./Setup'))
 export function TermBar() {
   const term = useTerm()
   const w = useSettingsStore((s) => s.workspace) ?? initial
@@ -30,6 +32,7 @@ export function TermBar() {
     carry === 'both' || carry === 'calendar'
       ? (term.calendar ?? readPrefs())
       : { view: 'week' as const, completed: true, hidden: [], weekends: null }
+  const canSetUp = useCanStore('syllabus')
   if (!useCanStore('workspace')) return null
   const close = () => {
     set('')
@@ -73,13 +76,19 @@ export function TermBar() {
       >
         <Plus size={15} /> New term
       </Button>
+      {canSetUp && (
+        <Button size="sm" variant="tinted" className="sm:ml-auto" onClick={() => openPanel('Course setup')}>
+          {term.past ? <ArchiveRestore size={15} /> : <BookOpen size={15} />}
+          {term.past ? 'Syllabus Replay' : 'Syllabi & plans'}
+        </Button>
+      )}
       {!active && !term.past && (
-        <Button variant="primary" size="sm" onClick={() => openPanel('Activate ' + term.name)}>
+        <Button variant="text" size="sm" onClick={() => openPanel('Activate ' + term.name)}>
           Activate term <ArrowRight size={14} />
         </Button>
       )}
       {panel && (
-        <Dialog title={panel} onClose={close}>
+        <Dialog wide={panel === 'Course setup' ? 'document' : false} title={panel === 'Course setup' ? term.name : panel} onClose={close}>
           <div className="term-tools">
             {panel === 'New term' ? (
               <>
@@ -141,27 +150,37 @@ export function TermBar() {
                   </Button>
                 </div>
               </>
+            ) : panel === 'Course setup' ? (
+              <>
+                <Suspense fallback={<Skeleton className="h-64 rounded-2xl" />}>
+                  <Setup close={close} />
+                </Suspense>
+              </>
             ) : (
               <>
                 <p>
-                  {w.terms.find((t) => t.id === w.active)?.name} closes. Reminders switch to {term.name}. Move selected unfinished tasks
-                  without their course. Grades and completed work stay in the closing term.
+                  {w.terms.find((t) => t.id === w.active)?.name} closes. Reminders switch to {term.name}. Selected assessments move with
+                  open study blocks. Courses, grades and completed work stay here. Blocks without an open assessment move as standalone
+                  tasks.
                 </p>
-                {tasks
-                  .filter((t) => !t.done && (t.termId ?? 'first') === w.active)
-                  .map((t) => (
-                    <label className="choice-row" key={t.id}>
-                      <input
-                        type="checkbox"
-                        checked={moves.includes(t.id)}
-                        onChange={(e) => {
-                          warn(false)
-                          move(e.target.checked ? [...moves, t.id] : moves.filter((i) => i !== t.id))
-                        }}
-                      />{' '}
-                      {t.title}
-                    </label>
-                  ))}
+                {unfinishedGroups(tasks, w.active).map(({ task: t, blocks }) => (
+                  <label className="choice-row" key={t.id}>
+                    <input
+                      type="checkbox"
+                      checked={moves.includes(t.id)}
+                      onChange={(e) => {
+                        warn(false)
+                        move(e.target.checked ? [...moves, t.id] : moves.filter((i) => i !== t.id))
+                      }}
+                    />{' '}
+                    {t.title}
+                    {blocks.length > 0 && (
+                      <span className="text-xs text-muted">
+                        + {blocks.length} study {blocks.length === 1 ? 'block' : 'blocks'}
+                      </span>
+                    )}
+                  </label>
+                ))}
                 {duplicate && (
                   <p role="alert" className="notice">
                     Canvas event already in this term. Deselect its duplicate.
@@ -173,15 +192,20 @@ export function TermBar() {
                     variant="primary"
                     onClick={() => {
                       const updated = moveWork(tasks, w.active, term.id, moves)
-                      const seen = new Set<string>()
+                      // Only a task being moved can clash. Tasks that stay where they are never block activation.
+                      // moveWork returns the same object for those, and a new one for a moved task or its study blocks.
+                      const stays = new Set(tasks)
+                      const seen = new Set(updated.filter((t) => stays.has(t)).map((t) => t.externalId))
                       for (const t of updated) {
-                        if (!t.externalId) continue
+                        if (!t.externalId || stays.has(t)) continue
                         if (seen.has(t.externalId)) {
                           warn(true)
                           return
                         }
                         seen.add(t.externalId)
                       }
+                      // An Undo from before would put every task back in the term that is closing.
+                      useUiStore.getState().hideToast()
                       useTaskStore.setState({ tasks: updated })
                       useSettingsStore.setState({
                         workspace: { active: term.id, terms: w.terms.map((t) => (t.id === w.active ? { ...t, past: true } : t)) },

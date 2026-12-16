@@ -18,7 +18,7 @@ const TABLES: Record<Kind, { table: string; columns: readonly Column[] }> = {
     table: 'courses',
     columns: [
       ['id', 'id', 'text'],
-      ['termId','term_id','text'],
+      ['termId','term_id','text'], ['syllabus','syllabus','jsonb'],
       ['code', 'code', 'text'],
       ['name', 'name', 'text'],
       ['units', 'units', 'double precision'],
@@ -48,7 +48,7 @@ const TABLES: Record<Kind, { table: string; columns: readonly Column[] }> = {
     table: 'tasks',
     columns: [
       ['id', 'id', 'text'],
-      ['termId','term_id','text'],
+      ['termId','term_id','text'], ['study','study','jsonb'],
       ['kind', 'kind', 'text'],
       ['title', 'title', 'text'],
       ['courseId', 'course_id', 'text'],

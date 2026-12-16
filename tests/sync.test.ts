@@ -309,6 +309,171 @@ describe('saving', () => {
     expect(useSettingsStore.getState().workspace).toBeUndefined()
   })
 
+  it('forgets which term was being browsed when the account changes', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    browse('first')
+    e.close()
+    expect(useBrowse.getState().id).toBeUndefined()
+  })
+
+  it('recovers when another device activated a different term, and keeps the edits made here', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    const term = (id: string, past = false) => ({ id, name: id, start: '', past })
+    const terms = [term('first'), term('second'), term('third')]
+    useSettingsStore.setState({ workspace: { active: 'first', terms } })
+    expect(await e.flush()).toBe(true)
+    await otherDevice(a, { workspaceBase: { active: 'first', terms }, profile: { workspace: { active: 'third', terms: [term('first', true), term('second'), term('third')] } } })
+    useSettingsStore.setState({ workspace: { active: 'second', terms: [term('first', true), term('second'), term('third')] } })
+    addTask('written here')
+    await e.flush()
+    // The other device's choice stands, and this tab can still save.
+    expect(useSettingsStore.getState().workspace?.active).toBe('third')
+    expect(useUiStore.getState().toast?.message).toMatch(/another device/i)
+    addTask('written later')
+    expect(await e.flush()).toBe(true)
+    const data = await stored()
+    expect(data.profile.workspace.active).toBe('third')
+    expect(data.tasks.map((t: any) => t.title)).toEqual(expect.arrayContaining(['written here', 'written later']))
+  })
+
+  it('saves a syllabus whose PDF text holds characters Postgres cannot store', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    const id = useScheduleStore.getState().addCourse({ code: 'MATH101', name: 'Algebra', units: 3, color: '#5776ce' })
+    const row = { key: 'r1', kind: 'Assessments' as const, name: 'Quiz\u0000 1', weight: '30\u0000', week: '', date: '', coverage: 'Vectors \ud83d', page: 1, excerpt: 'A\u0000A' }
+    useScheduleStore.getState().updateCourse(id, { syllabus: { file: 'f1', code: 'MATH101', name: 'Algebra', section: '', term: '', rules: 'x\u0000', rows: [row] } })
+    useTaskStore.getState().addTask({ kind: 'assignment', title: 'Quiz', study: { topics: [{ name: 'V\u0000', status: 'Ready', note: '' }] } })
+    expect(await e.flush()).toBe(true)
+    const data = await stored()
+    expect(data.courses[0].syllabus.rows[0]).toMatchObject({ name: 'Quiz 1', weight: '30', coverage: 'Vectors \ufffd', excerpt: 'AA' })
+    expect(data.tasks[0].study.topics[0].name).toBe('V')
+  })
+
+  it('saves a term name that ends in half an emoji or holds a NUL', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    useSettingsStore.setState({ workspace: { active: 'first', terms: [{ id: 'first', name: 'A\u0000 term \ud83d', start: '', past: false }] } })
+    expect(await e.flush()).toBe(true)
+    expect((await stored()).profile.workspace.terms[0].name).toBe('A term \ufffd')
+  })
+
+  describe('when two activations collide', () => {
+    const term = (id: string, past = false) => ({ id, name: id, start: '', past })
+    const terms = [term('first'), term('second'), term('third')]
+    const active = (id: string) => ({ active: id, terms: terms.map((t) => ({ ...t, past: t.id === 'first' && id !== 'first' })) })
+    const move = (id: string, termId: string) => useTaskStore.getState().updateTask(id, { termId, courseId: undefined })
+
+    async function twoTasks() {
+      const a = await signUp()
+      const e = await openApp(a)
+      useSettingsStore.setState({ workspace: { active: 'first', terms } })
+      const ids = [addTask('carried'), addTask('carried and edited')]
+      expect(await e.flush()).toBe(true)
+      return { a, e, ids }
+    }
+    const otherActivates = async (a: Account, ids: string[]) => {
+      const now = await stored()
+      return otherDevice(a, {
+        workspaceBase: { active: 'first', terms },
+        profile: { workspace: active('third') },
+        upsert: { tasks: now.tasks.filter((t: any) => ids.includes(t.id)).map((t: any) => ({ ...t, termId: 'third' })) },
+      })
+    }
+
+    it('leaves tasks where the other device carried them, and keeps other edits to them', async () => {
+      const { a, e, ids } = await twoTasks()
+      await otherActivates(a, ids)
+      useSettingsStore.setState({ workspace: active('second') })
+      for (const id of ids) move(id, 'second')
+      useTaskStore.getState().updateTask(ids[1]!, { title: 'edited here' })
+      expect(await e.flush()).toBe(true)
+      const data = await stored()
+      expect(data.profile.workspace.active).toBe('third')
+      expect(data.tasks.map((t: any) => [t.title, t.termId])).toEqual([['carried', 'third'], ['edited here', 'third']])
+      expect(useTaskStore.getState().tasks.map((t) => t.termId)).toEqual(['third', 'third'])
+    })
+
+    it('keeps the newer choice when the earlier activation was its own and the answer was lost', async () => {
+      const { e, ids } = await twoTasks()
+      afterServer = () => {
+        afterServer = null
+        throw new TypeError('Failed to fetch')
+      }
+      useSettingsStore.setState({ workspace: active('second') })
+      await e.save()
+      expect((await stored()).profile.workspace.active).toBe('second')
+      useSettingsStore.setState({ workspace: active('third') })
+      move(ids[0]!, 'third')
+      ;(e as any).retryDelay = 0
+      expect(await e.flush()).toBe(true)
+      const data = await stored()
+      expect(data.profile.workspace.active).toBe('third')
+      expect(data.tasks[0].termId).toBe('third')
+      expect(useUiStore.getState().toast?.message ?? '').not.toMatch(/another device/i)
+    })
+
+    it('restores the grade link of a task it puts back, and keeps its checklist edits', async () => {
+      const { a, e, ids } = await twoTasks()
+      const topic = (status: 'Ready' | 'Unreviewed') => [{ name: 'Vectors', status, note: '' }]
+      useTaskStore.getState().updateTask(ids[0]!, { study: { grade: 'g1', topics: topic('Unreviewed') } })
+      expect(await e.flush()).toBe(true)
+      await otherActivates(a, [])
+      useSettingsStore.setState({ workspace: active('second') })
+      move(ids[0]!, 'second')
+      useTaskStore.getState().updateTask(ids[0]!, { study: { topics: topic('Ready') } })
+      expect(await e.flush()).toBe(true)
+      expect((await stored()).tasks[0]).toMatchObject({ study: { grade: 'g1', topics: topic('Ready') } })
+    })
+
+    it('puts a task back even when its move had landed and the answer was lost', async () => {
+      const { a, e, ids } = await twoTasks()
+      afterServer = () => {
+        afterServer = null
+        throw new TypeError('Failed to fetch')
+      }
+      useSettingsStore.setState({ workspace: active('second') })
+      move(ids[0]!, 'second')
+      await e.save()
+      const landed = await stored()
+      expect(landed.tasks[0].termId).toBe('second')
+      await otherDevice(a, { workspaceBase: landed.profile.workspace, profile: { workspace: { ...active('third') } } })
+      expect(await e.flush()).toBe(true)
+      const data = await stored()
+      expect(data.profile.workspace.active).toBe('third')
+      expect(data.tasks[0].termId ?? 'first').toBe('first')
+      expect(useTaskStore.getState().tasks[0]!.termId ?? 'first').toBe('first')
+    })
+
+    it('tries again by itself when the server cannot be asked what is active', async () => {
+      const { a, e, ids } = await twoTasks()
+      await otherActivates(a, ids)
+      useSettingsStore.setState({ workspace: active('second') })
+      network = (method) => {
+        if (method === 'GET') throw new TypeError('Failed to fetch')
+        return undefined
+      }
+      await e.save()
+      expect(status()).toBe('retrying')
+      network = null
+      await e.retryNow()
+      expect(await e.flush()).toBe(true)
+      expect((await stored()).profile.workspace.active).toBe('third')
+    })
+
+    it('does not let an import bring the refused activation back', async () => {
+      const { a, e, ids } = await twoTasks()
+      await otherActivates(a, ids)
+      useSettingsStore.setState({ workspace: active('second') })
+      const source = cleanDoc({ ...readStores(), profile: { ...readStores().profile, workspace: undefined }, tasks: [{ ...readStores().tasks[0]!, id: 'imported', title: 'imported' }] })
+      expect(await e.addAll(() => mergeImport(readStores(), source).doc)).toBe('saved')
+      const data = await stored()
+      expect(data.profile.workspace.active).toBe('third')
+      expect(data.tasks.map((t: any) => t.title)).toContain('imported')
+    })
+  })
+
   it('keeps edits made while a save is on its way', async () => {
     const a = await signUp()
     const e = await openApp(a)
@@ -500,6 +665,25 @@ describe('what the API can store', () => {
     } finally {
       spy.mockRestore()
     }
+  })
+
+  it('holds syllabus data back from an API that knows terms but not syllabi, and sends it after the upgrade', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    const id = useScheduleStore.getState().addCourse({ code: 'MATH101', name: 'Linear Algebra', units: 3, color: '#5776ce' })
+    expect(await e.flush()).toBe(true)
+    // PR #32 shipped terms first. That API drops the syllabus without an error.
+    useSyncStore.setState({ features: API_FEATURES.filter((f) => f !== 'syllabus') })
+    const syllabus = { file: 'manual1', code: 'MATH101', name: 'Linear Algebra', section: '', term: '', rules: '', rows: [] }
+    useScheduleStore.getState().updateCourse(id, { syllabus })
+    const before = saves.length
+    expect(await e.flush()).toBe(false)
+    expect(saves.length).toBe(before)
+    expect(status()).toBe('blocked')
+    expect(useScheduleStore.getState().courses.find((c) => c.id === id)?.syllabus).toMatchObject(syllabus)
+    useSyncStore.setState({ features: [...API_FEATURES] })
+    expect(await e.flush()).toBe(true)
+    expect((await stored()).courses.find((c: any) => c.id === id).syllabus).toMatchObject(syllabus)
   })
 
   it('starts over for each account', async () => {

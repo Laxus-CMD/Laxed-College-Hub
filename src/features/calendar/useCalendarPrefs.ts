@@ -1,4 +1,5 @@
 import { useTerm, patchTerm } from '@/store/terms'
+import { useSettingsStore } from '@/store/useSettingsStore'
 import { useState } from 'react'
 import { readDevice, writeDevice } from '@/lib/storage'
 import type { CalendarFilter, CalendarView } from './calendarModel'
@@ -40,8 +41,9 @@ export function useCalendarPrefs() {
   const [prefs, setPrefs] = useState(() => term.calendar ?? readPrefs())
   // Each change builds on what is saved, so two changes in a row both stick.
   const update = (patch: Partial<CalendarPrefs>) => {
-    const next = { ...(term.calendar ?? readPrefs()), ...patch }
-    if (term.calendar) patchTerm(term.id, { calendar: next })
+    const own = useSettingsStore.getState().workspace?.terms.find((t) => t.id === term.id)?.calendar
+    const next = { ...(own ?? readPrefs()), ...patch }
+    if (own) patchTerm(term.id, { calendar: next })
     else writeDevice(CALENDAR_KEY, JSON.stringify({ v: 1, ...next }))
     setPrefs(next)
   }
