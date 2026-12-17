@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowUpRight, Circle, Copy, Download, Ellipsis, Eraser, FileText, Hand, Highlighter, ImagePlus, Maximize, Minus, MousePointer2, PenLine, PenTool, Plus, Redo2, Shapes, Slash, Square, StickyNote, Trash2, Type, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent as ReactMouse, type PointerEvent as ReactPointer } from 'react'
+import { flushSync } from 'react-dom'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Menu } from '@/components/ui/Menu'
 import { closeDocument } from '@/lib/morph'
@@ -10,13 +11,14 @@ import { PEN_ONLY, PEN_SEEN, keep, keepView, penOnly, read, readKit, readView, t
 import { BoardThings } from './BoardThings'
 import type { Db, DocMeta } from './db'
 import { downloadBlob, fileNameFor } from './download'
-import { PRESSURE_STEP, scaleAbout, simplify, type Affine, type Box, type Page, type Stroke } from './ink'
+import { scaleAbout, type Affine, type Box, type Page, type Stroke } from './ink'
 import { MAX_OBJECTS, MAX_TEXT, fitImage, type PageObject } from './objects'
 import { uid } from './pages'
 import { COLORS, ERASER, MARKER, PEN, toRange } from './penDefaults'
 import { HOLD_MS, PALM_MS, along, settling, shake, tick } from './feel'
 import { AnyColor, SizeBar, Swatch } from './SizeBar'
-import { cachedPath, paintStroke, strokePath } from './render'
+import { Capture, aheadOf, eventsOf, finished, keepPencil } from './capture'
+import { LiveStroke, cachedPath, paintStroke, strokePath } from './render'
 import { useAssetUrls } from './useAssetUrls'
 import { useBoardDoc } from './useBoardDoc'
 import { useStorageHealth } from './useStorageHealth'
@@ -53,7 +55,7 @@ const still = () => typeof window.matchMedia === 'function' && window.matchMedia
 type Pt = [number, number]
 type Trail = { t: number; x: number; y: number }[]
 type Gesture = { id: number } & (
-  | { kind: 'draw'; stroke: Stroke; ahead: number[]; rest: number; from: Pt; snap: { to: Snap; at: Pt; since: number } | null }
+  | { kind: 'draw'; stroke: Stroke; hand: Capture; live: LiveStroke; ahead: number[]; rest: number; from: Pt; snap: { to: Snap; at: Pt; since: number } | null }
   | { kind: 'erase'; gone: Set<string>; last: Pt }
   | { kind: 'shape'; stroke: Stroke; a: Pt; b: Pt }
   | { kind: 'pan'; at: Pt; trail: Trail }
@@ -71,7 +73,7 @@ type Gesture = { id: number } & (
 export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db: Db; owner: string; initialMeta: DocMeta; initialPage: Page }) {
   const showToast = useUiStore((s) => s.showToast)
   const busy = useRef(false)
-  const { meta, page, latest, status, problem, writer, readOnly, change, write, rename } = useBoardDoc(db, owner, initialMeta, initialPage, busy)
+  const { meta, page, latest, status, problem, writer, readOnly, change, catchUp, write, rename } = useBoardDoc(db, owner, initialMeta, initialPage, busy)
   const storage = useStorageHealth()
   const [history] = useState(() => new BoardHistory())
   const [chosenTool, setTool] = useState<BoardTool>(() => (initialPage.strokes.length || initialPage.objects?.length ? 'select' : 'pen'))
@@ -123,6 +125,8 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
   /** Only the view changed since the last frame. */
   const looked = useRef(false)
   /** The last full drawing of the ink: from where, when, and how long it took. */
+  /** The board the ink layer shows now, all of it and nothing else; null when it is not that simple. */
+  const inked = useRef<Page | null>(null)
   const drawn = useRef<{ cam: Camera; at: number; cost: number; later: number }>({ cam: { x: 0, y: 0, z: 1 }, at: 0, cost: 0, later: 0 })
   const motion = useRef(0)
   const goal = useRef<{ z: number; sx: number; sy: number } | null>(null)
@@ -195,6 +199,21 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
       boardChanged.current = false
       const moving = looked.current
       looked.current = false
+      const was = inked.current
+      inked.current = null
+      const all = latest.current.strokes
+      const c0 = drawn.current.cam
+      // A stroke just drawn goes on top of the ones that are there already.
+      const here = !moving && was && c0.x === x && c0.y === y && c0.z === z && !hidden.current.size && !ink.current?.style.transform
+      const only = here && was.strokes.length + 1 === all.length && was.strokes.every((s, i) => s === all[i])
+      const top = only ? ink.current?.getContext('2d') : null
+      if (here && was === latest.current) inked.current = was
+      else if (top) {
+        top.setTransform(z * dpr, 0, 0, z * dpr, -x * z * dpr, -y * z * dpr)
+        paintStroke(top, all.at(-1)!)
+        inked.current = latest.current
+        setLost(false)
+      } else {
       const d = dots.current?.getContext('2d')
       if (d) paintDots(d)
       const d0 = drawn.current
@@ -223,19 +242,24 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
         }
         if (el) el.style.transform = ''
         drawn.current = { cam: cam.current, at: performance.now(), cost: performance.now() - started, later: 0 }
+        if (!hidden.current.size) inked.current = latest.current
         setLost(!seen && latest.current.strokes.length + (latest.current.objects?.length ?? 0) > 0)
+      }
       }
       if (layer.current) layer.current.style.transform = `translate(${-x * z}px, ${-y * z}px) scale(${z})`
       if (zoomEl.current) zoomEl.current.textContent = `${Math.round(z * 100)}%`
     }
     const l = live.current?.getContext('2d')
     const g = gesture.current
-    if (l) {
+    if (l && g?.kind === 'draw' && !g.snap) {
+      l.setTransform(z * dpr, 0, 0, z * dpr, -x * z * dpr, -y * z * dpr)
+      // The few points the browser expects next close the gap between the tip and the ink. They are never kept.
+      g.live.paint(l, g.stroke, g.hand.settled, g.ahead)
+    } else if (l) {
       aim(l)
       if (g?.kind === 'draw' || g?.kind === 'shape') {
         const wide = g.kind === 'draw' && g.snap ? settling(g.snap.since) : 1
-        // The few points the browser expects next close the gap between the tip and the ink. They are never kept.
-        const s = { ...g.stroke, size: g.stroke.size * wide, pts: g.kind === 'draw' && g.ahead.length ? [...g.stroke.pts, ...g.ahead] : g.stroke.pts }
+        const s = { ...g.stroke, size: g.stroke.size * wide }
         if (s.pts.length) paintStroke(l, s, strokePath(s))
         if (wide > 1 && !frame.current) frame.current = requestAnimationFrame(() => painter.current())
       } else if (g?.kind === 'box') {
@@ -373,6 +397,8 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
     }
     if (first) cam.current = readView(initialMeta.id) ?? fitTo(contentBox(scene()), w, h)
     boardChanged.current = true
+    inked.current = null
+    if (gesture.current?.kind === 'draw') gesture.current.live.again()
     cancelAnimationFrame(frame.current)
     paint()
   })
@@ -380,7 +406,11 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
     resize()
     const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => resize())
     if (stage.current) watch?.observe(stage.current)
+    // Another screen, or the browser's own zoom, can change how many pixels there are and not the size.
+    const later = () => Math.min(3, window.devicePixelRatio || 1) !== size.current.dpr && resize()
+    window.addEventListener('resize', later)
     return () => {
+      window.removeEventListener('resize', later)
       watch?.disconnect()
       cancelAnimationFrame(frame.current)
       cancelAnimationFrame(motion.current)
@@ -392,11 +422,12 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
 
   // --- Changing the board -----------------------------------------------------------
 
-  const show = (next: Scene) => change({ ...latest.current, strokes: next.strokes, objects: next.objects, rev: latest.current.rev + 1 })
-  const commit = (next: Scene, join?: string) => {
+  const show = (next: Scene, drawn = false) => change({ ...latest.current, strokes: next.strokes, objects: next.objects, rev: latest.current.rev + 1 }, drawn)
+  /** `drawn` when it is only a new stroke: what else shows the board can wait until the pen rests. */
+  const commit = (next: Scene, join?: string, drawn = false) => {
     if (readOnly) return
     history.record(scene(), join)
-    show(next)
+    show(next, drawn)
   }
   const step = (which: 'undo' | 'redo') => {
     if (readOnly) return
@@ -504,7 +535,11 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
     return [e.clientX - r.left, e.clientY - r.top]
   }
   const world = ([sx, sy]: Pt): Pt => [cam.current.x + sx / cam.current.z, cam.current.y + sy / cam.current.z]
-  const pressure = (e: PointerEvent) => (e.pointerType === 'mouse' || !(e.pressure > 0) ? 0.5 : e.pressure)
+  /** The same for many points at once, asking only once where the board is. */
+  const placer = () => {
+    const r = stage.current!.getBoundingClientRect()
+    return (e: { clientX: number; clientY: number }): Pt => world([e.clientX - r.left, e.clientY - r.top])
+  }
 
   const settle = () => {
     shift.current = null
@@ -571,6 +606,26 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
     pinch.current = { a, b, d: Math.max(1, Math.hypot(p[0] - q[0], p[1] - q[1])), mid: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], began: performance.now(), far: 0, trail: [] }
   }
 
+  /** The stroke joins the board. */
+  const keepStroke = (g: Extract<Gesture, { kind: 'draw' }>) => {
+    window.clearTimeout(g.rest)
+    gesture.current = null
+    busy.current = false
+    const s = scene()
+    commit({ ...s, strokes: [...s.strokes, g.snap ? g.stroke : { ...g.stroke, pts: finished(g.stroke.pts, g.stroke.size, 1 / cam.current.z) }] }, undefined, true)
+    draw(true)
+  }
+
+  // Closed with the pen still down: what it wrote is kept as far as it got.
+  const finishLater = useRef(() => {})
+  useLayoutEffect(() => {
+    finishLater.current = () => {
+      const g = gesture.current
+      if (g?.kind === 'draw' && penAt.current === Infinity && g.stroke.pts.length >= 9) keepStroke(g)
+    }
+  })
+  useLayoutEffect(() => () => finishLater.current(), [])
+
   const down = (e: ReactPointer<HTMLDivElement>) => {
     const target = e.target as HTMLElement
     if (target.closest('textarea')) return
@@ -594,6 +649,11 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
       drop()
     }
     stop()
+    // The lift of the last stroke never came. It is kept as it was, and this one is not lost to it.
+    if (e.pointerType === 'pen' && gesture.current) {
+      if (gesture.current.kind === 'draw') keepStroke(gesture.current)
+      else drop()
+    }
     if (gesture.current || (e.pointerType === 'mouse' && e.button > 1)) return
     if (e.pointerType === 'pen') {
       penAt.current = Infinity
@@ -631,8 +691,10 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
     }
     if (tool !== 'select') {
       const marker = tool === 'highlighter'
-      const stroke: Stroke = { id: uid(), tool: marker ? 'highlighter' : 'pen', color: marker ? kit.highlighter : kit.pen, size: marker ? kit.marker : kit.size, pts: tool === 'shape' ? [] : [...at, pressure(e.nativeEvent)] }
-      gesture.current = tool === 'shape' ? { id, kind: 'shape', stroke, a: at, b: at } : { id, kind: 'draw', stroke, ahead: [], rest: 0, from: s, snap: null }
+      const hand = new Capture(1 / z, e.pointerType === 'pen')
+      hand.add({ x: at[0], y: at[1], pressure: e.pressure, at: e.timeStamp })
+      const stroke: Stroke = { id: uid(), tool: marker ? 'highlighter' : 'pen', color: marker ? kit.highlighter : kit.pen, size: marker ? kit.marker : kit.size, pts: tool === 'shape' ? [] : hand.pts }
+      gesture.current = tool === 'shape' ? { id, kind: 'shape', stroke, a: at, b: at } : { id, kind: 'draw', stroke, hand, live: new LiveStroke(), ahead: [], rest: 0, from: s, snap: null }
       return draw()
     }
     if (target.closest('[data-handle]') && box.current) {
@@ -680,14 +742,16 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
     const at = world(s)
     const g = gesture.current
     if (!g) {
+      // A pen held over the glass is about to write, and its hand about to rest.
+      if (e.pointerType === 'pen' && !e.buttons) penAt.current = performance.now()
       if (!TIPPED.includes(tool) || e.pointerType === 'touch') return
       hover.current = at
       return draw()
     }
     if (g.id !== e.pointerId) return
     // A fast pen reports several points per event; skipping them would make strokes polygonal.
-    const several = e.nativeEvent.getCoalescedEvents?.() ?? []
-    const points = several.length ? several : [e.nativeEvent]
+    const points = eventsOf(e.nativeEvent)
+    const place = placer()
     switch (g.kind) {
       case 'pan':
         look({ ...cam.current, x: cam.current.x - (s[0] - g.at[0]) / cam.current.z, y: cam.current.y - (s[1] - g.at[1]) / cam.current.z })
@@ -700,8 +764,11 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
           g.stroke = { ...g.stroke, pts: snapPoints(stretch(g.snap.to, g.snap.at, at)) }
           return draw()
         }
-        for (const q of points) g.stroke.pts.push(...world(local(q)), pressure(q))
-        g.ahead = e.pointerType === 'mouse' ? [] : (e.nativeEvent.getPredictedEvents?.() ?? []).slice(0, 2).flatMap((q) => [...world(local(q)), pressure(q)])
+        for (const q of points) {
+          const [x, y] = place(q)
+          g.hand.add({ x, y, pressure: q.pressure, at: q.timeStamp })
+        }
+        g.ahead = aheadOf(e.nativeEvent, g.stroke.pts, place)
         if (!g.rest || Math.hypot(s[0] - g.from[0], s[1] - g.from[1]) > shake(e.pointerType)) {
           g.from = s
           window.clearTimeout(g.rest)
@@ -709,7 +776,7 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
         }
         return draw()
       case 'erase':
-        for (const q of points) rub(g, world(local(q)))
+        for (const q of points) rub(g, place(q))
         hover.current = at
         return draw()
       case 'shape':
@@ -753,7 +820,15 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
       if (!g) busy.current = false
       return
     }
-    if (cancelled) return drop()
+    // The system can take a pen away in the middle of a letter. What it wrote is writing, and stays.
+    if (cancelled && !(g.kind === 'draw' && e.pointerType === 'pen' && g.stroke.pts.length >= 9)) return drop()
+    if (g.kind === 'draw') {
+      if (!cancelled && !g.snap) {
+        const [x, y] = world(local(e))
+        g.hand.add({ x, y, pressure: 0, at: e.timeStamp })
+      }
+      return keepStroke(g)
+    }
     gesture.current = null
     busy.current = false
     const s = scene()
@@ -761,10 +836,6 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
       case 'pan':
         stage.current?.removeAttribute('data-panning')
         return coast(g.trail)
-      case 'draw':
-        window.clearTimeout(g.rest)
-        commit({ ...s, strokes: [...s.strokes, g.snap ? g.stroke : { ...g.stroke, pts: simplify(g.stroke.pts, 0.25 / cam.current.z, PRESSURE_STEP) }] })
-        return draw(true)
       case 'erase':
         hidden.current = NONE
         if (g.gone.size) commit({ ...s, strokes: s.strokes.filter((k) => !g.gone.has(k.id)) })
@@ -815,7 +886,11 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
     const wheel = (e: WheelEvent) => onWheel(e)
     // React listens passively, and then the browser would zoom the whole page.
     el.addEventListener('wheel', wheel, { passive: false })
-    return () => el.removeEventListener('wheel', wheel)
+    const free = keepPencil(el, () => WRITES.includes(el.dataset.tool as BoardTool), () => gesture.current !== null)
+    return () => {
+      free()
+      el.removeEventListener('wheel', wheel)
+    }
   }, [])
 
   // --- Keys, paste and drop ---------------------------------------------------------
@@ -825,12 +900,14 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
     if (e.detail === 0 && e.currentTarget instanceof HTMLElement) e.currentTarget.blur()
   }
   const choose = (next: BoardTool) => {
+    catchUp()
     ;(document.activeElement as HTMLElement | null)?.closest('textarea')?.blur()
     setTool(next)
     hover.current = null
     if (next !== 'select') setSelected(NONE)
   }
   const onKey = useEffectEvent((e: KeyboardEvent) => {
+    catchUp()
     const el = e.target as HTMLElement | null
     if (e.defaultPrevented || e.isComposing || document.querySelector('[role=menu], [aria-modal=true]')) return
     if (el?.matches?.('input, textarea')) {
@@ -967,7 +1044,10 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
         : problem
 
   return (
-    <div className="brd">
+    <div className="brd" onPointerDownCapture={(e) => {
+      // A press on a button sees the board as it is, and not as it was before the last word.
+      if (!stage.current?.contains(e.target as Node)) flushSync(catchUp)
+    }}>
       <div
         ref={stage}
         className="brd-stage"

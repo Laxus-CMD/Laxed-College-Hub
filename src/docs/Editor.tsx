@@ -1,5 +1,5 @@
 import { ArrowLeft, ChevronDown, ChevronUp, Copy, Download, FileText, Plus, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { flushSync } from 'react-dom'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Field'
@@ -20,6 +20,7 @@ import { PALM_MS, tick as tap } from './feel'
 import './notebook.css'
 import { loadDocument, addPage, duplicatePage, insertPage, insertPages, uid, movePage, removePage, savePage, setCurrentPage } from './pages'
 import { describeError } from './errors'
+import { PenRest } from './penRest'
 import { useStorageHealth } from './useStorageHealth'
 import { useWriterLock } from './useWriterLock'
 import { ImageRefused, prepareImage, putAsset } from './assets'
@@ -62,6 +63,19 @@ const TEMPLATE_LABEL: Record<Template, string> = {
   cornell: 'Cornell',
 }
 
+/** Whether everything is saved. A stroke changes only this, not the whole editor around it. */
+function SavedMark({ status, unsaved }: { status: Status; unsaved: Ref<(waiting: boolean) => void> }) {
+  const [waiting, setWaiting] = useState(false)
+  useImperativeHandle(unsaved, () => setWaiting, [])
+  const saved = status === 'saved' && !waiting
+  return (
+    <div className="nb-saved" title={saved ? 'Saved on this device' : undefined}>
+      {saved && <CheckCheck size={16} />}
+      {status !== 'failed' && <span role="status">{saved ? 'Saved on this device' : 'Saving…'}</span>}
+    </div>
+  )
+}
+
 /**
  * The editor shell (subphase 3.2): title, page rail and page actions around one paper page. Drawing arrives in 3.3.
  *
@@ -93,6 +107,18 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
   const controls = useRef<InkControls>(null)
   const latest = useRef(new Map<string, Page>())
   const queued = useRef(new Set<string>())
+  /** Pages that are gone. What was still being written on one is not saved, but comes back with it if the delete is undone. */
+  const deleted = useRef(new Set<string>())
+  /** Says in the header, and only there, that something is not saved yet. */
+  const unsaved = useRef<(waiting: boolean) => void>(null)
+  /** A hand is on the page. */
+  const busy = useRef(false)
+  const setBusy = useCallback((on: boolean) => {
+    busy.current = on
+  }, [])
+  /** Strokes that are on the page and in `latest`, but not yet in what React shows, nor on their way to the database. */
+  const resting = useRef(new Set<string>())
+  const [rest] = useState(() => new PenRest(300))
   const jobs=useRef<Array<()=>Promise<void>>>([])
   const running=useRef(false)
   const failed=useRef(false)
@@ -178,6 +204,7 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
   },[owner])
   const commit=(job:()=>Promise<void>)=>{
     if(readOnly)return Promise.resolve(false)
+    settle()
     jobs.current.push(job)
     if(failed.current)return Promise.resolve(false)
     return drain().then(()=>!failed.current)
@@ -187,15 +214,67 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
     versions.current.set(next.id,next.rev)
   }
 
-  /** After a stroke, erase, undo or redo: show it now, and save the newest version of that page once. */
-  const onInk = (next: Page) => {
-    setPages((p) => p.map((x) => (x.id === next.id ? next : x)))
+  /** Shows and saves the strokes that were waiting for the pen to rest. Anything that reads the pages does this first. */
+  const settle = () => {
+    rest.cancel()
+    const ids = [...resting.current]
+    resting.current.clear()
+    for (const id of ids) onInk(latest.current.get(id)!)
+  }
+  const settleLater = useRef(settle)
+  /** Whether Undo was on when the editor last rendered. */
+  const undoable = useRef(false)
+  useLayoutEffect(() => {
+    settleLater.current = settle
+    undoable.current = history.canUndo
+  })
+  useEffect(() => {
+    const hidden = () => document.visibilityState === 'hidden' && settleLater.current()
+    const now = () => settleLater.current()
+    const warn = (e: BeforeUnloadEvent) => {
+      if (resting.current.size) e.preventDefault()
+    }
+    window.addEventListener('beforeunload', warn)
+    window.addEventListener('pagehide', now)
+    document.addEventListener('visibilitychange', hidden)
+    return () => {
+      window.removeEventListener('beforeunload', warn)
+      window.removeEventListener('pagehide', now)
+      document.removeEventListener('visibilitychange', hidden)
+    }
+  }, [])
+  // Before the lock lets go, so the last stroke is on its way before another tab may write.
+  useLayoutEffect(() => () => {
+    controls.current?.finish()
+    settleLater.current()
+  }, [])
+
+  /**
+   * After a stroke, erase, undo or redo: show it now, and save the newest version of that page once. A stroke just
+   * `drawn` is on the canvas already, so the rest of the screen and the database wait until the pen rests: the next letter
+   * should not begin while they work.
+   */
+  const onInk = (next: Page, drawn = false) => {
     latest.current.set(next.id, next)
+    if (deleted.current.has(next.id)) return
+    if (drawn) {
+      resting.current.add(next.id)
+      // Undo has to be there to be pressed right after the first stroke.
+      if (!undoable.current) tick((n) => n + 1)
+      unsaved.current?.(true)
+      rest.later(() => settleLater.current(), () => busy.current)
+      return
+    }
+    resting.current.delete(next.id)
+    unsaved.current?.(false)
+    setPages((p) => p.map((x) => (x.id === next.id ? next : x)))
     tick((n) => n + 1)
     if (queued.current.has(next.id)) return // a save for this page is already waiting; it will read the newest copy
     queued.current.add(next.id)
     void commit(async () => {
       queued.current.delete(next.id)
+      // Deleted while this waited: a save that can never work would hold up all the ones after it.
+      if (deleted.current.has(next.id)) return
       await persist(latest.current.get(next.id)!)
     })
   }
@@ -242,6 +321,7 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
   const exportAs = async (kind: 'pdf' | 'backup') => {
     setExporting(kind)
     try {
+      settle()
       await chain.current
       if(failed.current||jobs.current.length)return
       if (kind === 'pdf') {
@@ -264,6 +344,7 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
 
   const goTo = (i: number) => {
     if (i < 0 || i >= pages.length || i === index) return
+    settle()
     setMeta((m) => ({ ...m, current: i }))
     if (!readOnly) void commit(() => setCurrentPage(db, meta.id, i))
   }
@@ -301,14 +382,20 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
     const gone = page
     const at = index
     void commit(async () => {
-      setMeta(await removePage(db, meta.id, gone.id))
+      const left = await removePage(db, meta.id, gone.id)
+      deleted.current.add(gone.id)
+      if (resting.current.delete(gone.id) && !resting.current.size) unsaved.current?.(false)
+      setMeta(left)
       setPages((p) => p.filter((x) => x.id !== gone.id))
       showToast({
         message: `Page ${at + 1} deleted.`,
         undo: () =>
           void commit(async () => {
-            setMeta(await insertPage(db, meta.id, at, gone))
-            setPages((p) => [...p.slice(0, at), gone, ...p.slice(at)])
+            const back = latest.current.get(gone.id) ?? gone
+            setMeta(await insertPage(db, meta.id, at, back))
+            versions.current.set(back.id, back.rev)
+            deleted.current.delete(back.id)
+            setPages((p) => [...p.slice(0, at), back, ...p.slice(at)])
           }),
       })
     })
@@ -439,6 +526,7 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
   // Page Up and Page Down turn pages, except while typing in a field.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      settle()
       if(e.key==='Escape'){focus(false);if(typeof matchMedia!=='undefined'&&matchMedia('(max-width:850px)').matches)toggleRail(false)}
       if ((e.target as HTMLElement | null)?.matches('input, textarea, select, [contenteditable]')) return
       if(!frozen&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
@@ -475,9 +563,9 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
   }, [status])
 
   return (
-    <div className={cn('nb-shell',rail&&!focusMode&&'nb-expanded',focusMode&&'nb-focus')} data-tone={paperTone}>
+    <div onPointerDownCapture={e=>{if(resting.current.size&&!(e.target as Element).closest('.nb-paper'))flushSync(settle)}} className={cn('nb-shell',rail&&!focusMode&&'nb-expanded',focusMode&&'nb-focus')} data-tone={paperTone}>
       <header className="nb-header">
-        <IconButton label="Back to notes" onClick={async () => {await chain.current;if(!failed.current&&!jobs.current.length)closeDocument(meta.id)}}>
+        <IconButton label="Back to notes" onClick={async () => {settle();await chain.current;if(!failed.current&&!jobs.current.length)closeDocument(meta.id)}}>
           <ArrowLeft className="size-4" aria-hidden="true" />
         </IconButton>
         
@@ -495,10 +583,7 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
           }}
         />
         
-        <div className="nb-saved" title={status==='saved'?'Saved on this device':undefined}>
-        {status==='saved'&&<CheckCheck size={16}/>}
-        {status!=='failed'&&<span role="status">{status==='saved'?'Saved on this device':'Saving…'}</span>}
-        </div>
+        <SavedMark status={status} unsaved={unsaved}/>
         <div className="nb-row nb-mobile">
         <IconButton label="Undo edit" disabled={frozen||!history.canUndo} onClick={()=>controls.current?.undo()}><Undo2 size={18}/></IconButton>
         <IconButton label="Redo edit" disabled={frozen||!history.canRedo} onClick={()=>controls.current?.redo()}><Redo2 size={18}/></IconButton>
@@ -510,7 +595,7 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
           <IconButton label="Next page" disabled={index===pages.length-1} onClick={()=>turn(index+1)}><ChevronRight size={17}/></IconButton>
           <IconButton label="Bookmark page" aria-pressed={bookmarks.includes(page.id)} onClick={bookmark}><Bookmark size={16} fill={bookmarks.includes(page.id)?'currentColor':'none'}/></IconButton>
           <span className="nb-rule"/>
-          <Button size="sm" disabled={readOnly||importing||status!=="saved"} onClick={()=>void add()}><Plus size={16}/>Add page</Button>
+          <Button size="sm" disabled={readOnly||importing||status==='failed'} onClick={()=>void add()}><Plus size={16}/>Add page</Button>
           <IconButton label="Page settings" aria-expanded={panel==='page'} onClick={()=>openPanel(panel==='page'?null:'page')}><SlidersHorizontal size={17}/></IconButton>
         </div>
         <IconButton label={focusMode?'Exit focus':'Focus on page'} className="nb-desktop" onClick={()=>focus(!focusMode)}>{focusMode?<Minimize2 size={17}/>:<Maximize2 size={17}/>}</IconButton>
@@ -645,7 +730,7 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
              pair.current=null;pinch.current=null
            }}>
             {continuous?<div className="nb-reading" style={{width:'min('+zoom*100+'%, '+size.w*zoom+'px)'}}>{pages.map((item,i)=><button type="button" key={item.id} data-page={item.id} aria-label={'Edit page '+(i+1)} onClick={()=>{choose(i);readContinuously(false)}}><Preview db={db} page={item}/></button>)}</div>:<div ref={sheet} data-id={page.id} className="nb-paper" style={{width:'min('+zoom*100+'%, '+size.w*zoom+'px)'}} inert={frozen||undefined}>
-             <InkSurface key={page.id} db={db} page={page} history={history} pen={pen} onCommit={onInk} controls={controls} onSelect={setSelected} onText={setText} onPen={penSeen}/>
+             <InkSurface key={page.id} db={db} page={page} history={history} pen={pen} onCommit={onInk} onBusy={setBusy} controls={controls} onSelect={setSelected} onText={setText} onPen={penSeen}/>
             </div>}
           </main>
           <div hidden={continuous} className="nb-toolwrap" inert={frozen||undefined}>

@@ -580,6 +580,16 @@ body:has(.brd-foot) .toast {
 .ink-word:hover {
   background: var(--color-fill);
 }
+.ink-root {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.ink-root textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
 .ink-nib {
   position: absolute;
   top: 0;
