@@ -1,29 +1,20 @@
-import {useTaskStore} from '@/store/scoped'
-import {useUiStore} from '@/store/useUiStore'
+import { AlertCircle, ChevronDown, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { AlertCircle, Check, ChevronDown, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
-import { Dot, Pill } from '@/components/ui/Chip'
-import { Input, Select } from '@/components/ui/Field'
-import { FilterChip } from '@/components/ui/Tabs'
+import { Dot } from '@/components/ui/Chip'
+import { Input } from '@/components/ui/Field'
+import { signed, trim } from '@/features/grades/format'
+import { GoalPicker, GradeTrack, type Goal } from '@/features/grades/GradeTrack'
+import { DEFAULT_TOTAL, GRADE_POINTS, minPercentFor, neededAverage, percentToGrade, projectFinal, scorePercent, summarize, totalProblem } from '@/features/grades/gradeMath'
+import { Reveal, Rolling, ScoreRing } from '@/features/grades/parts'
+import { ScaleEditor } from '@/features/grades/ScaleEditor'
+import { useCourseGrades } from '@/features/grades/useCourseGrades'
 import { cn } from '@/lib/cn'
-import {
-  DEFAULT_TOTAL,
-  GRADE_POINTS,
-  minPercentFor,
-  neededAverage,
-  percentToGrade,
-  projectFinal,
-  scorePercent,
-  summarize,
-  totalProblem,
-} from '@/features/grades/gradeMath'
 import { deleteComponent, restoreComponent, type RemovedComponent } from '@/store/actions'
-import { useGradeStore, useScheduleStore } from '@/store/scoped'
+import { useGradeStore, useScheduleStore, useTaskStore } from '@/store/scoped'
+import { useUiStore } from '@/store/useUiStore'
 import type { GradeComponent } from '@/types'
 
-const trim = (n: number) => String(Number(n.toFixed(1)))
-const parse = (v: string): number | null => (v === '' || Number.isNaN(Number(v)) ? null : Number(v))
 const TARGETS = GRADE_POINTS.filter((g) => g > 0)
 
 type Field = 'weight' | 'score' | 'total'
@@ -74,8 +65,8 @@ function NumberField({
   onDone: () => void
 }) {
   return (
-    <div className="flex w-[6.5rem] flex-col gap-1">
-      <label htmlFor={id} className="text-xs font-medium text-muted">
+    <div className="flex min-w-0 flex-1 flex-col gap-1 sm:w-[6.5rem] sm:flex-none">
+      <label htmlFor={id} className="truncate text-xs font-medium text-muted">
         {label}
       </label>
       <div className="relative">
@@ -107,8 +98,9 @@ function NumberField({
   )
 }
 
-export function CourseGradesTab() {
-  const tasks=useTaskStore(s=>s.tasks)
+export function CourseGradesTab({ picked, onPick }: { picked: string; onPick: (courseId: string) => void }) {
+  const tasks = useTaskStore((s) => s.tasks)
+  const grades = useCourseGrades()
   const courses = useScheduleStore((s) => s.courses)
   const allComponents = useGradeStore((s) => s.components)
   const scale = useGradeStore((s) => s.scale)
@@ -116,10 +108,7 @@ export function CourseGradesTab() {
   const addComponent = useGradeStore((s) => s.addComponent)
   const updateComponent = useGradeStore((s) => s.updateComponent)
   const setTarget = useGradeStore((s) => s.setTarget)
-  const setScaleMin = useGradeStore((s) => s.setScaleMin)
-  const resetScale = useGradeStore((s) => s.resetScale)
 
-  const [picked, setPicked] = useState<string>('')
   const [whatIf, setWhatIf] = useState<Record<string, number>>({})
   /** What the student is typing, by "componentId:field". Lets a box be blank or wrong while they edit. */
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -213,145 +202,147 @@ export function CourseGradesTab() {
       setDrafts(({ [key]: _gone, ...rest }) => rest)
     }
   }
-  /** Escape closes the editor and puts the keyboard back on the row. */
-  const closeOnEscape = (c: GradeComponent) => (e: KeyboardEvent) => {
-    if (e.key !== 'Escape') return
-    e.stopPropagation()
+  /** Closing puts the keyboard back on the row. */
+  const close = (c: GradeComponent) => {
     setOpen(null)
     document.getElementById(`toggle-${c.id}`)?.focus()
   }
+  const closeOnEscape = (c: GradeComponent) => (e: KeyboardEvent) => {
+    if (e.key !== 'Escape') return
+    e.stopPropagation()
+    close(c)
+  }
 
-  // Course bar: earned, lost and still open, as parts of all the weight entered.
-  const whole = Math.max(summary.totalWeight, 0.0001)
-  const earned = Math.max(0, summary.earnedPoints)
-  const lost = Math.max(0, summary.gradedWeight - summary.earnedPoints)
-  const part = (n: number) => `${Math.min(100, (n / whole) * 100)}%`
+  // The track: everything as a percent of all the weight entered, like the final grade itself.
+  const whole = summary.totalWeight
+  const goals: Goal[] = TARGETS.map((g) => {
+    const min = minPercentFor(g, scale)
+    const n = neededAverage(usable, min)
+    const won = n.status === 'locked' || (n.status === 'complete' && n.finalPercent >= min)
+    return { grade: g, min, state: won ? 'safe' : n.status === 'impossible' || n.status === 'complete' ? 'gone' : 'open' }
+  })
 
   return (
     <>
-      <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Course">
-        {courses.map((c) => (
-          <FilterChip
+      <div className="no-bar -mx-1 mb-5 flex gap-1.5 overflow-x-auto p-1 sm:flex-wrap" role="group" aria-label="Course">
+        {grades.map(({ course: c, auto: g }) => (
+          <button
             key={c.id}
-            pressed={c.id === course.id}
+            type="button"
+            aria-pressed={c.id === course.id}
+            ref={c.id === course.id ? intoView : undefined}
             onClick={() => {
-              setPicked(c.id)
+              onPick(c.id)
               setWhatIf({})
               setRemoved(null)
               setOpen(null)
             }}
+            className={cn(
+              'motion-press flex h-11 shrink-0 cursor-pointer items-center gap-2.5 rounded-full border px-4 text-sm font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-200 active:scale-[0.97]',
+              c.id === course.id ? 'border-line bg-surface text-ink shadow-thumb' : 'border-transparent text-muted hover:bg-fill hover:text-ink',
+            )}
           >
             <Dot color={c.color} />
             {c.code}
-          </FilterChip>
+            <span className="text-muted tabular-nums">{g === null ? '–' : g.toFixed(1)}</span>
+          </button>
         ))}
       </div>
 
-      {/* Standing: where the student is now, and what is still open. */}
-      <section aria-label="Current grade" className="rounded-2xl border border-line bg-surface shadow-card">
-        <div className="grid grid-cols-[minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
-          <div className="p-5 sm:p-6">
-            <p className="text-[13px] font-medium text-muted">Current standing</p>
+      {/* Standing: where the student is now, what is still open, and what the grade they want takes. */}
+      <section aria-label="Current grade" className="rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-7">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-x-10 gap-y-7 lg:grid-cols-2">
+          <div>
+            <p className="text-[13px] text-muted">Current standing</p>
             {summary.average === null ? (
               <>
-                <div className="mt-1 text-[52px] leading-none font-light tracking-[-0.04em] text-faint">--</div>
-                <p className="mt-2 text-[13px] text-muted">Enter points earned to see your standing.</p>
+                <div className="mt-1 text-[64px] leading-none font-light tracking-[-0.045em] text-faint max-sm:text-[56px]">--</div>
+                <p className="mt-3 text-[13px] text-muted">Enter points earned to see your standing.</p>
               </>
             ) : (
               <>
-                <div className="mt-1 flex flex-wrap items-baseline gap-3">
-                  <div className="text-[52px] leading-none font-light tracking-[-0.04em] tabular-nums">{summary.average.toFixed(1)}%</div>
-                  {grade !== null ? <Pill className="text-xs">{grade.toFixed(1)}</Pill> : null}
+                <div className="mt-1 flex items-baseline gap-4">
+                  <Rolling value={summary.average} digits={1} suffix="%" className="text-[64px] leading-none font-light tracking-[-0.045em] max-sm:text-[56px]" />
+                  {grade !== null ? <span className="text-[28px] leading-none font-semibold tracking-[-0.02em] text-accent tabular-nums">{grade.toFixed(1)}</span> : null}
                 </div>
-                <p className="mt-2 text-[13px] text-muted">
-                  Average across graded work · {graded} of {usable.length} graded
+                <p className="mt-3 flex items-center gap-2 text-[13px] text-muted">
+                  {/* The same mark as on the track below. */}
+                  <i className="size-3.5 shrink-0 rounded-full border-[3.5px] border-accent-fill bg-surface" aria-hidden="true" />
+                  Average so far, {graded} of {usable.length} graded
                 </p>
               </>
             )}
             {held.length ? <p className="mt-1 text-[13px] text-warn">Leaves out {heldNames} until the box marked in red is fixed.</p> : null}
-
-            {summary.totalWeight > 0 ? (
-              <>
-                <div
-                  className="mt-5 flex h-2 gap-0.5 overflow-hidden rounded-full"
-                  role="img"
-                  // Said from the same figures as the three shown below it.
-                  aria-label={`Locked in ${trim(summary.earnedPoints)} of ${trim(summary.totalWeight)} points, graded ${trim(summary.gradedWeight)} percent, remaining ${trim(summary.remainingWeight)} percent`}
-                >
-                  <i className="block h-full rounded-full bg-accent-fill transition-[width] duration-500 ease-(--ease-apple)" style={{ width: part(earned) }} />
-                  {lost > 0.0001 ? (
-                    <i className="block h-full rounded-full bg-accent-fill/30 transition-[width] duration-500 ease-(--ease-apple)" style={{ width: part(lost) }} />
-                  ) : null}
-                  <i className="block h-full flex-1 rounded-full bg-fill-strong" />
-                </div>
-                <dl className="mt-3 grid grid-cols-3 gap-3 text-[13px]">
-                  <Stat label="Locked in" value={`${trim(summary.earnedPoints)} of ${trim(summary.totalWeight)}`} dot="var(--color-accent-fill)" />
-                  <Stat label="Graded" value={`${trim(summary.gradedWeight)}%`} dot="color-mix(in srgb, var(--color-accent-fill) 30%, transparent)" />
-                  <Stat label="Remaining" value={`${trim(summary.remainingWeight)}%`} dot="var(--color-fill-strong)" />
-                </dl>
-              </>
-            ) : null}
           </div>
 
-          <div className="flex flex-col gap-3 border-t border-line p-5 sm:p-6 md:border-t-0 md:border-l">
-            <label className="flex flex-col gap-1.5 text-[13px] font-medium text-muted">
-              Grade I want
-              <Select className="h-11" value={String(target)} onChange={(e) => setTarget(course.id, Number(e.target.value))}>
-                {TARGETS.map((g) => (
-                  <option key={g} value={g}>
-                    {g.toFixed(1)} ({minPercentFor(g, scale)}% and up)
-                  </option>
-                ))}
-              </Select>
-            </label>
-            <div className="rounded-xl bg-fill px-4 py-3.5 text-[14px] leading-relaxed" role="status">
+          <div>
+            <GoalPicker goals={goals} value={target} onChange={(g) => setTarget(course.id, g)} />
+            <div className="mt-3 text-[15px] leading-relaxed [&_b]:font-semibold [&_b]:tabular-nums" role="status">
               {held.length ? (
                 <p>
-                  Fix the box marked in red for <b className="font-semibold">{heldNames}</b> to see what you need on the rest.
+                  Fix the box marked in red for <b>{heldNames}</b> to see what you need on the rest.
                 </p>
               ) : need.status === 'empty' ? (
-                <p className="text-muted">Add components with weights to see your grade.</p>
+                <p className="text-muted">Add components with weights to see what it takes.</p>
               ) : need.status === 'complete' ? (
                 <p>
-                  All components are graded. Final grade <b className="font-semibold">{need.finalPercent.toFixed(1)}%</b>, which is{' '}
-                  <b className="font-semibold">{percentToGrade(need.finalPercent, scale).toFixed(1)}</b>.
+                  All components are graded. Final grade <b>{need.finalPercent.toFixed(1)}%</b>, which is <b>{percentToGrade(need.finalPercent, scale).toFixed(1)}</b>.
                 </p>
               ) : need.status === 'locked' ? (
                 <p>
-                  Locked in. You already have enough for <b className="font-semibold">{target.toFixed(1)}</b>.
+                  Locked in. You already have enough for <b>{target.toFixed(1)}</b>.
                 </p>
               ) : need.status === 'impossible' ? (
                 <p>
-                  Out of reach: even 100% on everything left gives <b className="font-semibold">{need.bestPossible.toFixed(1)}%</b>.
+                  Out of reach: even 100% on everything left gives <b>{need.bestPossible.toFixed(1)}%</b>.
                 </p>
               ) : (
                 <p>
-                  You need an average of <b className="font-semibold tabular-nums">{need.average.toFixed(1)}%</b> on the remaining{' '}
-                  {trim(need.remainingWeight)}% of the grade.
+                  You need an average of <b>{need.average.toFixed(1)}%</b> on the remaining {trim(need.remainingWeight)}% of the grade.
                 </p>
               )}
             </div>
           </div>
         </div>
+
+        {whole > 0 ? (
+          <div className="mt-8">
+            <GradeTrack
+              floor={(summary.earnedPoints / whole) * 100}
+              ceiling={((summary.earnedPoints + summary.remainingWeight) / whole) * 100}
+              now={summary.average === null ? null : baseline}
+              tryout={touched ? projected : null}
+              goals={goals}
+              target={target}
+              // Said from the same figures as the three shown below it.
+              label={`Locked in ${trim(summary.earnedPoints)} of ${trim(summary.totalWeight)} points, graded ${trim(summary.gradedWeight)} percent, remaining ${trim(summary.remainingWeight)} percent`}
+            />
+            <dl className="mt-4 flex flex-wrap gap-x-10 gap-y-3">
+              <Stat label="Locked in" value={`${trim(summary.earnedPoints)} of ${trim(summary.totalWeight)}`} swatch="bg-accent-fill" />
+              <Stat label="Remaining" value={`${trim(summary.remainingWeight)}%`} swatch="open-work" />
+              <Stat label="Graded" value={`${trim(summary.gradedWeight)}%`} />
+            </dl>
+          </div>
+        ) : null}
       </section>
 
       <div className="mt-5 grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <section aria-label="Components" className="rounded-2xl border border-line bg-surface shadow-card p-2 sm:p-3">
-          <div className="flex min-h-11 items-center justify-between gap-3 px-3 pt-2 pb-1">
-            <h3 className="text-[15px] font-semibold tracking-[-0.01em]">{course.code} components</h3>
-            <Button size="sm" variant="ghost" onClick={add}>
+        <section aria-label="Components" className="rounded-2xl border border-line bg-surface p-2 shadow-card sm:p-4">
+          <div className="flex min-h-11 items-center justify-between gap-3 px-3 pt-2 pb-2">
+            <h2 className="text-[15px] font-semibold tracking-[-0.01em]">Components</h2>
+            <Button size="sm" variant="tinted" lively onClick={add}>
               <Plus className="size-4" aria-hidden="true" />
               Add component
             </Button>
           </div>
 
           {components.length === 0 && !removed ? (
-            <p className="px-3 py-4 text-muted">No components yet. Add quizzes, exams and projects with their weights.</p>
+            <p className="px-6 pt-8 pb-12 text-center text-[15px] text-balance text-muted">Add quizzes, exams and projects with their weights, as on your syllabus.</p>
           ) : (
             <ul className="flex flex-col gap-0.5">
               {withRemoved(components, removed).map((c) => {
                 if (c === 'removed') return <RemovedRow key="removed" removed={removed!} undoRef={undoRef} onUndo={undo} />
-                const assessment=tasks.find(t=>t.study?.grade===c.id)
+                const assessment = tasks.find((t) => t.study?.grade === c.id)
                 const name = c.name.trim() || 'component'
                 const title = c.name.trim() || 'Untitled component'
                 const resultId = `result-${c.id}`
@@ -374,48 +365,46 @@ export function CourseGradesTab() {
                       aria-controls={`edit-${c.id}`}
                       aria-label={spoken}
                       onClick={() => setOpen(isOpen ? null : c.id)}
-                      className="grid w-full cursor-pointer grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-x-3 rounded-2xl px-3 py-3 text-left"
+                      className="grid w-full cursor-pointer grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-x-3.5 rounded-2xl px-3 py-3 text-left"
                     >
-                      <StatusIcon state={bad ? 'fix' : percent === null ? 'pending' : 'done'} />
+                      {bad ? (
+                        <span className="grid size-9 place-items-center rounded-full bg-bad/10 text-bad" aria-hidden="true">
+                          <AlertCircle className="size-[18px]" />
+                        </span>
+                      ) : (
+                        <ScoreRing percent={percent} />
+                      )}
                       <span className="min-w-0">
                         <span className={cn('block truncate text-[15px] font-medium', !c.name.trim() && 'text-faint')}>{title}</span>
-                        <span className="block text-xs text-muted tabular-nums">{trim(c.weight)}% of grade</span>
+                        <span className="block text-[13px] text-muted tabular-nums">{trim(c.weight)}% of grade</span>
                       </span>
-                      <span className="flex items-center gap-3 text-right">
-                        <span className="flex flex-col items-end">
-                          {bad ? (
-                            <span className="text-[13px] font-medium text-bad">Needs a fix</span>
-                          ) : percent === null ? (
-                            <span className="text-[13px] text-muted">Pending</span>
-                          ) : (
-                            <>
-                              <span className="text-[15px] font-semibold tabular-nums">{trim(percent)}%</span>
-                              <span className="text-xs text-muted tabular-nums">{score}</span>
-                            </>
-                          )}
-                        </span>
-                        <span
-                          className={cn(
-                            'w-14 rounded-full py-1 text-center text-[13px] font-semibold tabular-nums',
-                            points === null ? 'text-faint' : 'bg-accent-fill/12 text-accent',
-                          )}
-                        >
-                          {points === null ? '—' : `+${trim(points)}`}
-                        </span>
-                        <ChevronDown className={cn('size-4 text-faint transition-transform duration-300', isOpen && 'rotate-180')} aria-hidden="true" />
-                      </span>
-                      {/* How the score went, at a glance. Pending work stays an empty track. */}
-                      <span className="col-span-3 mt-2.5 block h-[3px] overflow-hidden rounded-full bg-fill-strong" aria-hidden="true">
-                        <i
-                          className={cn('block h-full rounded-full transition-[width] duration-500 ease-(--ease-apple)', bad ? 'bg-bad/60' : 'bg-accent-fill')}
-                          style={{ width: `${percent === null ? 0 : Math.min(100, Math.max(0, percent))}%` }}
-                        />
+                      <span className="flex items-center text-right">
+                        {bad ? (
+                          <span className="text-[13px] font-medium text-bad">Needs a fix</span>
+                        ) : percent === null ? (
+                          <span className="text-[13px] text-muted">Pending</span>
+                        ) : (
+                          <>
+                            <span className="flex flex-col">
+                              <span className="text-[17px] leading-snug font-semibold tabular-nums">{trim(percent)}%</span>
+                              <span className="text-[13px] text-muted tabular-nums">{score}</span>
+                            </span>
+                            <span className="w-[68px] text-sm font-medium text-accent tabular-nums max-sm:hidden">+{trim(points!)}</span>
+                          </>
+                        )}
+                        <ChevronDown className={cn('ml-4 size-4 text-faint transition-transform duration-300 max-sm:ml-2.5', isOpen && 'rotate-180')} aria-hidden="true" />
                       </span>
                     </button>
 
-                    {isOpen ? (
-                      <div id={`edit-${c.id}`} className="animate-[fade-in_180ms_ease-out] px-3 pb-4" onKeyDown={closeOnEscape(c)}>
-                        {assessment&&<Button size="sm" onClick={()=>useUiStore.getState().openDialog({type:'task',id:assessment.id})}>Open {assessment.title} {assessment.due}</Button>}
+                    <Reveal open={isOpen} id={`edit-${c.id}`}>
+                      <div className="px-3 pt-1 pb-4 sm:pl-[62px]" onKeyDown={closeOnEscape(c)}>
+                        {assessment ? (
+                          <Button size="sm" variant="tinted" className="mb-3 max-w-full" onClick={() => useUiStore.getState().openDialog({ type: 'task', id: assessment.id })}>
+                            <span className="truncate">
+                              Open {assessment.title} {assessment.due}
+                            </span>
+                          </Button>
+                        ) : null}
                         <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted">
                           Name
                           <Input
@@ -428,10 +417,10 @@ export function CourseGradesTab() {
                             onChange={(e) => updateComponent(c.id, { name: e.target.value })}
                           />
                         </label>
-                        <div className="mt-3 flex flex-wrap items-start gap-x-5 gap-y-3">
-                          <fieldset className="m-0 min-w-0 border-0 p-0">
+                        <div className="mt-3 flex items-start gap-x-5 max-sm:gap-x-3">
+                          <fieldset className="m-0 min-w-0 border-0 p-0 max-sm:flex-[2.2]">
                             <legend className="sr-only">Score for {name}</legend>
-                            <div className="flex items-start gap-2">
+                            <div className="flex items-start gap-2 max-sm:gap-1.5">
                               <NumberField
                                 id={`earned-${c.id}`}
                                 label="Points earned"
@@ -497,35 +486,31 @@ export function CourseGradesTab() {
                           >
                             <Trash2 className="size-[18px]" aria-hidden="true" />
                           </button>
-                          <Button size="sm" variant="ghost" className="bg-surface" onClick={() => setOpen(null)}>
+                          <Button variant="ghost" className="bg-surface pointer-coarse:h-11" onClick={() => close(c)}>
                             Done
                           </Button>
                         </div>
                       </div>
-                    ) : null}
+                    </Reveal>
                   </li>
                 )
               })}
             </ul>
           )}
 
-          <div className="mx-3 mt-2 mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-line pt-3 text-[13px]">
-            <span>
-              Total weight <b className="font-semibold tabular-nums">{trim(enteredWeight)}%</b>
+          {components.length ? (
+            <p className="px-3 pt-3 pb-2 text-[13px] text-muted">
+              Total weight <b className="font-semibold text-ink tabular-nums">{trim(enteredWeight)}%</b>
               {weightOff ? <span className="ml-2 text-warn">Weights should add up to 100%.</span> : null}
-            </span>
-            <span className="text-xs text-muted">Select a component to edit it. Scores are out of 100 unless you set a total.</span>
-          </div>
+            </p>
+          ) : null}
         </section>
 
         <div className="flex min-w-0 flex-col gap-5">
           {ungraded.length > 0 && summary.totalWeight > 0 ? (
-            <section aria-label="What-if" className="rounded-2xl bg-fill p-5">
+            <section aria-label="What-if" className="rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-6">
               <div className="mb-3 flex min-h-8 items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-[15px] font-semibold tracking-[-0.01em]">What if</h3>
-                  <p className="text-xs text-muted">Try scores for work that is not graded yet</p>
-                </div>
+                <h2 className="text-[15px] font-semibold tracking-[-0.01em]">What if</h2>
                 {touched ? (
                   <Button size="sm" variant="subtle" onClick={() => setWhatIf({})}>
                     Reset
@@ -540,7 +525,7 @@ export function CourseGradesTab() {
                       <label htmlFor={`whatif-${c.id}`} className="truncate text-sm">
                         {c.name || 'Untitled'} <span className="text-xs text-muted">({trim(c.weight)}%)</span>
                       </label>
-                      <span className="text-sm font-semibold text-accent tabular-nums" aria-hidden="true">
+                      <span className={cn('text-[15px] font-semibold tabular-nums', whatIf[c.id] === undefined && 'text-muted')} aria-hidden="true">
                         {value}%
                       </span>
                       <input
@@ -560,93 +545,42 @@ export function CourseGradesTab() {
                 })}
               </ul>
               {projected !== null ? (
-                <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-xl bg-surface px-4 py-3.5">
-                  <span className="text-[13px] text-muted">{held.length ? `Without ${heldNames}, final grade would be` : 'Final grade would be'}</span>
-                  <b className="text-xl font-semibold tabular-nums">{projected.toFixed(1)}%</b>
-                  <Pill>{percentToGrade(projected, scale).toFixed(1)}</Pill>
+                <div className="mt-3 border-t border-line pt-5">
+                  <p className="text-[13px] text-muted">{held.length ? `Without ${heldNames}, final grade would be` : 'Final grade would be'}</p>
+                  <p className="mt-1 flex items-baseline gap-3">
+                    <Rolling value={projected} digits={1} suffix="%" className="text-[40px] leading-none font-light tracking-[-0.04em]" />
+                    <span className="text-xl leading-none font-semibold text-accent tabular-nums">{percentToGrade(projected, scale).toFixed(1)}</span>
+                  </p>
                   {touched && baseline !== null ? (
-                    <span className={cn('text-[13px]', projected - baseline >= 0 ? 'text-good' : 'text-bad')}>
-                      {projected - baseline >= 0 ? '+' : ''}
-                      {(projected - baseline).toFixed(1)} from the current pace
-                    </span>
+                    <p className={cn('mt-2 text-[13px] tabular-nums', projected - baseline >= 0 ? 'text-good' : 'text-bad')}>{signed(projected - baseline, 1)} from the current pace</p>
                   ) : null}
                 </div>
               ) : null}
             </section>
           ) : null}
 
-          <details className="group rounded-2xl border border-line px-5 py-1">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-lg text-[15px] font-medium text-muted [&::-webkit-details-marker]:hidden">
-              Grading scale
-              <ChevronDown className="size-[18px] transition-transform group-open:rotate-180" aria-hidden="true" />
-            </summary>
-            <p className="mt-1 mb-2.5 text-xs text-muted">A starting point. Your instructor sets the real cutoffs, so edit these to match your syllabus.</p>
-            <table className="w-full border-collapse">
-              <thead>
-                <tr className="text-left text-xs text-muted">
-                  <th className="px-2 pb-2 font-normal">Grade</th>
-                  <th className="px-2 pb-2 text-right font-normal">Minimum %</th>
-                </tr>
-              </thead>
-              <tbody>
-                {TARGETS.map((g) => (
-                  <tr key={g} className="border-t border-line">
-                    <td className="px-2 py-1.5 font-medium">{g.toFixed(1)}</td>
-                    <td className="px-2 py-1.5">
-                      <Input
-                        type="number"
-                        min={0}
-                        max={100}
-                        step="any"
-                        aria-label={`Minimum percent for ${g.toFixed(1)}`}
-                        className="ml-auto w-24 text-right"
-                        value={minPercentFor(g, scale)}
-                        onChange={(e) => setScaleMin(g, parse(e.target.value) ?? 0)}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <Button size="sm" variant="subtle" className="mt-2.5 mb-3" onClick={resetScale}>
-              Reset to starting point
-            </Button>
-          </details>
+          <ScaleEditor />
         </div>
       </div>
     </>
   )
 }
 
-function Stat({ label, value, dot }: { label: string; value: string; dot: string }) {
-  return (
-    <div className="min-w-0">
-      <dt className="flex items-center gap-1.5 text-xs text-muted">
-        <Dot color={dot} className="size-1.5" />
-        {label}
-      </dt>
-      <dd className="m-0 mt-0.5 font-semibold tabular-nums">{value}</dd>
-    </div>
-  )
+/** On a phone the strip of courses scrolls: the one chosen is never out of sight. */
+function intoView(el: HTMLButtonElement | null) {
+  el?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
 }
 
-/** Done, still pending, or waiting on a fix. Shape and color both say which. */
-function StatusIcon({ state }: { state: 'done' | 'pending' | 'fix' }) {
-  if (state === 'done') {
-    return (
-      <span className="grid size-6 place-items-center rounded-full bg-accent-fill text-on-accent" aria-hidden="true">
-        <Check className="size-3.5" strokeWidth={3} />
-      </span>
-    )
-  }
-  if (state === 'fix') {
-    return (
-      <span className="grid size-6 place-items-center text-bad" aria-hidden="true">
-        <AlertCircle className="size-5" />
-      </span>
-    )
-  }
-  return <span className="size-6 rounded-full border-[1.5px] border-dashed border-faint/70" aria-hidden="true" />
+function Stat({ label, value, swatch }: { label: string; value: string; swatch?: string }) {
+  return (
+    <div>
+      <dt className="flex items-center gap-2 text-[13px] text-muted">
+        {swatch ? <i className={cn('h-2 w-3.5 rounded-full', swatch)} /> : null}
+        {label}
+      </dt>
+      <dd className="m-0 mt-0.5 text-[15px] font-semibold tabular-nums">{value}</dd>
+    </div>
+  )
 }
 
 /** The course's components, with the one just removed shown back in its place. */

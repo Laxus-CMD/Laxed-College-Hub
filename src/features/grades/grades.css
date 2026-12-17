@@ -1,0 +1,71 @@
+/* Opens to the height of what is in it, and closes the same way. */
+.reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 280ms var(--ease-apple),
+    opacity 200ms var(--ease-apple);
+}
+.reveal[data-open] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+@starting-style {
+  .reveal[data-open] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+/* Columns grow from the ground, one after another. */
+@keyframes rise {
+  from {
+    transform: scaleY(0);
+  }
+}
+.rise {
+  transform-origin: bottom;
+  animation: rise 520ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+
+/* Work still open: the same color as what is earned, not filled in yet. */
+.open-work {
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--color-accent-fill) 34%, var(--color-surface)) 0 4px,
+    color-mix(in srgb, var(--color-accent-fill) 18%, var(--color-surface)) 4px 8px
+  );
+}
+
+.glide {
+  transition:
+    left 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    bottom 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    stroke-dashoffset 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms var(--ease-apple);
+}
+
+.no-bar {
+  scrollbar-width: none;
+}
+.no-bar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rise {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .rise,
+  .open-work {
+    forced-color-adjust: none;
+  }
+}

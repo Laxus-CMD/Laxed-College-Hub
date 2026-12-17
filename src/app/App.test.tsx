@@ -116,7 +116,7 @@ describe('Navigation and search', () => {
     const pages: [string, string][] = [
       ['Schedule', 'Schedule'],
       ['Tasks & Assignments', 'Tasks & Assignments'],
-      ['Grade & GPA Calculator', 'Grade & GPA Calculator'],
+      ['Grades', 'Grades'],
       ['Notebook', 'Folders'],
       ['Overview', 'Good morning'],
     ]
@@ -340,9 +340,9 @@ describe('Grades', () => {
   it('works out what is needed on the rest and updates when a score changes', async () => {
     const u = user()
     render(<App />)
-    await u.click(screen.getByRole('link', { name: 'Grade & GPA Calculator' }))
+    await u.click(screen.getByRole('link', { name: 'Grades' }))
     await u.click(await screen.findByRole('tab', { name: 'Course grades' }))
-    await u.click(screen.getByRole('button', { name: 'FNDSTAT' }))
+    await u.click(within(screen.getByRole('group', { name: 'Course' })).getByRole('button', { name: /^FNDSTAT/ }))
     const current = screen.getByRole('region', { name: 'Current grade' })
     expect(within(current).getByText('80.8%')).toBeInTheDocument()
     expect(within(current).getByRole('status')).toHaveTextContent(/average of 83\.2% on the remaining 50%/)
@@ -356,9 +356,9 @@ describe('Grades', () => {
   it('projects a what-if final grade from the sliders', async () => {
     const u = user()
     render(<App />)
-    await u.click(screen.getByRole('link', { name: 'Grade & GPA Calculator' }))
+    await u.click(screen.getByRole('link', { name: 'Grades' }))
     await u.click(await screen.findByRole('tab', { name: 'Course grades' }))
-    await u.click(screen.getByRole('button', { name: 'FNDSTAT' }))
+    await u.click(within(screen.getByRole('group', { name: 'Course' })).getByRole('button', { name: /^FNDSTAT/ }))
     const whatIf = screen.getByRole('region', { name: 'What-if' })
     fireEvent.change(within(whatIf).getByLabelText(/Long exam 2/), { target: { value: '100' } })
     fireEvent.change(within(whatIf).getByLabelText(/Final project/), { target: { value: '100' } })
@@ -368,7 +368,7 @@ describe('Grades', () => {
   it('projects a cumulative GPA and the term GPA needed for a target', async () => {
     const u = user()
     render(<App />)
-    await u.click(screen.getByRole('link', { name: 'Grade & GPA Calculator' }))
+    await u.click(screen.getByRole('link', { name: 'Grades' }))
     await u.type(await screen.findByLabelText('Previous CGPA'), '3.4')
     await u.type(screen.getByLabelText('Previous units'), '36')
     expect(within(screen.getByRole('region', { name: 'Cumulative GPA' })).getByText(/New CGPA/)).toBeInTheDocument()

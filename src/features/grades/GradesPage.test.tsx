@@ -1,0 +1,158 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it } from 'vitest'
+import GradesPage from '@/features/grades/GradesPage'
+import { DEFAULT_SCALE } from '@/features/grades/gradeMath'
+import { useGradeStore } from '@/store/useGradeStore'
+import { useScheduleStore } from '@/store/useScheduleStore'
+import { resetStores } from '@/test/seed'
+
+const course = (id: string, code: string, units = 3) => ({ id, code, name: `${code} name`, units, color: '#4fd1c5' })
+
+beforeEach(() => {
+  resetStores(new Date(2026, 10, 23, 9, 0))
+  useScheduleStore.setState({ courses: [course('a', 'CS 101'), course('b', 'MATH 201', 4)], sessions: [] })
+  useGradeStore.setState({
+    components: [
+      { id: 'a1', courseId: 'a', name: 'Quiz', weight: 50, score: 90 },
+      { id: 'a2', courseId: 'a', name: 'Exam', weight: 50, score: null },
+    ],
+    scale: DEFAULT_SCALE.map((r) => ({ ...r })),
+    overrides: {},
+    targets: {},
+    prior: { cgpa: null, units: null },
+  })
+})
+
+const gpa = () => screen.getByRole('region', { name: 'Term GPA result' })
+const units = (code: string) => useScheduleStore.getState().courses.find((c) => c.code === code)!.units
+
+describe('Term GPA', () => {
+  it('follows the scores until a grade is picked, and goes back to them', async () => {
+    render(<GradesPage />)
+    expect(gpa()).toHaveTextContent('3.501 course, 3 units counted')
+    expect(within(gpa()).getByRole('img')).toHaveAccessibleName('CS 101 3.5, 3 units; MATH 201 no grade, 4 units. GPA 3.50.')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Grade for MATH 201: Auto, no scores' }))
+    await userEvent.click(screen.getByRole('menuitemradio', { name: '2.0' }))
+    expect(useGradeStore.getState().overrides).toEqual({ b: 2 })
+    // (3.5 x 3 + 2 x 4) / 7
+    expect(gpa()).toHaveTextContent('2.642 courses, 7 units counted')
+    const picked = screen.getByRole('button', { name: 'Grade for MATH 201: 2.0, picked' })
+    expect(picked).toHaveFocus()
+
+    await userEvent.click(picked)
+    await userEvent.click(screen.getByRole('menuitemradio', { name: /^Auto/ }))
+    expect(useGradeStore.getState().overrides).toEqual({})
+  })
+
+  it('keeps a 0.0 grade apart from no grade', async () => {
+    render(<GradesPage />)
+    await userEvent.click(screen.getByRole('button', { name: /^Grade for CS 101/ }))
+    await userEvent.click(screen.getByRole('menuitemradio', { name: '0.0' }))
+    expect(gpa()).toHaveTextContent('0.001 course')
+  })
+
+  it('changes units by one with a press or an arrow key, and by halves when typed', async () => {
+    render(<GradesPage />)
+    const box = screen.getByRole('textbox', { name: 'Units for CS 101' })
+    const group = screen.getByRole('group', { name: 'Units for CS 101' })
+    await userEvent.click(within(group).getByRole('button', { name: 'More units for CS 101' }))
+    expect(units('CS 101')).toBe(4)
+    fireEvent.keyDown(box, { key: 'ArrowDown' })
+    fireEvent.keyDown(box, { key: 'ArrowDown' })
+    expect(units('CS 101')).toBe(2)
+    await userEvent.clear(box)
+    // An empty box is a pause, not zero units.
+    expect(units('CS 101')).toBe(2)
+    await userEvent.type(box, '1.5')
+    expect(box).toHaveValue('1.5')
+    expect(units('CS 101')).toBe(1.5)
+    await userEvent.click(within(group).getByRole('button', { name: /^More/ }))
+    expect(units('CS 101')).toBe(2)
+    await userEvent.clear(box)
+    await userEvent.type(box, '-4x')
+    expect(units('CS 101')).toBe(4)
+  })
+
+  it('explains a CGPA that cannot be, and keeps the last good one', async () => {
+    render(<GradesPage />)
+    const cgpa = screen.getByRole('textbox', { name: 'Previous CGPA' })
+    await userEvent.type(cgpa, '3.4')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Previous units' }), '36')
+    const card = screen.getByRole('region', { name: 'Cumulative GPA' })
+    // (3.4 x 36 + 3.5 x 3) / 39
+    expect(card).toHaveTextContent('New CGPA3.41+0.01')
+    fireEvent.change(cgpa, { target: { value: '34' } })
+    expect(cgpa).toHaveAccessibleDescription('Up to 4.')
+    expect(useGradeStore.getState().prior.cgpa).toBe(3.4)
+    fireEvent.blur(cgpa)
+    expect(cgpa).toHaveValue('34')
+    fireEvent.change(cgpa, { target: { value: '' } })
+    expect(useGradeStore.getState().prior.cgpa).toBeNull()
+  })
+
+  it('opens the course that was pressed, and comes back to the same target', async () => {
+    render(<GradesPage />)
+    await userEvent.type(screen.getByRole('textbox', { name: 'Target CGPA' }), '3.5')
+    await userEvent.click(screen.getByRole('button', { name: /^MATH 201/ }))
+    expect(screen.getByRole('tab', { name: 'Course grades' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(screen.getByRole('group', { name: 'Course' })).getByRole('button', { name: /^MATH 201/ })).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(screen.getByRole('tab', { name: 'Term GPA' }))
+    expect(screen.getByRole('textbox', { name: 'Target CGPA' })).toHaveValue('3.5')
+  })
+})
+
+describe('Course grades', () => {
+  const open = async () => {
+    render(<GradesPage />)
+    await userEvent.click(screen.getByRole('tab', { name: 'Course grades' }))
+    return screen.getByRole('region', { name: 'Current grade' })
+  }
+
+  it('says which grades are safe and which are gone, and what the chosen one takes', async () => {
+    useGradeStore.setState({
+      components: [
+        { id: 'a1', courseId: 'a', name: 'Quiz', weight: 80, score: 80 },
+        { id: 'a2', courseId: 'a', name: 'Exam', weight: 20, score: null },
+      ],
+    })
+    const card = await open()
+    // 64 earned, 84 at best.
+    expect(within(card).getByRole('radio', { name: '1.5, 64% and up, secured' })).toBeInTheDocument()
+    expect(within(card).getByRole('radio', { name: '3.5, 88% and up, out of reach' })).toBeInTheDocument()
+    expect(within(card).getByRole('radio', { name: '3.0, 82% and up' })).toBeChecked()
+    await userEvent.click(within(card).getByRole('radio', { name: /^2\.5/ }))
+    expect(useGradeStore.getState().targets).toEqual({ a: 2.5 })
+    expect(within(card).getByRole('status')).toHaveTextContent('You need an average of 60.0% on the remaining 20% of the grade.')
+  })
+
+  it('lets a cutoff be retyped without passing through zero, and resets them all', async () => {
+    const card = await open()
+    await userEvent.click(screen.getByRole('button', { name: 'Grading scale' }))
+    const top = screen.getByRole('textbox', { name: 'Minimum percent for 4.0' })
+    await userEvent.clear(top)
+    expect(useGradeStore.getState().scale[0]!.min).toBe(94)
+    await userEvent.type(top, '90')
+    expect(within(card).getByRole('radio', { name: /^4\.0, 90% and up/ })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Reset to starting point' }))
+    expect(useGradeStore.getState().scale[0]!.min).toBe(94)
+  })
+
+  it('takes a closed editor out of reach at once and off the page soon after', async () => {
+    await open()
+    await userEvent.click(screen.getByRole('button', { name: /^Quiz,/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(screen.queryByRole('textbox', { name: 'Component name' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Quiz,/ })).toHaveFocus()
+    await waitFor(() => expect(document.getElementById('edit-a1')).toBeNull())
+  })
+
+  it('shows a course with nothing in it', async () => {
+    render(<GradesPage />)
+    act(() => useGradeStore.setState({ components: [] }))
+    await userEvent.click(screen.getByRole('tab', { name: 'Course grades' }))
+    expect(screen.getByRole('region', { name: 'Current grade' })).toHaveTextContent('Enter points earned to see your standing.')
+    expect(screen.getByText(/as on your syllabus/)).toBeInTheDocument()
+  })
+})

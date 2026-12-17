@@ -28,7 +28,7 @@ beforeEach(() => {
 const view = () =>
   render(
     <>
-      <CourseGradesTab />
+      <CourseGradesTab picked="c1" onPick={() => {}} />
       <ToastHost />
     </>,
   )

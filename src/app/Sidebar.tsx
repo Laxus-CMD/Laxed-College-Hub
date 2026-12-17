@@ -47,7 +47,7 @@ const MENU: Item[] = [
   { route: 'overview', label: 'Overview', short: 'Overview', icon: House },
   { route: 'schedule', label: 'Schedule', short: 'Schedule', icon: CalendarDays },
   { route: 'assignments', label: 'Tasks & Assignments', short: 'Tasks', icon: PencilLine },
-  { route: 'grades', label: 'Grade & GPA Calculator', short: 'Grades', icon: ChartColumn, more: true },
+  { route: 'grades', label: 'Grades', short: 'Grades', icon: ChartColumn, more: true },
   ...(CLASSIC_NOTES
     ? [
         { route: 'notes' as const, label: 'Notes', short: 'Notes', icon: NotebookPen, more: true },
