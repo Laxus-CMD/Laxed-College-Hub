@@ -69,11 +69,12 @@ function numberProblem(text: string, max?: number): string | null {
 function useNumberDraft(value: number | null, onValue: (n: number | null) => void, max: number | undefined, blank: 'clear' | 'keep') {
   const [draft, setDraft] = useState<string | null>(null)
   const [seen, setSeen] = useState(value)
-  /** The value before this round of typing. */
-  const before = useRef<number | null | undefined>(undefined)
+  /** The value before this round of typing, while there is one. */
+  const [before, setBefore] = useState<{ value: number | null } | null>(null)
   if (seen !== value) {
     setSeen(value)
     setDraft(null)
+    setBefore(null)
   }
   const save = (n: number | null) => {
     if (n === value) return
@@ -84,17 +85,18 @@ function useNumberDraft(value: number | null, onValue: (n: number | null) => voi
     text: draft ?? (value === null ? '' : String(value)),
     error: draft === null ? null : numberProblem(draft, max),
     type: (text: string) => {
-      if (before.current === undefined) before.current = value
+      const from = before ?? { value }
+      setBefore(from)
       setDraft(text)
       const t = text.trim()
-      if (numberProblem(text, max)) save(before.current)
+      if (numberProblem(text, max)) save(from.value)
       else if (t === '') {
         if (blank === 'clear') save(null)
       } else if (t !== '.') save(Number(t))
     },
     /** Leaving the box. A mistake stays to be fixed, unless told to let it go. */
     leave: (always = false) => {
-      before.current = undefined
+      setBefore(null)
       if (always || draft === null || !numberProblem(draft, max)) setDraft(null)
     },
   }

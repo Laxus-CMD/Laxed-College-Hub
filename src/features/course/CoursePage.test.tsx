@@ -135,7 +135,47 @@ describe('Course page', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'CS 101' }, { timeout: 8000 })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByTestId('term')).toHaveTextContent('Term 1'))
     expect(screen.getByText('Term 1, past term')).toBeInTheDocument()
+    // Its classes have no end date, and still do not meet.
+    expect(part('Classes').ownerDocument.body).toHaveTextContent('Next class–Term is over')
     // A finished term is for looking back: nothing new is written into it.
     expect(within(part('Notes')).queryByRole('button', { name: 'New note' })).not.toBeInTheDocument()
+  })
+
+  describe('with two terms', () => {
+    beforeEach(() => {
+      useSettingsStore.setState({
+        workspace: { active: 'second', terms: [{ id: 'first', name: 'Term 1', start: '', past: true }, { id: 'second', name: 'Term 2', start: '', past: false }] },
+      })
+      useScheduleStore.setState((s) => ({ courses: [...s.courses, { id: 'n', termId: 'second', code: 'NEW 1', name: '', units: 3, color: '#4fd1c5' }] }))
+      useTaskStore.setState({ tasks: [{ id: 'tn', termId: 'second', kind: 'assignment', title: 'Fresh start', courseId: 'n', done: false, source: 'manual' }] })
+    })
+    const strip = () => screen.findByRole('group', { name: 'Course' }, { timeout: 8000 })
+
+    it('opens the scores an address names in their own term, and lets the term be changed after', async () => {
+      window.location.hash = 'grades/a'
+      render(<App />)
+      expect(within(await strip()).getByRole('button', { name: /^CS 101/ })).toHaveAttribute('aria-pressed', 'true')
+      expect(window.location.hash).toBe('#grades/a')
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Browse term' }), 'second')
+      await userEvent.click(await screen.findByRole('tab', { name: 'Course grades' }))
+      expect(within(await strip()).getAllByRole('button')).toHaveLength(1)
+      expect(window.location.hash).toBe('#grades/n')
+    })
+
+    it('puts the address right when it names no course', async () => {
+      window.location.hash = 'grades/gone'
+      render(<App />)
+      await strip()
+      await waitFor(() => expect(window.location.hash).toBe('#grades/n'))
+    })
+
+    it('lets a search leave for another term', async () => {
+      window.location.hash = 'course/a'
+      render(<App />)
+      await screen.findByRole('heading', { level: 1, name: 'CS 101' }, { timeout: 8000 })
+      await userEvent.type(screen.getByRole('combobox', { name: /Search courses/ }), 'Fresh{Enter}')
+      await waitFor(() => expect(window.location.hash).toBe('#assignments'))
+      expect(await screen.findByRole('combobox', { name: 'Browse term' })).toHaveValue('second')
+    })
   })
 })

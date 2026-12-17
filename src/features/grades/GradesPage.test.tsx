@@ -105,6 +105,11 @@ describe('Term GPA', () => {
     expect(useGradeStore.getState().prior.cgpa).toBe(3.42)
     act(() => useGradeStore.setState({ prior: { cgpa: 3.9, units: 36 } }))
     expect(cgpa).toHaveValue('3.9')
+    // Still in the box: a mistake now goes back to what arrived, not to what was there before it.
+    fireEvent.change(cgpa, { target: { value: '2' } })
+    act(() => useGradeStore.setState({ prior: { cgpa: 3.5, units: 36 } }))
+    fireEvent.change(cgpa, { target: { value: '35' } })
+    expect(useGradeStore.getState().prior.cgpa).toBe(3.5)
   })
 
   it('explains a CGPA that cannot be, and keeps the last good one', async () => {

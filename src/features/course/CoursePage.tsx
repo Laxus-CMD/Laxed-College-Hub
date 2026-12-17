@@ -1,5 +1,5 @@
 import { BookOpen, CalendarPlus, ChevronDown, FileText, Mail, NotebookPen, Pencil, PencilLine, Plus, Presentation } from 'lucide-react'
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Menu, type MenuEntry } from '@/components/ui/Menu'
@@ -26,7 +26,8 @@ import { navigate, openCourse, openDocument, openNote, useCourseId } from '@/lib
 import { dayDiff, describeDay, formatClock, formatRange, formatShortDate, parseLocalIso, plural, WEEK_ORDER, WEEKDAY_SHORT } from '@/lib/time'
 import { useNow } from '@/lib/useNow'
 import { useNoteStore, useScheduleStore as useTermSchedule, useTaskStore } from '@/store/scoped'
-import { browse, initial, useTerm } from '@/store/terms'
+import { useCourseTerm } from '@/store/courseTerm'
+import { initial, useTerm } from '@/store/terms'
 import { useScheduleStore } from '@/store/useScheduleStore'
 import { useSettingsStore } from '@/store/useSettingsStore'
 import { useUiStore } from '@/store/useUiStore'
@@ -40,16 +41,11 @@ import './course.css'
 export default function CoursePage() {
   const id = useCourseId()
   const course = useScheduleStore((s) => s.courses.find((c) => c.id === id))
-  const term = useTerm()
-  const home = course ? (course.termId ?? 'first') : undefined
-  const known = useSettingsStore((s) => (s.workspace ?? initial).terms.some((t) => t.id === home))
+  const where = useCourseTerm(id)
 
-  // A course lives in one term, and the rest of the app follows along to it.
-  useEffect(() => {
-    if (home && known && home !== term.id) browse(home)
-  }, [home, known, term.id])
-
-  if (!course || !known) {
+  // On the way to another page.
+  if (id === null || where === 'elsewhere') return null
+  if (!course || where === 'missing') {
     return (
       <Card className="flex flex-col items-center gap-4 py-16 text-center">
         <h1 className="text-[22px] font-semibold tracking-[-0.02em]">This course is not here any more</h1>
@@ -59,13 +55,15 @@ export default function CoursePage() {
       </Card>
     )
   }
-  return home === term.id ? <Portfolio key={course.id} course={course} /> : null
+  return <Portfolio key={course.id} course={course} />
 }
 
 function Portfolio({ course }: { course: Course }) {
   const now = useNow()
   const term = useTerm()
   const past = !!term.past
+  const active = useSettingsStore((s) => (s.workspace ?? initial).active === term.id)
+  const making = useRef(false)
   const tasks = useTaskStore((s) => s.tasks)
   const allSessions = useTermSchedule((s) => s.sessions)
   const openDialog = useUiStore((s) => s.openDialog)
@@ -80,7 +78,13 @@ function Portfolio({ course }: { course: Course }) {
 
   const newNote = () => openNote(useNoteStore.getState().addNote({ courseId: course.id }))
   const newBook = (kind: DocKind) => {
-    newInk({ subjectId: course.id }, kind).catch(() => showToast({ message: 'It could not be made on this device.' }))
+    if (making.current) return
+    making.current = true
+    newInk({ subjectId: course.id }, kind)
+      .catch(() => showToast({ message: 'It could not be made on this device.' }))
+      .finally(() => {
+        making.current = false
+      })
   }
   const newTask = () => openDialog({ type: 'task', courseId: course.id })
   const newClass = () => openDialog({ type: 'session', preset: { days: [], start: '09:00', end: '10:30', courseId: course.id } })
@@ -140,7 +144,7 @@ function Portfolio({ course }: { course: Course }) {
             </Button>
           </div>
         </div>
-        <Facts course={course} standing={standing} sessions={sessions} due={work.due} exam={work.exam} now={now} />
+        <Facts course={course} standing={standing} sessions={sessions} off={active ? undefined : past ? 'Term is over' : 'Term has not started'} due={work.due} exam={work.exam} now={now} />
       </header>
       {menu ? <Menu anchor={menu} label={`Add to ${course.code}`} entries={entries} onClose={() => setMenu(null)} /> : null}
 
@@ -165,13 +169,13 @@ function Portfolio({ course }: { course: Course }) {
 type Standing = ReturnType<typeof useCourseGrades>[number] | undefined
 
 /** The questions a student opens a course with. Each answer leads to where it comes from. */
-function Facts({ course, standing, sessions, due, exam, now }: { course: Course; standing: Standing; sessions: ClassSession[]; due: Task | undefined; exam: Task | undefined; now: Date }) {
+function Facts({ course, standing, sessions, off, due, exam, now }: { course: Course; standing: Standing; sessions: ClassSession[]; /** Why there are no classes these days, outside the active term. */ off: string | undefined; due: Task | undefined; exam: Task | undefined; now: Date }) {
   const openDialog = useUiStore((s) => s.openDialog)
   const openDrawer = useUiStore((s) => s.openDrawer)
   const average = standing?.summary.average ?? null
   const grade = standing?.grade ?? null
-  const inClass = currentClass(now, sessions)
-  const next = inClass ? null : nextClass(now, sessions)
+  const inClass = off ? null : currentClass(now, sessions)
+  const next = off || inClass ? null : nextClass(now, sessions)
   const meeting = inClass?.session ?? next?.session
   const dueIs = due ? dueLabel(due, now) : null
   const daysToExam = exam?.due ? dayDiff(parseLocalIso(exam.due), now) : 0
@@ -187,7 +191,7 @@ function Facts({ course, standing, sessions, due, exam, now }: { course: Course;
       <Fact
         label={inClass ? 'In class now' : 'Next class'}
         value={inClass ? `Until ${clock(inClass.end)}` : next ? `${describeDay(next.start, now)}, ${clock(next.start)}` : '–'}
-        note={meeting ? [meeting.room, meeting.building].filter(Boolean).join(', ') || 'No room set' : 'None this week'}
+        note={meeting ? [meeting.room, meeting.building].filter(Boolean).join(', ') || 'No room set' : (off ?? 'None this week')}
         onClick={meeting ? () => openDrawer(meeting.id) : undefined}
       />
       <Fact

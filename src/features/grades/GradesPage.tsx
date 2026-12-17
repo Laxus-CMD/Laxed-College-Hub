@@ -6,6 +6,7 @@ import { SegmentedTabs } from '@/components/ui/Tabs'
 import { CourseGradesTab } from '@/features/grades/CourseGradesTab'
 import { TermGpaTab } from '@/features/grades/TermGpaTab'
 import { courseInAddress } from '@/lib/route'
+import { useCourseTerm } from '@/store/courseTerm'
 import { useScheduleStore } from '@/store/scoped'
 import { useUiStore } from '@/store/useUiStore'
 
@@ -16,21 +17,30 @@ export default function GradesPage() {
   /** The course being looked at, kept while going back and forth. */
   const [course, setCourse] = useState(() => courseInAddress('grades') ?? '')
   const [goal, setGoal] = useState<number | null>(null)
-  const hasCourses = useScheduleStore((s) => s.courses.length > 0)
+  const courses = useScheduleStore((s) => s.courses)
+  const hasCourses = courses.length > 0
+  const where = useCourseTerm(tab === 'course' && course ? course : null)
+  /** The course on screen: the one asked for, or the first when there is no such course. */
+  const shown = courses.find((c) => c.id === course)?.id ?? courses[0]?.id
+  /** Goes up when an address opens a course, so nothing half done for the last one is carried over. */
+  const [visit, setVisit] = useState(0)
   const openDialog = useUiStore((s) => s.openDialog)
 
   // The address follows, so a refresh or Back from another page returns to the same view.
   useEffect(() => {
+    if (where === 'elsewhere') return
     const here = window.location.hash
-    const next = tab === 'course' && course ? `#grades/${course}` : '#grades'
+    const next = tab === 'course' && shown ? `#grades/${shown}` : '#grades'
     if (here !== next && /^#\/?grades(\/|$)/.test(here)) window.history.replaceState(window.history.state, '', next)
-  }, [tab, course])
+  }, [tab, shown, where])
   useEffect(() => {
     const onAddress = () => {
       if (!/^#\/?grades(\/|$)/.test(window.location.hash)) return
       const id = courseInAddress('grades')
       setTab(id ? 'course' : 'term')
-      if (id) setCourse(id)
+      if (!id) return
+      setCourse(id)
+      setVisit((n) => n + 1)
     }
     window.addEventListener('hashchange', onAddress)
     return () => window.removeEventListener('hashchange', onAddress)
@@ -44,6 +54,7 @@ export default function GradesPage() {
     document.getElementById(`course-${course}`)?.focus()
   }, [tab, course])
 
+  if (where === 'elsewhere') return null
   return (
     <>
       <PageHeader
@@ -82,7 +93,7 @@ export default function GradesPage() {
               }}
             />
           ) : (
-            <CourseGradesTab picked={course} onPick={setCourse} />
+            <CourseGradesTab key={visit} picked={course} onPick={setCourse} />
           )}
         </div>
       )}
