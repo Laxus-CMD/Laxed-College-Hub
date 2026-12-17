@@ -6,6 +6,7 @@ import { resetStores } from '@/test/seed'
 import { pickOption, typeTime } from '@/test/fields'
 import { useAuthStore } from '@/store/useAuthStore'
 import { useNoteStore } from '@/store/useNoteStore'
+import { THEMES } from '@/lib/themes'
 import { useTaskStore } from '@/store/useTaskStore'
 import { useUiStore } from '@/store/useUiStore'
 import { THEME_STORAGE_KEY } from '@/store/useThemeStore'
@@ -179,7 +180,7 @@ describe('Appearance', () => {
     render(<App />)
     await u.click(screen.getByRole('button', { name: 'Themes' }))
     const win = within(themeWindow()!)
-    expect(win.getAllByRole('radio', { name: /, / })).toHaveLength(5)
+    expect(win.getAllByRole('radio', { name: /, / })).toHaveLength(THEMES.length)
     const matcha = win.getByRole('radio', { name: 'Matcha, Ceremonial Matcha' })
     expect(matcha).toBeChecked()
     expect(matcha).toHaveFocus()
@@ -192,7 +193,7 @@ describe('Appearance', () => {
     await u.click(win.getByRole('radio', { name: 'Dark' }))
     expect(shown()).toBe('coffee-dark')
     expect(win.getByRole('radio', { name: 'Coffee, Dark Espresso' })).toBeChecked()
-    expect(themeWindow()!.querySelectorAll('[data-theme$="-dark"]')).toHaveLength(5)
+    expect(themeWindow()!.querySelectorAll('[data-theme$="-dark"]')).toHaveLength(THEMES.length + 1)
     expect(saved()).toEqual({ family: 'coffee', theme: 'dark' })
   })
 

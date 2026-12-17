@@ -154,7 +154,7 @@ export function Menu({ anchor, label, entries, onClose, footer }: MenuProps) {
                 onSelect()
               }}
               className={cn(
-                'flex w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-2.5 text-left text-sm outline-none focus:bg-fill-strong',
+                'flex w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-2.5 text-left text-sm outline-none focus:bg-selected',
                 sheet ? 'min-h-12 text-[15px]' : 'min-h-8 py-1.5 pointer-coarse:min-h-11',
                 danger && 'text-bad',
                 disabled && 'cursor-default text-faint',

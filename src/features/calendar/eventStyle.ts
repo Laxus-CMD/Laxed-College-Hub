@@ -2,22 +2,23 @@ import { createContext, use, type CSSProperties, type PointerEvent, type ReactNo
 import type { Task } from '@/types'
 
 /**
- * How things look on the calendar. Restrained on purpose: course color appears as a tint
- * or a small marker, never a block of saturated color. Each kind has its own shape:
+ * How things look on the calendar. Course color is a clear tint, with the full color only on an edge
+ * or a small marker. Each kind has its own shape:
  *   class       a tint of the course color, with its name in a deeper one
  *   assignment  an open circle in the course color
  *   exam        a filled diamond in the course color, bolder, with a colored border
  *   to-do       neutral, an open circle in gray
  *   done        quieter, struck through, a filled check
  */
-export const tint = (color: string | undefined, pct: number) => `color-mix(in srgb, ${color ?? 'var(--color-faint)'} ${pct}%, var(--color-surface))`
+/** Goes with the class `evt-chip`, which keeps the tint readable whatever the color. */
+export const tint = (color: string | undefined, pct: number) => ({ '--c': color ?? 'var(--color-faint)', '--deep': `${pct}%` }) as CSSProperties
 
 /** The look of a task, wherever it sits. */
 export function taskLook(task: Task, color: string | undefined): { className: string; style: CSSProperties } {
   if (task.done) return { className: 'text-muted', style: { background: 'var(--color-fill)' } }
-  if (task.category === 'exam') return { className: 'font-semibold border', style: { background: tint(color, 12), borderColor: tint(color, 45) } }
+  if (task.category === 'exam') return { className: 'evt-chip font-semibold border border-[color-mix(in_srgb,var(--c)_75%,var(--color-surface))]', style: tint(color, 28) }
   if (task.kind === 'todo') return { className: '', style: { background: 'var(--color-fill)' } }
-  return { className: '', style: { background: tint(color, 9) } }
+  return { className: 'evt-chip', style: tint(color, 22) }
 }
 
 /** A short label for a task's place and time, for buttons and screen readers. */

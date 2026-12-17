@@ -70,7 +70,7 @@ export function AccountForm({ ready, allowSignup }: { ready: boolean; allowSignu
               onClick={() => switchMode(m)}
               className={cn(
                 'h-8 cursor-pointer rounded-full transition-colors',
-                mode === m ? 'bg-surface text-ink shadow-thumb' : 'text-muted hover:text-ink',
+                mode === m ? 'bg-thumb text-ink shadow-thumb' : 'text-muted hover:text-ink',
               )}
             >
               {m === 'login' ? 'Sign in' : 'Create account'}

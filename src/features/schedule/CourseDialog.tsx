@@ -2,9 +2,10 @@ import {lazy,Suspense} from 'react'
 import {useCanStore} from '@/sync/useSyncStore'
 import { useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/Button'
-import { Choice, ChoiceGroup, Input, Label } from '@/components/ui/Field'
+import { ColorField } from '@/components/ui/ColorField'
+import { Input, Label } from '@/components/ui/Field'
 import { Dialog } from '@/components/ui/Dialog'
-import { COURSE_COLORS } from '@/data/demo'
+import { COURSE_COLORS, nextCourseColor, suggestedColors } from '@/lib/courseColors'
 import { deleteCourse } from '@/store/actions'
 import { useScheduleStore } from '@/store/scoped'
 import { useUiStore } from '@/store/useUiStore'
@@ -24,7 +25,9 @@ export function CourseDialog({ id, syllabus = false }: { id?: string; syllabus?:
   const [code, setCode] = useState(existing?.code ?? '')
   const [name, setName] = useState(existing?.name ?? '')
   const [units, setUnits] = useState(String(existing?.units ?? 3))
-  const [color, setColor] = useState<string>(existing?.color ?? COURSE_COLORS[courses.length % COURSE_COLORS.length] ?? COURSE_COLORS[0])
+  const [color, setColor] = useState(() => existing?.color ?? nextCourseColor(courses.map((c) => c.color)))
+  // Worked out once, so the row never changes under the pointer.
+  const [few] = useState(() => suggestedColors(color, courses.filter((c) => c.id !== id).map((c) => c.color)))
   const [professor, setProfessor] = useState(existing?.professor ?? '')
   const [email, setEmail] = useState(existing?.professorEmail ?? '')
   const [hours, setHours] = useState(existing?.officeHours ?? '')
@@ -62,22 +65,7 @@ export function CourseDialog({ id, syllabus = false }: { id?: string; syllabus?:
         <Label label="Course name">
           <Input maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Data Structures" />
         </Label>
-        <ChoiceGroup legend="Color">
-          {COURSE_COLORS.map((c) => (
-            <Choice
-              key={c}
-              type="radio"
-              name="color"
-              value={c}
-              checked={color === c}
-              onChange={() => setColor(c)}
-              className="size-[30px] rounded-full border-2 border-transparent p-0 peer-checked:border-ink"
-            >
-              <span className="sr-only">{c}</span>
-              <i className="absolute inset-0 rounded-full" style={{ background: c }} />
-            </Choice>
-          ))}
-        </ChoiceGroup>
+        <ColorField legend="Color" colors={COURSE_COLORS} few={few} value={color} onChange={setColor} sample={code.trim() || 'Course'} />
         <div className="grid gap-3 sm:grid-cols-2">
           <Label label="Professor (optional)">
             <Input maxLength={60} value={professor} onChange={(e) => setProfessor(e.target.value)} />

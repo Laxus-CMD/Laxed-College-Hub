@@ -1,6 +1,6 @@
 import { removeSource } from '@/terms/sources'
 import type { GradeScaleRow, Task } from '@/types'
-import { makeDemoData } from '@/data/demo'
+import { FORMER_SAMPLE_COLORS, makeDemoData } from '@/data/demo'
 import { readDevice, removeDevice, writeDevice } from '@/lib/storage'
 import { useGradeStore } from '@/store/useGradeStore'
 import { useNoteStore } from '@/store/useNoteStore'
@@ -113,13 +113,15 @@ export function withoutUntouchedSample(doc: Doc, clearing = false): Doc {
     const { due: _due, done: _done, createdAt: _c, updatedAt: _u, sessionDate: _s, ...rest } = record as Json
     return JSON.stringify(clearing ? {...rest, done:_done, due:_due} : rest)
   }
+  // A sample saved before the colors changed is still the sample.
+  const courses = doc.courses.map((c) => (c.color === FORMER_SAMPLE_COLORS[c.id] ? { ...c, color: demo.courses.find((d) => d.id === c.id)?.color ?? c.color } : c))
   const samples = new Map(KINDS.flatMap((kind) => demo[kind].map((r) => [`${kind} ${r.id}`, key(r)] as const)))
   const touched = (kind: (typeof KINDS)[number]) => (r: { id: string }) => samples.get(`${kind} ${r.id}`) !== key(r)
 
   const tasks = doc.tasks.filter(touched('tasks'))
   const notes = doc.notes.filter(touched('notes'))
   const keep = new Set<string | undefined>([
-    ...doc.courses.filter(touched('courses')).map((c) => c.id),
+    ...courses.filter(touched('courses')).map((c) => c.id),
     ...[...doc.sessions.filter(touched('sessions')), ...doc.components.filter(touched('components')), ...tasks, ...notes].map((r) => r.courseId),
   ])
   return {

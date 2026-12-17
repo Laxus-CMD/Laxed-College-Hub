@@ -1,7 +1,7 @@
 import { CalendarDays, GraduationCap, PencilLine } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ThemesButton, ThemeToggleButton } from '@/app/ThemeToggle'
-import { COURSE_COLORS } from '@/data/demo'
+import { AUTO_COLORS } from '@/lib/courseColors'
 import { AccountForm } from '@/features/auth/AccountForm'
 import { accountsApi, ApiError, type SignInOptions } from '@/features/auth/api'
 import { GOOGLE_CLIENT_ID, loadGoogleIdentity } from '@/features/auth/google'
@@ -105,8 +105,8 @@ function Or({ children }: { children: string }) {
  */
 function PreviewCard() {
   const rows = [
-    { icon: CalendarDays, time: '9:15 AM', code: 'FNDSTAT', color: COURSE_COLORS[0], tone: 'now' },
-    { icon: PencilLine, time: 'Due today', code: 'CS 101 assignment', color: COURSE_COLORS[1], tone: 'due' },
+    { icon: CalendarDays, time: '9:15 AM', code: 'FNDSTAT', color: AUTO_COLORS[0], tone: 'now' },
+    { icon: PencilLine, time: 'Due today', code: 'CS 101 assignment', color: AUTO_COLORS[1], tone: 'due' },
   ]
   return (
     <div aria-hidden="true" className="hidden w-full max-w-[30rem] cursor-default lg:block">

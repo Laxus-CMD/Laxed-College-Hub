@@ -84,6 +84,17 @@ describe('sample data', () => {
     expect(hasOwnData(own())).toBe(false)
   })
 
+  it('is recognised in the colors it had before, until one is really changed', () => {
+    const was: Record<string, string> = { 'c-fndstat': '#a58bff', 'c-cs101': '#4fd1c5', 'c-math201': '#f2b84b', 'c-eng102': '#ff7a90', 'c-phys150': '#6cb6ff' }
+    useScheduleStore.setState((s) => ({ courses: s.courses.map((c) => ({ ...c, color: was[c.id]! })) }))
+    expect(hasOwnData(own())).toBe(false)
+    useScheduleStore.getState().updateCourse('c-cs101', { color: '#123456' })
+    expect(own().courses).toMatchObject([{ id: 'c-cs101', color: '#123456' }])
+    useScheduleStore.getState().updateCourse('c-cs101', { color: '#4fd1c5' })
+    clearAllData(true)
+    expect(useScheduleStore.getState().courses).toEqual([])
+  })
+
   it('keeps a student\'s own records and drops the sample around them', () => {
     useTaskStore.getState().addTask({ kind: 'todo', title: 'Mine' })
     expect(own()).toMatchObject({ courses: [], sessions: [], notes: [], components: [], tasks: [{ title: 'Mine' }] })

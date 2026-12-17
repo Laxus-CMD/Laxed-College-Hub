@@ -4,7 +4,13 @@
   grid-template-columns: minmax(0, 1fr);
   height: 100dvh;
   min-height: 0;
-  background: var(--color-surface);
+  background: var(--color-reading);
+}
+/* On a phone the list is the page, not a pane beside one. */
+@media (max-width: 767px) {
+  [data-theme$='-dark'] .nbk-shell {
+    --color-pane: var(--bg-page);
+  }
 }
 /* Scrollbars that stay out of the way of the page. */
 .nbk-shell * {

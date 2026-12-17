@@ -1,17 +1,10 @@
 import type { ClassSession, Course, GradeComponent, Note, Task } from '@/types'
+import { AUTO_COLORS } from '@/lib/courseColors'
 import { addDays, dateKey } from '@/lib/time'
 import { latestMeetingOnOrBefore } from '@/features/schedule/scheduleUtils'
 
-export const COURSE_COLORS = [
-  '#a58bff',
-  '#4fd1c5',
-  '#f2b84b',
-  '#ff7a90',
-  '#6cb6ff',
-  '#a3e063',
-  '#ff9f6b',
-  '#d58bff',
-] as const
+/** What the sample courses looked like before 2026-12-17. Samples saved in a browser or a backup may still have these. */
+export const FORMER_SAMPLE_COLORS: Record<string, string> = { 'c-fndstat': '#a58bff', 'c-cs101': '#4fd1c5', 'c-math201': '#f2b84b', 'c-eng102': '#ff7a90', 'c-phys150': '#6cb6ff' }
 
 export interface DemoData {
   courses: Course[]
@@ -32,14 +25,14 @@ export function makeDemoData(now: Date): DemoData {
       code: 'FNDSTAT',
       name: 'Fundamentals of statistics',
       units: 3,
-      color: COURSE_COLORS[0],
+      color: AUTO_COLORS[0]!,
       professor: 'Prof. Reyes',
       officeHours: 'Tuesdays, 2:00 to 4:00 PM',
     },
-    { id: 'c-cs101', code: 'CS 101', name: 'Data Structures', units: 3, color: COURSE_COLORS[1] },
-    { id: 'c-math201', code: 'MATH 201', name: 'Calculus II', units: 4, color: COURSE_COLORS[2] },
-    { id: 'c-eng102', code: 'ENG 102', name: 'Composition', units: 3, color: COURSE_COLORS[3] },
-    { id: 'c-phys150', code: 'PHYS 150', name: 'Mechanics', units: 4, color: COURSE_COLORS[4] },
+    { id: 'c-cs101', code: 'CS 101', name: 'Data Structures', units: 3, color: AUTO_COLORS[1]! },
+    { id: 'c-math201', code: 'MATH 201', name: 'Calculus II', units: 4, color: AUTO_COLORS[2]! },
+    { id: 'c-eng102', code: 'ENG 102', name: 'Composition', units: 3, color: AUTO_COLORS[3]! },
+    { id: 'c-phys150', code: 'PHYS 150', name: 'Mechanics', units: 4, color: AUTO_COLORS[4]! },
   ]
 
   const sessions: ClassSession[] = [

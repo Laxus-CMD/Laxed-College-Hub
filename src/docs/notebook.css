@@ -1,6 +1,8 @@
-.nb-shell{height:100dvh;display:flex;flex-direction:column;overflow:hidden;color:var(--color-ink);background:var(--color-canvas);--float:0 2px 4px #10231b08,0 8px 28px #10231b12;--rail:168px}
+.nb-shell{height:100dvh;display:flex;flex-direction:column;overflow:hidden;color:var(--color-ink);background:var(--desk);--desk:var(--color-canvas);--float:0 2px 4px #10231b08,0 8px 28px #10231b12;--rail:168px}
+/* The desk around the paper stays quiet, so the ink is what stands out. */
+[data-theme$='-dark'] .nb-shell{--desk:var(--color-reading)}
 .nb-header,.nb-row,.nb-menus,.nb-strip,.nb-file,.nb-saved,.nb-filter,.nb-rail .nb-thumb>span:last-child{display:flex;align-items:center;gap:4px}
-.nb-header{padding:10px 18px;position:relative;z-index:8;background:var(--color-surface);border-bottom:1px solid var(--color-line);gap:8px}
+.nb-header{padding:10px 18px;position:relative;z-index:8;background:var(--color-pane);border-bottom:1px solid var(--color-line);gap:8px}
 .nb-header input[aria-label="Notebook title"]{min-width:0;font-weight:600;letter-spacing:-.015em;padding-inline:8px;text-overflow:ellipsis}
 .nb-header button:disabled,.nb-shell [inert]{opacity:.52;cursor:default}
 .nb-paper[inert]{opacity:1}
@@ -21,13 +23,13 @@
 .nb-tone[aria-pressed=true]{outline:2px solid var(--color-accent-fill);outline-offset:2px}
 .nb-warning{display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;color:var(--color-bad);padding:4px 12px}
 .nb-work{flex:1;min-height:0;display:flex;position:relative}
-.nb-rail{display:none;position:relative;width:var(--rail);flex-shrink:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;border-right:1px solid var(--color-line);background:var(--color-surface);padding:0 14px 18px}
+.nb-rail{display:none;position:relative;width:var(--rail);flex-shrink:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;border-right:1px solid var(--color-line);background:var(--color-pane);padding:0 14px 18px}
 .nb-expanded .nb-rail{display:block}
-.nb-filter{position:sticky;top:0;z-index:1;background:var(--color-surface);padding:14px 0}
+.nb-filter{position:sticky;top:0;z-index:1;background:var(--color-pane);padding:14px 0}
 .nb-filter input{font-size:13px;padding:8px 10px;min-width:0;flex:1;border-radius:12px;background:var(--color-fill)}
 .nb-thumb{display:block;width:100%;padding:8px 11px 5px;border-radius:14px;margin-bottom:6px;color:var(--color-muted);font-size:12px;font-weight:600}
 .nb-thumb:hover{background:var(--color-fill)}
-.nb-thumb[aria-current=page]{background:color-mix(in srgb,var(--color-accent-fill) 12%,transparent);color:var(--color-accent)}
+.nb-thumb[aria-current=page]{background:var(--color-selected);color:var(--color-accent)}
 .nb-rail .nb-thumb>span:last-child{justify-content:center;padding-top:6px}
 .nb-preview{display:block;position:relative;overflow:hidden;border-radius:5px;container-type:inline-size;background:white;width:100%;height:auto;box-shadow:0 1px 3px #10241b20,0 0 0 1px #10241b15;text-align:left}
 .nb-preview [role=status],.nb-preview [role=alert]{display:none}

@@ -5,7 +5,7 @@ import { cn } from '@/lib/cn'
 import { dateKey, formatClock, toMinutes } from '@/lib/time'
 import { dayItems, itemCount, longDay, type DayItems } from './calendarModel'
 import { ClassInfo, DraggableTask, TaskMarker } from './events'
-import { taskLabel, useHoverDetails } from './eventStyle'
+import { tint, taskLabel, useHoverDetails } from './eventStyle'
 import type { ViewHandlers } from './WeekView'
 
 /** Items shown in a day before "N more". */
@@ -152,7 +152,7 @@ function DayCell({
             />
           ))}
           {items.classes.slice(0, 4).map((s) => (
-            <i key={s.id} className="size-1.5 rounded-full opacity-45" style={{ background: courses.get(s.courseId)?.color }} aria-hidden="true" />
+            <i key={s.id} className="size-1.5 rounded-full opacity-75" style={{ background: courses.get(s.courseId)?.color }} aria-hidden="true" />
           ))}
         </button>
       ) : null}
@@ -182,7 +182,7 @@ function ClassLine({ session, course, day, handlers }: { session: ClassSession; 
   const at = formatClock(toMinutes(session.start))
   const hover = useHoverDetails(() => <ClassInfo session={session} course={course} />)
   return (
-    <button type="button" {...hover} className={cn(LINE, 'cursor-pointer text-muted hover:bg-fill')} onClick={(e) => handlers.onClass(session.id, day, e.currentTarget)} aria-label={`${course?.code ?? 'Class'} at ${at}`}>
+    <button type="button" {...hover} className={cn(LINE, 'evt-chip cursor-pointer text-ink/85 hover:brightness-95 dark:hover:brightness-115')} style={tint(course?.color, 18)} onClick={(e) => handlers.onClass(session.id, day, e.currentTarget)} aria-label={`${course?.code ?? 'Class'} at ${at}`}>
       <i className="mx-px size-2 shrink-0 rounded-full" style={{ background: course?.color }} aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate">{course?.code ?? 'Class'}</span>
       <span className="shrink-0 text-[11px] tabular-nums">{at}</span>
