@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { Db, DocMeta } from './db'
 import { describeError } from './errors'
 import type { Page } from './ink'
+import { PenRest } from './penRest'
 import { loadDocument, savePage } from './pages'
 import { renameDoc } from './registry'
 import { useWriterLock } from './useWriterLock'
@@ -21,14 +22,24 @@ export function useBoardDoc(db: Db, owner: string, first: DocMeta, firstPage: Pa
   const latest = useRef(firstPage)
   const rev = useRef(firstPage.rev)
   const dirty = useRef(false)
-  const timer = useRef(0)
+  const [rest] = useState(() => new PenRest(WAIT))
+  /** The page React shows, which falls behind while someone writes. */
+  const shown = useRef(firstPage)
+  const show = useCallback((next: Page) => {
+    shown.current = next
+    setPage(next)
+  }, [])
+  /** Shows the newest page now, if what is shown is behind. */
+  const catchUp = useCallback(() => {
+    if (shown.current !== latest.current) show(latest.current)
+  }, [show])
   const pending = useRef<Promise<unknown>>(Promise.resolve())
   const id = first.id
 
   /** Writes whatever is new, after anything already being written. Says whether all of it is kept. */
   const write = useCallback((): Promise<boolean> => {
-    window.clearTimeout(timer.current)
-    timer.current = 0
+    rest.cancel()
+    catchUp()
     const run = pending.current.then(async () => {
       while (dirty.current) {
         const next = latest.current
@@ -51,7 +62,7 @@ export function useBoardDoc(db: Db, owner: string, first: DocMeta, firstPage: Pa
     })
     pending.current = run
     return run
-  }, [db, id])
+  }, [db, id, rest, catchUp])
 
   // Before the lock below, so that on closing the last change is on its way before another tab may write.
   useEffect(() => {
@@ -79,7 +90,7 @@ export function useBoardDoc(db: Db, owner: string, first: DocMeta, firstPage: Pa
         latest.current = p
         rev.current = p.rev
         setMeta(fresh.meta)
-        setPage(p)
+        show(p)
         setReady(true)
       },
       (err: unknown) => live && setProblem(describeError(err)),
@@ -87,24 +98,24 @@ export function useBoardDoc(db: Db, owner: string, first: DocMeta, firstPage: Pa
     return () => {
       live = false
     }
-  }, [writer, db, id])
+  }, [writer, db, id, show])
 
   const change = useCallback(
-    (next: Page) => {
+    /** `drawn` when the change is a stroke that is on the screen already. Then nothing in React moves until the pen rests. */
+    (next: Page, drawn = false) => {
       latest.current = next
       dirty.current = true
-      setPage(next)
+      if (!drawn) show(next)
       setStatus((s) => (s === 'failed' ? s : 'saving'))
-      if (timer.current) return
-      let tries = 0
-      const go = () => {
-        // Not in the middle of a stroke: writing a full board takes a few milliseconds the pen would feel.
-        if (busy.current && ++tries < 12) timer.current = window.setTimeout(go, WAIT)
-        else void write()
-      }
-      timer.current = window.setTimeout(go, WAIT)
+      if (rest.waiting && !drawn) return
+      // Each stroke starts the wait again, so a word is written down once and not letter by letter. And never in the
+      // middle of one: writing a full board takes a few milliseconds the pen would feel.
+      rest.later(
+        () => void write(),
+        () => busy.current,
+      )
     },
-    [busy, write],
+    [busy, write, show, rest],
   )
 
   const rename = async (title: string) => {
@@ -125,5 +136,5 @@ export function useBoardDoc(db: Db, owner: string, first: DocMeta, firstPage: Pa
   }, [status])
 
   const readOnly = !!page.locked || (writer !== 'unsupported' && (writer !== 'writer' || !ready))
-  return { meta, page, latest, status, problem, writer, readOnly, change, write, rename }
+  return { meta, page, latest, status, problem, writer, readOnly, change, catchUp, write, rename }
 }

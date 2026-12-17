@@ -71,6 +71,18 @@ describe('Whiteboard', () => {
     await waitFor(async () => expect((await stored()).strokes).toHaveLength(1))
   })
 
+  it('writes at once when the app is hidden before the system takes the pen away', async () => {
+    const stage = await open()
+    const pen = { pointerId: 3, pointerType: 'pen', button: 0, buttons: 1, isPrimary: true }
+    fireEvent.pointerDown(stage, { ...pen, clientX: 10, clientY: 10 })
+    for (const x of [30, 50, 70]) fireEvent.pointerMove(stage, { ...pen, clientX: x, clientY: 12 })
+    const see = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    fireEvent.pointerCancel(stage, { ...pen, clientX: 70, clientY: 12 })
+    await waitFor(async () => expect((await stored()).strokes).toHaveLength(1), { timeout: 200 })
+    see.mockRestore()
+  })
+
   it('says so when it cannot be kept, and keeps trying to', async () => {
     const stage = await open()
     const real = pages.savePage

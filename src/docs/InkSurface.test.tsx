@@ -25,7 +25,11 @@ function setup(initial: Pen = pen, start: Page = newPage('p1')) {
     p = next
     rerender()
   }
-  return { commits, history, controls, canvas, rerender, usePen }
+  const show = (page: Page) => {
+    current = page
+    rerender()
+  }
+  return { commits, history, controls, canvas, rerender, usePen, show }
 }
 
 const stroke = (el: Element, from: [number, number], to: [number, number], type = 'mouse', id = 1) => {
@@ -94,6 +98,39 @@ describe('InkSurface', () => {
     fireEvent.pointerDown(canvas(), { pointerId: 1, pointerType: 'pen', clientX: 10, clientY: 10, button: 0 })
     fireEvent.pointerCancel(canvas(), { pointerId: 1, pointerType: 'pen' })
     expect(commits).toHaveLength(0)
+  })
+
+  it('a pen the system takes away in the middle of a letter leaves what it wrote', () => {
+    const { commits, canvas } = setup()
+    fireEvent.pointerDown(canvas(), { pointerId: 1, pointerType: 'pen', clientX: 10, clientY: 10, button: 0 })
+    for (const x of [30, 50, 70]) fireEvent.pointerMove(canvas(), { pointerId: 1, pointerType: 'pen', clientX: x, clientY: 20 })
+    fireEvent.pointerCancel(canvas(), { pointerId: 1, pointerType: 'pen' })
+    expect(commits).toHaveLength(1)
+  })
+
+  it('a pen whose lift never came loses neither stroke', () => {
+    const { commits, canvas } = setup()
+    fireEvent.pointerDown(canvas(), { pointerId: 1, pointerType: 'pen', clientX: 10, clientY: 10, button: 0 })
+    for (const x of [30, 50, 70]) fireEvent.pointerMove(canvas(), { pointerId: 1, pointerType: 'pen', clientX: x, clientY: 20 })
+    stroke(canvas(), [10, 200], [90, 200], 'pen', 2)
+    expect(commits.at(-1)!.strokes).toHaveLength(2)
+  })
+
+  it('ends where the pen lifted, not at the last move before it', () => {
+    const { commits, canvas } = setup()
+    fireEvent.pointerDown(canvas(), { pointerId: 1, pointerType: 'pen', clientX: 10, clientY: 10, button: 0 })
+    for (const x of [30, 50]) fireEvent.pointerMove(canvas(), { pointerId: 1, pointerType: 'pen', clientX: x, clientY: 10 })
+    fireEvent.pointerUp(canvas(), { pointerId: 1, pointerType: 'pen', clientX: 64, clientY: 12 })
+    expect(commits[0]!.strokes[0]!.pts.slice(-3, -1)).toEqual([64, 12])
+  })
+
+  it('an older page of its own that arrives late does not take back the stroke after it', () => {
+    const { commits, canvas, show } = setup()
+    stroke(canvas(), [10, 10], [90, 10])
+    stroke(canvas(), [10, 50], [90, 50])
+    show(commits[0]!)
+    stroke(canvas(), [10, 90], [90, 90])
+    expect(commits.at(-1)!.strokes).toHaveLength(3)
   })
 
   it('erases a whole stroke as one step, and undo and redo bring it back and away', () => {

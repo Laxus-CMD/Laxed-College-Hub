@@ -10,8 +10,6 @@ import {
   move,
   rotateAbout,
   scaleAbout,
-  PRESSURE_STEP,
-  simplify,
   transformStroke,
   type Affine,
   type Page,
@@ -25,7 +23,8 @@ import { ObjectLayer } from './ObjectLayer'
 import { useAssetUrls } from './useAssetUrls'
 import { PaperCanvas } from './PaperCanvas'
 import { PdfPageCanvas } from './PdfPageCanvas'
-import { cachedPath, paintAll, paintStroke, strokePath } from './render'
+import { Capture, aheadOf, eventsOf, finished, keepPencil } from './capture'
+import { LiveStroke, cachedPath, paintAll, paintStroke, strokePath } from './render'
 
 export interface Pen {
   tool: Tool
@@ -39,6 +38,8 @@ export interface Pen {
 export interface InkControls {
   undo: () => void
   redo: () => void
+  /** Ends what the hand is doing, because the page is about to go. Handwriting is kept as far as it got. */
+  finish: () => void
   /** Removes the selected strokes as one undo step. */
   deleteSelection: () => void
   duplicateSelection: () => void
@@ -71,7 +72,7 @@ type Pt = [number, number]
 
 type Gesture =
   /** `rest` is the wait for the pen to be held still; `from` is where, on screen, it last was not. */
-  | { kind: 'draw'; pointer: number; stroke: Stroke; ahead: number[]; rest: number; from: Pt; snap: { to: Snap; at: Pt; since: number } | null }
+  | { kind: 'draw'; pointer: number; stroke: Stroke; hand: Capture; live: LiveStroke; ahead: number[]; rest: number; from: Pt; snap: { to: Snap; at: Pt; since: number } | null }
   | { kind: 'erase'; pointer: number; last: Pt }
   | { kind: 'select'; pointer: number; a: Pt; b: Pt; found: ReadonlySet<string>; also: ReadonlySet<string> }
   | { kind: 'transform'; pointer: number; mode: 'move' | 'scale' | 'rotate'; from: [number, number]; matrix: Affine | null }
@@ -91,19 +92,23 @@ export function InkSurface({
   onText,
   onPen,
   controls,
+  onBusy,
 }: {
   page: Page
   /** Where pictures are read from. */
   db: Db | null
   history: History
   pen: Pen
-  /** Receives a new page object after a stroke, an erase, a transform, an undo or a redo. */
-  onCommit: (page: Page) => void
+  /** Receives a new page object after a stroke, an erase, a transform, an undo or a redo. `drawn` when it is only a new
+   * stroke, which is on the canvas already: showing it anywhere else can wait until the pen rests. */
+  onCommit: (page: Page, drawn: boolean) => void
   /** How many strokes are selected, whenever that changes. */
   onText?:(obj:TextObject|undefined)=>void
   onSelect?: (count: number) => void
   /** A real pen touched the page. */
   onPen?: () => void
+  /** Says when a hand is on the page and when it has left, so nothing slow begins under it. */
+  onBusy?: (busy: boolean) => void
   /** Filled with the page's actions, so the toolbar and the keyboard share one path. */
   controls?: Ref<InkControls>
 }) {
@@ -136,8 +141,10 @@ export function InkSurface({
   const pickedObject = objectsOn ? (page.objects ?? []).find((o) => o.id === objectId) : undefined
 
   // The page prop is the truth between gestures. A commit updates `latest` at once so two quick strokes never clash.
-  useEffect(() => {
-    latest.current = page
+  // One it made itself and has drawn on since is old news: taking it back would lose what came after.
+  const made = useRef(new WeakSet<Page>())
+  useLayoutEffect(() => {
+    if (!made.current.has(page)) latest.current = page
   }, [page])
 
   // Only the select tool shows a selection, and only strokes still on the page can be in it.
@@ -165,7 +172,8 @@ export function InkSurface({
       if (!el.clientWidth) return
       const wanted = (el.clientWidth / PAGE_W) * Math.min(3, window.devicePixelRatio || 1)
       const next = Math.min(Math.max(1, wanted), Math.sqrt(MAX_PIXELS / (PAGE_W * PAGE_H)))
-      setScale((s) => (Math.abs(next / s - 1) < 0.04 ? s : next))
+      // One canvas pixel to one of the screen's: anything else is drawn a little soft.
+      setScale((s) => (Math.abs(next / s - 1) < 0.001 ? s : next))
     }
     const watch = new ResizeObserver(() => {
       window.clearTimeout(timer)
@@ -173,7 +181,14 @@ export function InkSurface({
     })
     fit()
     watch.observe(el)
+    // Another screen, or the browser's own zoom, can change how many pixels there are and not the size.
+    const later = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(fit, 140)
+    }
+    window.addEventListener('resize', later)
     return () => {
+      window.removeEventListener('resize', later)
       watch.disconnect()
       window.clearTimeout(timer)
     }
@@ -188,14 +203,13 @@ export function InkSurface({
   }, [redraw, scale, PAGE_W, PAGE_H])
 
   useEffect(() => {
-    if (painted.current !== page) redraw()
+    if (painted.current !== latest.current) redraw()
   }, [page, redraw])
 
-  const point = (e: PointerEvent | React.PointerEvent, rect: DOMRect): [number, number, number] => {
+  const point = (e: PointerEvent | React.PointerEvent, rect: DOMRect): Pt => {
     const x = ((e.clientX - rect.left) / rect.width) * PAGE_W
     const y = ((e.clientY - rect.top) / rect.height) * PAGE_H
-    const p = e.pointerType === 'pen' || e.pointerType === 'touch' ? (e.pressure > 0 ? e.pressure : 0.5) : 0.5
-    return [x, y, p]
+    return [x, y]
   }
 
   const again = useRef(() => {})
@@ -205,13 +219,17 @@ export function InkSurface({
     const c = live.current
     const ctx = c?.getContext('2d')
     if (!c || !ctx || !g) return
+    if (g.kind === 'draw' && !g.snap) {
+      ctx.setTransform(c.width / PAGE_W, 0, 0, c.height / PAGE_H, 0, 0)
+      // The few points the browser expects next close the gap between the tip and the ink. They are never kept.
+      return g.live.paint(ctx, g.stroke, g.hand.settled, g.ahead)
+    }
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, c.width, c.height)
     ctx.setTransform(c.width / PAGE_W, 0, 0, c.height / PAGE_H, 0, 0)
     if (g.kind === 'draw') {
       const wide = g.snap ? settling(g.snap.since) : 1
-      // The few points the browser expects next close the gap between the tip and the ink. They are never kept.
-      const s = { ...g.stroke, size: g.stroke.size * wide, pts: g.ahead.length ? [...g.stroke.pts, ...g.ahead] : g.stroke.pts }
+      const s = { ...g.stroke, size: g.stroke.size * wide }
       paintStroke(ctx, s, strokePath(s))
       if (wide > 1) frame.current = requestAnimationFrame(() => again.current())
     } else if (g.kind === 'select') {
@@ -240,6 +258,7 @@ export function InkSurface({
   useLayoutEffect(() => {
     again.current = paintLive
     // A resized canvas is empty; what is being drawn goes back on it.
+    if (gesture.current?.kind === 'draw') gesture.current.live.again()
     if (gesture.current) paintLive()
   }, [paintLive, scale])
 
@@ -255,24 +274,33 @@ export function InkSurface({
   }
 
   const radius = pen.radius ?? ERASER_RADIUS
+  /** The frame that will show what the eraser took, however many times it was moved before then. */
+  const wiping = useRef(0)
   const erase = (from: Pt, to: Pt) => {
     const before = hidden.current.size
     along(from, to, radius * 0.7, (x, y) => {
       for (const id of eraseHits(latest.current.strokes, x, y, radius)) hidden.current.add(id)
     })
-    if (hidden.current.size !== before) redraw()
+    if (hidden.current.size !== before && !wiping.current) {
+      wiping.current = requestAnimationFrame(() => {
+        wiping.current = 0
+        redraw()
+      })
+    }
   }
 
   /** The tip of the tool in its real size, under the pointer. */
   const showNib = (e: React.PointerEvent, rect: DOMRect) => {
     const el = nib.current
     if (!el) return
+    if (e.pointerType === 'pen' && !e.buttons) penAt.current = e.timeStamp
     const wide = pen.tool === 'eraser' ? radius * 2 : pen.tool === 'highlighter' ? pen.size * HIGHLIGHTER_FACTOR : pen.size
     const on = TIPPED.includes(pen.tool) && e.pointerType !== 'touch' && !(e.pointerType === 'pen' && e.buttons && pen.tool !== 'eraser')
     el.style.opacity = on ? '1' : '0'
     if (!on) return
     const px = Math.max(3, (wide * rect.width) / PAGE_W)
-    el.style.width = el.style.height = `${px}px`
+    // Written only when it changes: it makes the browser lay the page out again before the next point.
+    if (el.style.width !== `${px}px`) el.style.width = el.style.height = `${px}px`
     el.style.transform = `translate(${e.clientX - rect.left - px / 2}px, ${e.clientY - rect.top - px / 2}px)`
     if (e.buttons) el.dataset.down = ''
     else delete el.dataset.down
@@ -298,6 +326,7 @@ export function InkSurface({
     () => () => {
       cancelAnimationFrame(frame.current)
       cancelAnimationFrame(coasting.current)
+      cancelAnimationFrame(wiping.current)
       if (gesture.current?.kind === 'draw') window.clearTimeout(gesture.current.rest)
     },
     [],
@@ -310,14 +339,17 @@ export function InkSurface({
     if (!change(draft)) return false
     const same = painted.current === latest.current && !hidden.current.size
     latest.current = draft
+    made.current.add(draft)
     const ctx = added && same ? ink.current?.getContext('2d') : null
     if (ctx && added) {
       paintStroke(ctx, added)
       painted.current = draft
     } else redraw()
-    onCommit(draft)
+    onCommit(draft, !!added)
     return true
   }
+
+  const free = () => onBusy?.(false)
 
   /** Forgets what is being drawn, erased or boxed, as if it never began. */
   const forget = () => {
@@ -325,6 +357,7 @@ export function InkSurface({
     if (!g || g.kind === 'transform') return
     if (g.kind === 'draw') window.clearTimeout(g.rest)
     gesture.current = null
+    free()
     hidden.current.clear()
     clearLive()
     redraw()
@@ -345,6 +378,9 @@ export function InkSurface({
       penAt.current = e.timeStamp
       pan.current = null
       if (owner.current === 'touch') forget()
+      // The lift of the last stroke never came. It is kept as it was, and this one is not lost to it.
+      else if (gesture.current?.kind === 'draw') keepStroke(gesture.current)
+      else if (gesture.current && gesture.current.kind !== 'transform') forget()
     }
     cancelAnimationFrame(coasting.current)
     // With a pen for writing, fingers move the page. The browser cannot do it: it would take the pen for a finger.
@@ -367,7 +403,8 @@ export function InkSurface({
     const rect = e.currentTarget.getBoundingClientRect()
     e.currentTarget.setPointerCapture?.(e.pointerId)
     owner.current = e.pointerType
-    const [x, y, p] = point(e, rect)
+    onBusy?.(true)
+    const [x, y] = point(e, rect)
     showNib(e, rect)
     // The other end of a pen that has one always erases.
     if (pen.tool === 'eraser' || (e.pointerType === 'pen' && e.button === 5)) {
@@ -380,14 +417,20 @@ export function InkSurface({
       return
     }
     const highlighter = pen.tool === 'highlighter'
+    const hand = new Capture(PAGE_W / rect.width, e.pointerType === 'pen')
+    hand.add({ x, y, pressure: e.pressure, at: e.timeStamp })
+    // A last use of the layer may have left something on it.
+    clearLive()
     gesture.current = {
       kind: 'draw',
       pointer: e.pointerId,
+      hand,
+      live: new LiveStroke(),
       ahead: [],
       rest: 0,
       from: [e.clientX, e.clientY],
       snap: null,
-      stroke: { id: uid(), tool: highlighter ? 'highlighter' : 'pen', color: pen.color, size: highlighter ? pen.size * HIGHLIGHTER_FACTOR : pen.size, pts: [x, y, p] },
+      stroke: { id: uid(), tool: highlighter ? 'highlighter' : 'pen', color: pen.color, size: highlighter ? pen.size * HIGHLIGHTER_FACTOR : pen.size, pts: hand.pts },
     }
     schedule()
   }
@@ -408,8 +451,7 @@ export function InkSurface({
     showNib(e, rect)
     if (!g || g.kind === 'transform' || e.pointerId !== g.pointer) return
     // A fast pen reports several points per event; skipping them would make strokes polygonal.
-    const events = e.nativeEvent.getCoalescedEvents?.() ?? []
-    const points = events.length ? events : [e.nativeEvent]
+    const points = eventsOf(e.nativeEvent)
     if (g.kind === 'erase') {
       for (const ev of points) {
         const [x, y] = point(ev, rect)
@@ -430,8 +472,11 @@ export function InkSurface({
       g.stroke = { ...g.stroke, pts: snapPoints(stretch(g.snap.to, g.snap.at, [x, y])) }
       return schedule()
     }
-    for (const ev of points) g.stroke.pts.push(...point(ev, rect))
-    g.ahead = e.pointerType === 'mouse' ? [] : (e.nativeEvent.getPredictedEvents?.() ?? []).slice(0, 2).flatMap((ev) => point(ev, rect))
+    for (const ev of points) {
+      const [px, py] = point(ev, rect)
+      g.hand.add({ x: px, y: py, pressure: ev.pressure, at: ev.timeStamp })
+    }
+    g.ahead = aheadOf(e.nativeEvent, g.stroke.pts, (ev) => point(ev, rect))
     if (!g.rest || Math.hypot(e.clientX - g.from[0], e.clientY - g.from[1]) > shake(e.pointerType)) {
       g.from = [e.clientX, e.clientY]
       window.clearTimeout(g.rest)
@@ -439,6 +484,33 @@ export function InkSurface({
     }
     schedule()
   }
+
+  /** The stroke joins the page. */
+  const keepStroke = (g: Extract<Gesture, { kind: 'draw' }>) => {
+    window.clearTimeout(g.rest)
+    gesture.current = null
+    free()
+    // Fewer points to store and draw, with no visible change.
+    const done = g.snap ? g.stroke : { ...g.stroke, pts: finished(g.stroke.pts, g.stroke.size, PAGE_W / (live.current?.getBoundingClientRect().width || PAGE_W)) }
+    // On the page before it leaves the layer above, so it never blinks.
+    commit((p) => {
+      history.add(p, done)
+      return true
+    }, done)
+    clearLive()
+  }
+
+  const finish = () => {
+    const g = gesture.current
+    if (g?.kind === 'draw' && owner.current === 'pen' && g.stroke.pts.length >= 9) keepStroke(g)
+    else forget()
+    free()
+  }
+  const finishLater = useRef(finish)
+  useLayoutEffect(() => {
+    finishLater.current = finish
+  })
+  useLayoutEffect(() => () => finishLater.current(), [])
 
   const up = (e: React.PointerEvent<HTMLCanvasElement>, cancelled: boolean) => {
     if (e.pointerType === 'pen') penAt.current = e.timeStamp
@@ -452,9 +524,20 @@ export function InkSurface({
     }
     const g = gesture.current
     if (!g || g.kind === 'transform' || e.pointerId !== g.pointer) return
-    gesture.current = null
     if (nib.current) delete nib.current.dataset.down
-    if (g.kind === 'draw') window.clearTimeout(g.rest)
+    if (g.kind === 'draw') {
+      // The system can take a pen away in the middle of a letter. What it wrote is writing, and stays.
+      if (cancelled && (e.pointerType !== 'pen' || g.stroke.pts.length < 9)) return forget()
+      if (!cancelled && !g.snap) {
+        const [x, y] = point(e, e.currentTarget.getBoundingClientRect())
+        g.hand.add({ x, y, pressure: 0, at: e.timeStamp })
+      }
+      return keepStroke(g)
+    }
+    gesture.current = null
+    free()
+    cancelAnimationFrame(wiping.current)
+    wiping.current = 0
     const touched = new Set(hidden.current)
     hidden.current.clear()
     if (cancelled) {
@@ -469,18 +552,8 @@ export function InkSurface({
       setChosen(tap ? new Set([...g.also, ...(under ? [under] : [])]) : new Set([...g.also, ...pickMost(latest.current.strokes, boxFrom(g.a, g.b))]))
       return
     }
-    if (g.kind === 'erase') {
-      commit((p) => history.erase(p, touched) > 0)
-      return redraw()
-    }
-    // Fewer points to store and draw, with no visible change at this tolerance.
-    const done = g.snap ? g.stroke : { ...g.stroke, pts: simplify(g.stroke.pts, 0.25, PRESSURE_STEP) }
-    // On the page before it leaves the layer above, so it never blinks.
-    commit((p) => {
-      history.add(p, done)
-      return true
-    }, done)
-    clearLive()
+    commit((p) => history.erase(p, touched) > 0)
+    redraw()
   }
 
   // --- moving, scaling and rotating the selection ---------------------------------------------
@@ -565,6 +638,7 @@ export function InkSurface({
   useImperativeHandle(controls, () => ({
     undo: () => commit((p) => history.undo(p)),
     redo: () => commit((p) => history.redo(p)),
+    finish,
     deleteSelection: () => {
       if (pickedObject) {
         if (commit((p) => history.removeObject(p, pickedObject.id))) setObjectId(null)
@@ -612,6 +686,8 @@ export function InkSurface({
       onChange={(next) => commit((p) => history.updateObject(p, next))}
     />
   )
+
+  useEffect(() => (live.current ? keepPencil(live.current, () => true, () => gesture.current !== null) : undefined), [])
 
   const pct = (v: number, of: number) => `${(v / of) * 100}%`
 

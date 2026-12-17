@@ -393,7 +393,7 @@ export const PRESSURE_STEP = 0.02
 export const pageSize = (p: Pick<Page, 'landscape' | 'background' | 'size'>): { w: number; h: number } =>
   p.size ? p.size : p.background ? { w: p.background.w, h: p.background.h } : p.landscape ? { w: PORTRAIT.h, h: PORTRAIT.w } : PORTRAIT
 
-/** Quantised, versioned form for storage: 0.1 px positions and 1/100 pressure. */
+/** Quantised, versioned form for storage: 1/100 px positions, so writing made small while zoomed in stays smooth, and 1/100 pressure. */
 export interface EncodedPage {
   schema: 1
   id: string
@@ -411,7 +411,7 @@ export interface EncodedPage {
 const rounded = new WeakMap<Stroke, Stroke>()
 function encodeStroke(s: Stroke): Stroke {
   let out = rounded.get(s)
-  if (!out) rounded.set(s, (out = { ...s, pts: s.pts.map((v, i) => (i % 3 === 2 ? Math.round(v * 100) / 100 : Math.round(v * 10) / 10)) }))
+  if (!out) rounded.set(s, (out = { ...s, pts: s.pts.map((v) => Math.round(v * 100) / 100) }))
   return out
 }
 

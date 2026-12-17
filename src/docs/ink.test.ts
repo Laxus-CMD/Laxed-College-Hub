@@ -95,7 +95,7 @@ describe('notebook model', () => {
     new History().add(page, stroke('a', [0.123456, 1.987654, 0.456789, 5, 5, 0.5]))
     const enc = encodePage(page)
     expect(enc.schema).toBe(1)
-    expect(enc.strokes[0]!.pts.slice(0, 3)).toEqual([0.1, 2, 0.46])
+    expect(enc.strokes[0]!.pts.slice(0, 3)).toEqual([0.12, 1.99, 0.46])
     expect(decodePage(enc).template).toBe('grid')
     expect(() => decodePage({ ...enc, schema: 2 as never })).toThrow(/Unsupported/)
     expect(bytesPerPoint(page)).toBeGreaterThan(0)

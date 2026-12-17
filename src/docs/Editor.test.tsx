@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDocsDb, type Db } from './db'
@@ -187,6 +187,146 @@ describe('Editor shell', () => {
     expect(vi.mocked(pages.savePage).mock.calls.length).toBeLessThan(5)
   })
 
+  it('keeps what was written when it is closed, hidden or left for another page at once', async () => {
+    const draw = (y: number) => {
+      const surface = screen.getByRole('img', { name: /Draw here/ })
+      fireEvent.pointerDown(surface, { pointerId: 1, pointerType: 'mouse', clientX: 20, clientY: y, button: 0 })
+      fireEvent.pointerMove(surface, { pointerId: 1, pointerType: 'mouse', clientX: 90, clientY: y })
+      fireEvent.pointerUp(surface, { pointerId: 1, pointerType: 'mouse', clientX: 120, clientY: y })
+    }
+    const kept = async (n: number) => waitFor(async () => expect((await pages.loadDocument(db, docId))!.pages[0]!.strokes).toHaveLength(n), { timeout: 250 })
+    const first = await mount()
+    draw(20)
+    draw(40)
+    expect(screen.getByText('Saving…')).toBeInTheDocument()
+    act(() => void window.dispatchEvent(new Event('pagehide')))
+    await kept(2)
+    draw(60)
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
+    await kept(2)
+    draw(80)
+    first.unmount()
+    await kept(3)
+    // Closed with the pen still down.
+    const second = await mount()
+    const surface = screen.getByRole('img', { name: /Draw here/ })
+    fireEvent.pointerDown(surface, { pointerId: 2, pointerType: 'pen', clientX: 20, clientY: 100, button: 0 })
+    for (const x of [40, 60, 80]) fireEvent.pointerMove(surface, { pointerId: 2, pointerType: 'pen', clientX: x, clientY: 100 })
+    second.unmount()
+    await kept(4)
+  })
+
+  it('keeps every stroke when a save fails while more are written, once it is tried again', async () => {
+    await mount()
+    const draw = (y: number) => {
+      const surface = screen.getByRole('img', { name: /Draw here/ })
+      fireEvent.pointerDown(surface, { pointerId: 1, pointerType: 'mouse', clientX: 20, clientY: y, button: 0 })
+      fireEvent.pointerUp(surface, { pointerId: 1, pointerType: 'mouse', clientX: 120, clientY: y })
+    }
+    vi.mocked(pages.savePage).mockRejectedValueOnce(new Error('disk'))
+    draw(20)
+    const again = await screen.findByRole('button', { name: 'Try again' }, { timeout: 3000 })
+    draw(40)
+    draw(60)
+    fireEvent.pointerDown(again)
+    fireEvent.click(again)
+    await waitFor(async () => expect((await pages.loadDocument(db, docId))!.pages[0]!.strokes).toHaveLength(3), { timeout: 3000 })
+    expect(await screen.findByText('Saved on this device')).toBeInTheDocument()
+  })
+
+  describe('a page deleted with the pen still on it', () => {
+    const pen = { pointerId: 2, pointerType: 'pen', button: 0 }
+    const surface = () => screen.getByRole('img', { name: /Draw here/ })
+    const write = (y: number, lift = true) => {
+      const s = surface()
+      fireEvent.pointerDown(s, { ...pen, clientX: 20, clientY: y })
+      for (const x of [40, 60, 80]) fireEvent.pointerMove(s, { ...pen, clientX: x, clientY: y })
+      if (lift) fireEvent.pointerUp(s, { ...pen, clientX: 90, clientY: y })
+    }
+    const strokes = async () => (await pages.loadDocument(db, docId))!.pages.map((p) => p.strokes.length)
+    const remove = async () => {
+      await mount()
+      fireEvent.click(screen.getByRole('button', { name: 'Add page' }))
+      await screen.findByText('Page 2 of 2')
+      write(20)
+      await waitFor(async () => expect(await strokes()).toEqual([0, 1]), { timeout: 3000 })
+      write(40, false)
+      fireEvent.click(screen.getByRole('button', { name: 'Delete page' }))
+      await screen.findByText('Page 1 of 1')
+    }
+
+    it('does not stop the other pages from being saved', async () => {
+      await remove()
+      write(60)
+      await waitFor(async () => expect(await strokes()).toEqual([1]), { timeout: 3000 })
+      expect(await screen.findByText('Saved on this device')).toBeInTheDocument()
+      expect(screen.queryByText(/Not saved/)).not.toBeInTheDocument()
+    })
+
+    it('does not leave the header saying it is still saving', async () => {
+      await mount()
+      fireEvent.click(screen.getByRole('button', { name: 'Add page' }))
+      await screen.findByText('Page 2 of 2')
+      await screen.findByText('Saved on this device')
+      const real = pages.removePage
+      const slow = vi.spyOn(pages, 'removePage').mockImplementation(async (...a) => {
+        await new Promise((r) => setTimeout(r, 120))
+        return real(...a)
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Delete page' }))
+      write(20)
+      await screen.findByText('Page 1 of 1')
+      expect(slow).toHaveBeenCalled()
+      expect(await screen.findByText('Saved on this device')).toBeInTheDocument()
+    })
+
+    it('comes back with everything that was on it, and can be written on', async () => {
+      await remove()
+      await act(async () => useUiStore.getState().toast!.undo!())
+      await screen.findByText('Page 2 of 2')
+      await waitFor(async () => expect(await strokes()).toEqual([0, 2]), { timeout: 3000 })
+      write(80)
+      await waitFor(async () => expect(await strokes()).toEqual([0, 3]), { timeout: 3000 })
+    })
+  })
+
+  it('hands the last strokes over to the tab that was waiting', async () => {
+    let held: Promise<unknown> | null = null
+    const ask = (options: { ifAvailable?: boolean }, run: (lock: unknown) => Promise<unknown>): Promise<unknown> => {
+      if (options.ifAvailable && held) return Promise.resolve(run(null))
+      if (!held) return (held = Promise.resolve(run({})).finally(() => (held = null)))
+      return held.then(() => ask(options, run))
+    }
+    const request = (_name: string, ...rest: Parameters<typeof ask>) => ask(...rest)
+    vi.stubGlobal('navigator', Object.create(navigator, { locks: { value: { request } } }))
+    const first = await mount()
+    await act(() => new Promise((r) => setTimeout(r, 50)))
+    const second = await mount()
+    await act(() => new Promise((r) => setTimeout(r, 50)))
+    const draw = (root: HTMLElement, y: number) => {
+      const s = within(root).getByRole('img', { name: /Draw here/ })
+      fireEvent.pointerDown(s, { pointerId: 1, pointerType: 'mouse', clientX: 20, clientY: y, button: 0 })
+      fireEvent.pointerUp(s, { pointerId: 1, pointerType: 'mouse', clientX: 120, clientY: y })
+    }
+    draw(first.container, 20)
+    expect(second.container.querySelector('.nb-paper[inert]')).not.toBeNull()
+    first.unmount()
+    await waitFor(() => expect(second.container.querySelector('.nb-paper[inert]')).toBeNull(), { timeout: 3000 })
+    draw(second.container, 40)
+    await waitFor(async () => expect((await pages.loadDocument(db, docId))!.pages[0]!.strokes).toHaveLength(2), { timeout: 3000 })
+    vi.unstubAllGlobals()
+  })
+
+  it('has Undo ready right after the first stroke', async () => {
+    await mount()
+    const undo = () => screen.getAllByRole('button', { name: /^Undo/ })
+    expect(undo().every((b) => (b as HTMLButtonElement).disabled)).toBe(true)
+    const surface = screen.getByRole('img', { name: /Draw here/ })
+    fireEvent.pointerDown(surface, { pointerId: 1, pointerType: 'mouse', clientX: 20, clientY: 20, button: 0 })
+    fireEvent.pointerUp(surface, { pointerId: 1, pointerType: 'mouse', clientX: 120, clientY: 20 })
+    expect(undo().some((b) => !(b as HTMLButtonElement).disabled)).toBe(true)
+  })
+
   it('changes spacing and orientation, new pages follow, and a written page cannot be turned', async () => {
     const user = userEvent.setup()
     await mount()
@@ -200,7 +340,7 @@ describe('Editor shell', () => {
     const surface = screen.getByRole('img', { name: /Draw here/ })
     fireEvent.pointerDown(surface, { pointerId: 1, pointerType: 'mouse', clientX: 20, clientY: 20, button: 0 })
     fireEvent.pointerUp(surface, { pointerId: 1, pointerType: 'mouse', clientX: 120, clientY: 90 })
-    expect(await screen.findByRole('button', { name: 'Portrait' })).toBeDisabled()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Portrait' })).toBeDisabled())
   })
 
   it('adds a picture from a file, keeps it after reopening, and says why a bad file was refused', async () => {
