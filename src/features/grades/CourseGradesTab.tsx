@@ -1,3 +1,5 @@
+import {useTaskStore} from '@/store/scoped'
+import {useUiStore} from '@/store/useUiStore'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { AlertCircle, Check, ChevronDown, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
@@ -17,8 +19,7 @@ import {
   totalProblem,
 } from '@/features/grades/gradeMath'
 import { deleteComponent, restoreComponent, type RemovedComponent } from '@/store/actions'
-import { useGradeStore } from '@/store/scoped'
-import { useScheduleStore } from '@/store/scoped'
+import { useGradeStore, useScheduleStore } from '@/store/scoped'
 import type { GradeComponent } from '@/types'
 
 const trim = (n: number) => String(Number(n.toFixed(1)))
@@ -107,6 +108,7 @@ function NumberField({
 }
 
 export function CourseGradesTab() {
+  const tasks=useTaskStore(s=>s.tasks)
   const courses = useScheduleStore((s) => s.courses)
   const allComponents = useGradeStore((s) => s.components)
   const scale = useGradeStore((s) => s.scale)
@@ -349,6 +351,7 @@ export function CourseGradesTab() {
             <ul className="flex flex-col gap-0.5">
               {withRemoved(components, removed).map((c) => {
                 if (c === 'removed') return <RemovedRow key="removed" removed={removed!} undoRef={undoRef} onUndo={undo} />
+                const assessment=tasks.find(t=>t.study?.grade===c.id)
                 const name = c.name.trim() || 'component'
                 const title = c.name.trim() || 'Untitled component'
                 const resultId = `result-${c.id}`
@@ -412,6 +415,7 @@ export function CourseGradesTab() {
 
                     {isOpen ? (
                       <div id={`edit-${c.id}`} className="animate-[fade-in_180ms_ease-out] px-3 pb-4" onKeyDown={closeOnEscape(c)}>
+                        {assessment&&<Button size="sm" onClick={()=>useUiStore.getState().openDialog({type:'task',id:assessment.id})}>Open {assessment.title} {assessment.due}</Button>}
                         <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted">
                           Name
                           <Input

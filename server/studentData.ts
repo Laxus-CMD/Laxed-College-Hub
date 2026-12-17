@@ -18,7 +18,7 @@ const TABLES: Record<Kind, { table: string; columns: readonly Column[] }> = {
     table: 'courses',
     columns: [
       ['id', 'id', 'text'],
-      ['termId','term_id','text'],
+      ['termId','term_id','text'], ['syllabus','syllabus','jsonb'],
       ['code', 'code', 'text'],
       ['name', 'name', 'text'],
       ['units', 'units', 'double precision'],
@@ -48,7 +48,7 @@ const TABLES: Record<Kind, { table: string; columns: readonly Column[] }> = {
     table: 'tasks',
     columns: [
       ['id', 'id', 'text'],
-      ['termId','term_id','text'],
+      ['termId','term_id','text'], ['study','study','jsonb'],
       ['kind', 'kind', 'text'],
       ['title', 'title', 'text'],
       ['courseId', 'course_id', 'text'],
@@ -71,6 +71,10 @@ const TABLES: Record<Kind, { table: string; columns: readonly Column[] }> = {
       ['courseId', 'course_id', 'text'],
       ['sessionId', 'session_id', 'text'],
       ['sessionDate', 'session_date', 'text'],
+      ['pinned', 'pinned', 'boolean'],
+      ['archivedAt', 'archived_at', 'timestamptz'],
+      ['deletedAt', 'deleted_at', 'timestamptz'],
+      ['taskId', 'task_id', 'text'],
       ['createdAt', 'created_at', 'timestamptz'],
       ['updatedAt', 'updated_at', 'timestamptz'],
     ],
@@ -145,7 +149,8 @@ function compact(record: Json): Json {
 
 function toNote({ sessionDate, ...n }: Json): Json {
   const iso = (v: unknown) => new Date(v as string).toISOString()
-  return compact({ ...n, createdAt: iso(n.createdAt), updatedAt: iso(n.updatedAt), sessionDate: n.sessionId ? sessionDate : null })
+  const maybeIso = (v: unknown) => (v === null ? null : iso(v))
+  return compact({ ...n, createdAt: iso(n.createdAt), updatedAt: iso(n.updatedAt), archivedAt: maybeIso(n.archivedAt), deletedAt: maybeIso(n.deletedAt), sessionDate: n.sessionId ? sessionDate : null })
 }
 
 export async function loadData(db: Queryable, userId: string): Promise<StudentData> {
@@ -189,6 +194,7 @@ interface SavedNote {
   body: string
   text_revision: number
   text_client: string
+  deleted_at: unknown
 }
 
 /** The most save-order records kept per student. Older ones are forgotten, never the one just written. */
@@ -278,7 +284,7 @@ async function saveInTransaction(db: Db, userId: string, body: SaveBody, sequenc
     const saved = new Map<string, SavedNote>()
     if (noteIds.length) {
       const found = await t.query<SavedNote>(
-        'SELECT id, title, body, text_revision, text_client FROM notes WHERE user_id = $1 AND id = ANY($2::text[])',
+        'SELECT id, title, body, text_revision, text_client, deleted_at FROM notes WHERE user_id = $1 AND id = ANY($2::text[])',
         [userId, noteIds],
       )
       for (const n of found.rows) saved.set(n.id, n)
@@ -342,7 +348,9 @@ async function saveInTransaction(db: Db, userId: string, body: SaveBody, sequenc
     const sessions = await existingIds(t, userId, 'sessions', upsert.notes)
     const noteCopies: Record<string, string> = {}
     const notes: Json[] = []
-    for (const sent of upsert.notes) {
+    const notes_ = await keepMissing(t, userId, 'notes', upsert.notes, KEEP_IF_MISSING.notes)
+    if (notes_.kept) adjusted = true
+    for (const sent of notes_.list) {
       const old = saved.get(sent.id)
       let note = unlinkCourse(sent)
       if (note.sessionId !== null && !sessions.has(note.sessionId)) {
@@ -353,7 +361,11 @@ async function saveInTransaction(db: Db, userId: string, body: SaveBody, sequenc
 
       if (note.title === undefined || note.body === undefined) {
         // Only the links changed. If the note is gone, there is nothing left to link.
-        if (old) notes.push({ ...note, title: old.title, body: old.body, textRevision: old.text_revision, textClient: old.text_client })
+        // Taking a note out of Trash counts as touching its text, so another device that still has it in
+        // Trash, and empties that, does not delete it.
+        // If the text itself is another device's, it must not pass for this one's.
+        const restored = old?.deleted_at != null && note.deletedAt === null
+        if (old) notes.push({ ...note, title: old.title, body: old.body, textRevision: restored ? revision : old.text_revision, textClient: !restored ? old.text_client : changedElsewhere(old) ? '' : body.clientId })
         else adjusted = true
         continue
       }
@@ -502,7 +514,7 @@ async function enforceQuotas(t: Queryable, userId: string): Promise<void> {
 async function keepMissing<T extends { id: string }>(
   t: Queryable,
   userId: string,
-  table: 'class_sessions' | 'tasks' | 'courses',
+  table: 'class_sessions' | 'tasks' | 'courses' | 'notes',
   list: T[],
   fields: readonly (readonly [string, string])[],
 ): Promise<{ list: T[]; kept: boolean }> {

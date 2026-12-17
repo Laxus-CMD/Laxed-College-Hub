@@ -87,7 +87,7 @@ export default function SchedulePage() {
   const days = weekDays(anchor, weekends)
   const hours = visibleHours(
     sessions,
-    days.flatMap((d) => dayItems(d, [], byDate).timed.map((t) => t.minutes)),
+    days.flatMap((d) => dayItems(d, [], byDate).timed.flatMap((t) => (t.task.study?.parent ? [t.minutes, t.minutes + (t.task.estimate ?? 30)] : [t.minutes]))),
   )
   const weeklyHours = Math.round((weeklyMinutes(running) / 60) * 10) / 10
   const showingToday = view === 'week' ? dateKey(startOfWeek(anchor)) === dateKey(startOfWeek(now)) : anchor.getFullYear() === now.getFullYear() && anchor.getMonth() === now.getMonth()

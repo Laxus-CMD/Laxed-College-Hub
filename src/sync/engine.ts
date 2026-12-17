@@ -1,6 +1,9 @@
+import { firstWorkspace, mergeWorkspace, type Study } from '../../shared/workspace'
+import { useBrowse } from '@/store/terms'
 import { accountsApi, ApiError, request, type Account } from '@/features/auth/api'
-import { API_FEATURES, type ApiFeature } from '@/types'
+import { API_FEATURES, type ApiFeature, type Task } from '@/types'
 import { uid } from '@/lib/cn'
+import { flushEditors } from '@/lib/unsaved'
 import { retryDeviceWrites, setDeviceStorage } from '@/lib/storage'
 import { useAuthStore } from '@/store/useAuthStore'
 import { useGradeStore } from '@/store/useGradeStore'
@@ -61,24 +64,47 @@ interface LoadResponse {
  */
 /** Task fields an API stores only once it lists them, named as the feature. */
 const TASK_FIELDS = ['progress', 'estimate'] as const satisfies readonly ApiFeature[]
+/** Note fields an API stores only once it lists `noteDetails`. */
+const NOTE_FIELDS = ['pinned', 'archivedAt', 'deletedAt', 'taskId'] as const
+/** Every feature whose fields are left out of a save until the API lists it. */
+const GATED = [...TASK_FIELDS, 'noteDetails'] as const satisfies readonly ApiFeature[]
 
-/** Task fields that `doc` gives a value, beyond `before`, which the account's API has not said it can store. */
+/** Gated features that `doc` uses, beyond `before`, which the account's API has not said it can store. */
 export function unstorable(doc: Doc, before: Doc): ApiFeature[] {
   const { features } = useSyncStore.getState()
   const had = new Map(before.tasks.map((t) => [t.id, t]))
   const added = doc.tasks.filter((t) => had.get(t.id) !== t)
-  return TASK_FIELDS.filter((f) => !features.includes(f) && added.some((t) => t[f] !== null && t[f] !== undefined && had.get(t.id)?.[f] !== t[f]))
+  const missing: ApiFeature[] = TASK_FIELDS.filter((f) => !features.includes(f) && added.some((t) => t[f] !== null && t[f] !== undefined && had.get(t.id)?.[f] !== t[f]))
+  if (!features.includes('noteDetails')) {
+    const notes = new Map(before.notes.map((n) => [n.id, n]))
+    if (doc.notes.some((n) => NOTE_FIELDS.some((f) => n[f] && notes.get(n.id)?.[f] !== n[f]))) missing.push('noteDetails')
+  }
+  return missing
 }
 
-/** Changes without these task fields, so the server (and `apply`) keep what they already hold. */
-function withoutTaskFields(changes: Changes, fields: readonly ApiFeature[]): Changes {
-  if (!fields.length || !changes.upsert.tasks.some((t) => fields.some((f) => f in t))) return changes
-  const trim = (t: object) => Object.fromEntries(Object.entries(t).filter(([k]) => !(fields as readonly string[]).includes(k)))
-  return { ...changes, upsert: { ...changes.upsert, tasks: changes.upsert.tasks.map(trim) as Changes['upsert']['tasks'] } }
+/** Changes without the fields of these features, so the server (and `apply`) keep what they already hold. */
+function withoutGated(changes: Changes, features: readonly ApiFeature[]): Changes {
+  const trim = <T extends object>(list: T[], fields: readonly string[]): T[] =>
+    fields.length && list.some((r) => fields.some((f) => f in r))
+      ? list.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !fields.includes(k))) as T)
+      : list
+  const tasks = trim(changes.upsert.tasks, TASK_FIELDS.filter((f) => features.includes(f)))
+  const notes = trim(changes.upsert.notes, features.includes('noteDetails') ? NOTE_FIELDS : [])
+  if (tasks === changes.upsert.tasks && notes === changes.upsert.notes) return changes
+  return { ...changes, upsert: { ...changes.upsert, tasks, notes } }
 }
 
-const needsWorkspace=(changes:Changes)=>!useSyncStore.getState().features.includes('workspace')&&(
- !!changes.profile?.workspace||changes.upsert.courses.some(c=>c.termId)||changes.upsert.tasks.some(t=>t.termId))
+/**
+ * True when these changes hold term or syllabus data the account's API has not said it can store.
+ * An API that does not know a field drops it without an error, so such a save has to wait.
+ * Syllabus data is listed on its own: an API can know terms (migration 015) but not syllabi (017).
+ */
+const needsWorkspace = ({ profile, upsert }: Changes): boolean => {
+  const { features } = useSyncStore.getState()
+  const terms = !!profile?.workspace || upsert.courses.some((c) => c.termId) || upsert.tasks.some((x) => x.termId)
+  const syllabus = upsert.courses.some((c) => c.syllabus) || upsert.tasks.some((x) => x.study)
+  return (terms && !features.includes('workspace')) || (syllabus && !features.includes('syllabus'))
+}
 const upgrade='This account needs a newer server to save term data. Your copy stays on this device.'
 function forApi(changes: Changes): Changes {
   const { features } = useSyncStore.getState()
@@ -87,7 +113,7 @@ function forApi(changes: Changes): Changes {
     const { taskMode: _t, ...profile } = out.profile
     out = { ...out, profile: Object.keys(profile).length ? profile : undefined }
   }
-  return withoutTaskFields(out, TASK_FIELDS.filter((f) => !features.includes(f)))
+  return withoutGated(out, GATED.filter((f) => !features.includes(f)))
 }
 
 /** What the API says it can store, keeping only what this app knows about. */
@@ -186,6 +212,8 @@ export class SyncEngine {
    * is not 'no change': it has to be sent, and kept in this browser, until a later save is confirmed.
    */
   private touched: Touched | null = null
+  /** Terms activated by saves whose outcome is unknown, so a conflict with one is not taken for another device's. */
+  private unsureActive: string[] = []
   private timer: ReturnType<typeof setTimeout> | undefined
   private keepTimer: ReturnType<typeof setTimeout> | undefined
   private firstUnsavedAt = 0
@@ -249,6 +277,7 @@ export class SyncEngine {
     this.epoch++
     this.open_ = null
     this.touched = null
+    this.unsureActive = []
     this.saving = null
     this.started = false
   }
@@ -294,6 +323,9 @@ export class SyncEngine {
       if (epoch !== this.epoch) return
       this.open_ = open
       this.lastChecked = Date.now()
+      // Those edits were made without seeing what came later. Saved from back then, when they finally fit, the
+      // server keeps both versions of a note that another device has written in since.
+      for (const { entry } of refused) open.revision = Math.min(open.revision, entry.revision)
       // What the account cannot take stays on screen, so the student can see it and fix it.
       this.fillStores(refused.reduce((doc, r) => apply(doc, r.changes), open.base))
       useSyncStore.setState({ phase: 'ready' })
@@ -306,7 +338,7 @@ export class SyncEngine {
       }
       if (refused.length) void this.save()
       if (res.revision === 0) useSettingsStore.getState().setName(account.name.split(' ')[0]!.slice(0, 30))
-      if (saved) useUiStore.getState().showToast({ message: 'Changes from your last visit were saved to your account.' })
+      if (saved && !Object.keys(useUiStore.getState().noteConflicts).length) useUiStore.getState().showToast({ message: 'Changes from your last visit were saved to your account.' })
     } catch (err) {
       if (epoch !== this.epoch) return
       if (isStatus(err, 401)) return useAuthStore.getState().sessionEnded()
@@ -332,9 +364,9 @@ export class SyncEngine {
       // was just read, but the delayed original can still be applied before this request, and only the
       // reversal itself (applied in the same transaction that records its number) puts them right.
       const settling = p.settles === true && p.sequence !== undefined
-      const changes = withoutTaskFields(
+      const changes = withoutGated(
         settling ? p.changes : notYetApplied(p.changes, open.base),
-        TASK_FIELDS.filter((f) => !(p.features ?? []).includes(f)),
+        GATED.filter((f) => !(p.features ?? []).includes(f)),
       )
       // From here on, only this exact entry may be deleted. Anything written under the same key
       // while a request is out, for example by the tab that made it, is newer and stays.
@@ -350,6 +382,7 @@ export class SyncEngine {
         open.base = res.data ? this.fromServer(res.data) : apply(open.base, changes)
         open.revision = res.revision
         dropPendingIfSame(p)
+        this.sayCopies(res.noteCopies)
         saved++
       } catch (err) {
         if (epoch !== this.epoch) break
@@ -384,6 +417,7 @@ export class SyncEngine {
     if (this.open_) dropAllPending(this.open_.account.id)
     this.open_ = null
     this.touched = null
+    this.unsureActive = []
     this.epoch++
     useSyncStore.setState({ local: 'none', heldFor: this.heldFor(useSyncStore.getState().accountId) })
   }
@@ -398,14 +432,17 @@ export class SyncEngine {
   /** Stops syncing the open account. Anything unsaved stays in this browser for next time. */
   private leave(): void {
     clearTimeout(this.timer)
+    flushEditors()
     this.keepNow()
     this.open_ = null
     this.touched = null
+    this.unsureActive = []
     this.saving = null
     this.retryDelay = 0
     this.firstUnsavedAt = 0
-    // Undo, open dialogs and selections belong to the data that is leaving.
-    useUiStore.setState({ dialog: null, drawerSessionId: null, taskCourse: '', selectedNoteId: null, flashTaskId: null, toast: null })
+    // Undo, open dialogs, selections and the term being browsed belong to the data that is leaving.
+    useBrowse.setState({ id: undefined })
+    useUiStore.setState({ dialog: null, drawerSessionId: null, taskCourse: '', selectedNoteId: null, noteConflicts: {}, flashTaskId: null, toast: null })
   }
 
   /** The session cookie belongs to someone else now. Show that account instead. */
@@ -495,10 +532,12 @@ export class SyncEngine {
    * but the account's API cannot keep the task fields named in `unstored` yet, so the copy the
    * import came from must stay.
    */
-  async addAll(doc: Doc): Promise<'saved' | { saved: 'partly'; unstored: ApiFeature[] } | 'pending' | { error: string }> {
+  async addAll(incoming: Doc | (() => Doc)): Promise<'saved' | { saved: 'partly'; unstored: ApiFeature[] } | 'pending' | { error: string }> {
     // Anything unsaved goes first, so a refusal is about the import alone.
     if (!(await this.flush()) || !this.open_) return { error: 'Your latest changes are not saved yet. Try again once they are.' }
     const before = readStores()
+    // Built only now: the flush can bring in changes from elsewhere, which an earlier copy would undo.
+    const doc = typeof incoming === 'function' ? incoming() : incoming
     if(needsWorkspace(diff(before,doc)))return {error:upgrade}
     const epoch = this.epoch
     this.fillStores(doc)
@@ -563,10 +602,13 @@ export class SyncEngine {
     // From here its outcome is unknown. A refusal below takes this back; a lost answer does not.
     const before = this.touched
     this.touched = joinTouched(before, touchedBy(changes))
+    const unsure = this.unsureActive
+    if (changes.profile?.workspace) this.unsureActive = [...unsure, changes.profile.workspace.active]
     try {
       const res = await withTimeout(request<SaveResponse>('POST', '/data/sync', body, { keepalive, sequence: ++this.sequence }))
       if (epoch !== this.epoch) return
       this.touched = null
+      this.unsureActive = []
       this.retryDelay = 0
       this.lastChecked = Date.now()
       if (res.data) this.rebase(open, sent, res.data, res.noteCopies)
@@ -576,9 +618,98 @@ export class SyncEngine {
     } catch (err) {
       if (epoch !== this.epoch) return
       // The server answered that it did not apply this (or never saw it): nothing to undo for it.
-      if (isStatus(err, 400, 401, 409, 413, 422, 429)) this.touched = before
-      this.failed(err)
+      if (isStatus(err, 400, 401, 409, 413, 422, 429)) {
+        this.touched = before
+        this.unsureActive = unsure
+      }
+      let reason = err
+      if (isStatus(err, 422) && changes.profile?.workspace) {
+        try {
+          if (await this.resolveActivation(open)) return
+        } catch (failure) {
+          // Could not ask the server: retried like any save that did not get through.
+          reason = failure
+        }
+        if (epoch !== this.epoch) return
+      }
+      this.failed(reason)
     }
+  }
+
+  /**
+   * The server refuses a save that activates a term when a different one was activated meanwhile. This tab
+   * would send the same activation with every later edit, and be refused each time. So:
+   * - if the other activation is this tab's own, from a save whose answer was lost, the newer choice is kept;
+   * - if it came from another device, that choice is taken, tasks this tab carried into the refused term go
+   *   back to where they were, and every other edit is saved.
+   * Returns false when that was not why the save was refused. Throws when the server cannot be asked.
+   *
+   * Only the terms are taken into the base. Its revision stays, so the next save still counts as stale and
+   * the server still keeps both versions of a note that was edited in two places.
+   */
+  private async resolveActivation(open: Open): Promise<boolean> {
+    const epoch = this.epoch
+    const res = await withTimeout(request<LoadResponse>('GET', '/data'))
+    if (epoch !== this.epoch) return false
+    if (res.accountId !== open.account.id) throw new ApiError(409, 'You are signed in to another account in this browser.')
+    if (!res.data) return false
+    const server = this.fromServer(res.data)
+    const theirs = server.profile.workspace
+    const mine = readStores().profile.workspace
+    if (!theirs || !mine) return false
+    const base = open.base.profile.workspace ?? firstWorkspace
+    const { conflict, value } = mergeWorkspace(theirs, mine, base)
+    if (!conflict) return false
+
+    const own = this.unsureActive.includes(theirs.active)
+    const tasks = own ? null : this.returnMoves(open.base, server, mine.active)
+    // Counted from the activation that did land, this tab's newer one is an ordinary change.
+    const workspace = own ? mergeWorkspace(theirs, mine, { ...base, active: theirs.active }).value : value
+    open.base = { ...open.base, profile: { ...open.base.profile, workspace: theirs } }
+    this.quietly(() => {
+      useSettingsStore.setState({ workspace })
+      if (tasks) useTaskStore.setState({ tasks })
+    })
+    this.retryDelay = 0
+    this.keepNow()
+    // Picked up again as soon as this save finishes.
+    useSyncStore.setState({ status: 'unsaved', message: null })
+    if (!own) {
+      const name = value.terms.find((t) => t.id === value.active)?.name
+      useUiStore.getState().showToast({
+        message: `Another device activated ${name}, so it stays the active term. ${tasks ? 'Tasks you moved went back; your other edits are kept.' : 'Your other edits are kept.'}`,
+      })
+    }
+    return true
+  }
+
+  /** The tasks with those this tab moved into `refused` put back, or null when it moved none. */
+  private returnMoves(base: Doc, server: Doc, refused: string): Task[] | null {
+    const before = new Map(base.tasks.map((t) => [t.id, t]))
+    const saved = new Map(server.tasks.map((t) => [t.id, t]))
+    // Where a task belongs, with the links that go with it. Its checklist is the student's own edit and stays.
+    const place = (at: Task, topics: Study['topics']) => ({
+      termId: at.termId,
+      courseId: at.courseId,
+      externalId: at.externalId,
+      study: at.study || topics ? { ...at.study, topics } : undefined,
+    })
+    let moved = false
+    const tasks = readStores().tasks.map((t) => {
+      const was = before.get(t.id)
+      if (!was || t.termId !== refused || was.termId === refused) return t
+      moved = true
+      // Unchanged apart from the move: no difference from the base, so nothing is sent and the server's copy stands.
+      // Not when an earlier save of it has an unknown outcome: the move may have landed, and has to be reversed.
+      const unsure = this.touched?.ids.tasks.includes(t.id)
+      if (!unsure && docsEqual({ ...base, tasks: [was] }, cleanDoc({ ...base, tasks: [{ ...t, ...place(was, t.study?.topics) }] }))) return was
+      // It is sent, so it goes where the server has it now, unless that is the refused term. The first term is
+      // named, because the server keeps the saved term when none is given.
+      const now = saved.get(t.id) ?? was
+      const to = now.termId === refused ? was : now
+      return { ...t, ...place(to, t.study?.topics), termId: to.termId ?? 'first' }
+    })
+    return moved ? tasks : null
   }
 
   private settled(): void {
@@ -658,12 +789,32 @@ export class SyncEngine {
     }
   }
 
-  /** Takes the server's version, and puts edits made since `sent` back on top. */
-  private rebase(open: Open, sent: Doc, data: ServerDoc, noteCopies: Record<string, string> = {}, withhold: readonly ApiFeature[] = []): void {
+  /**
+   * Takes the server's version, and puts edits made since `sent` back on top. `copied` are the notes the server
+   * has already kept two versions of. A note written in here and elsewhere in this same moment gets its copy now:
+   * laid on top, these words would hide the other device's, and the next save would replace them for good.
+   */
+  private rebase(open: Open, sent: Doc, data: ServerDoc, copied: Record<string, string> = {}, withhold: readonly ApiFeature[] = []): void {
+    // The last words typed belong to this device's version. Later, the editor may be showing the other one.
+    flushEditors()
     const now = readStores()
     const server = this.fromServer(data)
-    const next = apply(server, withoutTaskFields(diff(sent, now), withhold), noteCopies)
+    const edits = withoutGated(diff(sent, now), withhold)
+    const written = (doc: Doc) => new Map(doc.notes.map((n) => [n.id, `${n.title}\n${n.body}`]))
+    const [was, here, there] = [written(sent), written(now), written(server)]
+    const movedOn = (id: string) => was.has(id) && there.has(id) && there.get(id) !== was.get(id)
+    const noteCopies = { ...copied }
+    edits.upsert.notes = edits.upsert.notes.map((n) => {
+      if (copied[n.id] || !movedOn(n.id) || here.get(n.id) === was.get(n.id) || here.get(n.id) === there.get(n.id)) return n
+      noteCopies[n.id] = uid('n')
+      return { ...n, title: `${[...(n.title || 'Untitled note')].slice(0, 250).join('')} (copy)` }
+    })
+    // Deleted here while another device was writing in it: what was written stays, as it does on the server.
+    edits.remove.notes = edits.remove.notes.filter((id) => !movedOn(id))
+    const next = apply(server, edits, noteCopies)
     open.base = server
+    // Before the copy is opened, so whoever shows it knows where it came from.
+    this.sayCopies(noteCopies)
     if (!docsEqual(now, next)) {
       this.fillStores(next)
       const ui = useUiStore.getState()
@@ -672,9 +823,14 @@ export class SyncEngine {
       const copy = ui.selectedNoteId ? noteCopies[ui.selectedNoteId] : undefined
       if (copy) ui.selectNote(copy)
     }
-    if (Object.keys(noteCopies).length) {
-      useUiStore.getState().showToast({ message: 'A note was also edited on another device. Both versions were kept.' })
-    }
+  }
+
+  /** Remembers which notes are two versions of one, so they can be compared, and says so. */
+  private sayCopies(noteCopies: Record<string, string> = {}): void {
+    const pairs = Object.entries(noteCopies).map(([original, copy]) => [copy, original])
+    if (!pairs.length) return
+    useUiStore.setState((s) => ({ noteConflicts: { ...s.noteConflicts, ...Object.fromEntries(pairs) } }))
+    useUiStore.getState().showToast({ message: 'A note was also edited on another device. Both versions were kept.' })
   }
 
   // --- Helpers --------------------------------------------------------------

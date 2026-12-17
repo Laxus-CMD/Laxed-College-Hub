@@ -1,16 +1,14 @@
 import { Card, CardHeader, EmptyNote } from '@/components/ui/Card'
 import { CourseChip } from '@/components/ui/Chip'
 import { plainPreview } from '@/lib/markdown'
-import { navigate } from '@/lib/route'
+import { navigate, openNote } from '@/lib/route'
 import { useCourseMap } from '@/store/selectors'
 import { useNoteStore } from '@/store/scoped'
-import { useUiStore } from '@/store/useUiStore'
 
 export function RecentNotesCard() {
   const notes = useNoteStore((s) => s.notes)
   const courses = useCourseMap()
-  const selectNote = useUiStore((s) => s.selectNote)
-  const recent = [...notes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 3)
+  const recent = notes.filter((n) => !n.archivedAt).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 3)
 
   return (
     <Card aria-label="Recent notes">
@@ -32,10 +30,7 @@ export function RecentNotesCard() {
               <li key={n.id}>
                 <button
                   type="button"
-                  onClick={() => {
-                    selectNote(n.id)
-                    navigate('notes')
-                  }}
+                  onClick={() => openNote(n.id)}
                   className="flex w-full cursor-pointer flex-col gap-1 rounded-xl bg-fill px-3.5 py-2.5 text-left transition-colors hover:bg-fill-strong"
                 >
                   <span className="flex items-center justify-between gap-2">

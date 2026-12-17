@@ -22,6 +22,24 @@ export function SegmentedTabs<T extends string>({
     <div
       role="tablist"
       aria-label={label}
+      onKeyDown={(event) => {
+        const index = options.findIndex((o) => o.value === value)
+        const next =
+          event.key === 'ArrowRight'
+            ? index + 1
+            : event.key === 'ArrowLeft'
+              ? index - 1
+              : event.key === 'Home'
+                ? 0
+                : event.key === 'End'
+                  ? options.length - 1
+                  : null
+        if (next === null) return
+        event.preventDefault()
+        const i = (next + options.length) % options.length
+        event.currentTarget.querySelectorAll<HTMLButtonElement>('[role=tab]')[i]?.focus()
+        onChange(options[i].value)
+      }}
       className="flex w-fit max-w-full flex-wrap gap-0.5 rounded-[10px] bg-fill-strong p-0.5"
     >
       {options.map((o) => {
@@ -32,6 +50,7 @@ export function SegmentedTabs<T extends string>({
             type="button"
             role="tab"
             aria-selected={active}
+            tabIndex={active ? 0 : -1}
             onClick={() => onChange(o.value)}
             className={cn(
               'flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-[8px] px-3.5 py-1 text-[13px] font-medium transition-[background-color,color,box-shadow] duration-200',
@@ -39,9 +58,7 @@ export function SegmentedTabs<T extends string>({
             )}
           >
             {o.label}
-            {o.count !== undefined ? (
-              <span className={cn('text-[11px]', active ? 'text-muted' : 'text-faint')}>{o.count}</span>
-            ) : null}
+            {o.count !== undefined ? <span className={cn('text-[11px]', active ? 'text-muted' : 'text-faint')}>{o.count}</span> : null}
           </button>
         )
       })}
@@ -50,15 +67,7 @@ export function SegmentedTabs<T extends string>({
 }
 
 /** Filter chip that toggles on and off. */
-export function FilterChip({
-  pressed,
-  onClick,
-  children,
-}: {
-  pressed: boolean
-  onClick: () => void
-  children: React.ReactNode
-}) {
+export function FilterChip({ pressed, onClick, children }: { pressed: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
       type="button"
@@ -66,9 +75,7 @@ export function FilterChip({
       onClick={onClick}
       className={cn(
         'inline-flex h-8 cursor-pointer items-center gap-2 rounded-full border px-3 text-[13px] font-medium transition-colors duration-150',
-        pressed
-          ? 'border-transparent bg-ink text-canvas'
-          : 'border-line text-muted hover:bg-fill hover:text-ink',
+        pressed ? 'border-transparent bg-ink text-canvas' : 'border-line text-muted hover:bg-fill hover:text-ink',
       )}
     >
       {children}

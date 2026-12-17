@@ -1,14 +1,16 @@
+import { lazy, Suspense, useEffect, useLayoutEffect } from 'react'
 import {TermBar} from '@/terms/TermBar'
 import {useTerm} from '@/store/terms'
-import { useEffect, useLayoutEffect } from 'react'
 import { AppearanceHost } from '@/app/AppearanceWindow'
 import { DialogHost } from '@/app/DialogHost'
 import { ErrorBoundary, NotFoundPage, SectionFallback } from '@/app/ErrorScreens'
 import OverviewPage from '@/app/OverviewPage'
+import { NotebookSkeleton, PageSkeleton } from '@/app/PageSkeletons'
 import { SEARCH_INPUT_ID } from '@/app/SearchBox'
 import { Sidebar } from '@/app/Sidebar'
 import { ToastHost } from '@/app/ToastHost'
-import { useNotFound, useRoute, type Route } from '@/lib/route'
+import { CLASSIC_NOTES } from '@/lib/flags'
+import { useDocId, useNotFound, useRoute, type Route } from '@/lib/route'
 import { useKeyboardOpen } from '@/lib/useKeyboardOpen'
 import { useIsDesktop } from '@/lib/useMediaQuery'
 import AssignmentsPage from '@/features/assignments/AssignmentsPage'
@@ -16,34 +18,46 @@ import AdminPage from '@/features/admin/AdminPage'
 import { accountsApi, ApiError } from '@/features/auth/api'
 import LoginPage from '@/features/auth/LoginPage'
 import GradesPage from '@/features/grades/GradesPage'
-import NotesPage from '@/features/notes/NotesPage'
 import NotificationsPage from '@/features/notifications/NotificationsPage'
 import SchedulePage from '@/features/schedule/SchedulePage'
 import { useAuthStore, useIsAdmin, useIsSignedIn } from '@/store/useAuthStore'
 import { useLayoutStore } from '@/store/useLayoutStore'
 import { useApplyTheme } from '@/store/useThemeStore'
+import { useUiStore } from '@/store/useUiStore'
 import { sync } from '@/sync/engine'
 import { ImportOffer } from '@/sync/ImportDialog'
 import { AccountLoading, SyncAlert } from '@/sync/SyncGate'
 import { useSyncStore } from '@/sync/useSyncStore'
 
-const PAGES: Record<Route, () => React.JSX.Element> = {
+// The notebook code loads only when a student opens it, so the dashboard's first load is unchanged.
+const DocPage = lazy(() => import('@/docs/DocPage'))
+const Shelf = lazy(() => import('@/features/notebook/Shelf'))
+const NotebookPage = lazy(() => import('@/features/notebook/NotebookPage'))
+const NotesPage = lazy(() => import('@/features/notes/NotesPage'))
+const LibraryPage = lazy(() => import('@/docs/LibraryPage'))
+
+const PAGES: Record<Route, React.ComponentType> = {
   overview: OverviewPage,
   schedule: SchedulePage,
   assignments: AssignmentsPage,
   grades: GradesPage,
-  notes: NotesPage,
+  notes: CLASSIC_NOTES ? NotesPage : NotebookPage,
+  notebooks: Shelf,
+  library: CLASSIC_NOTES ? LibraryPage : NotebookPage,
   notifications: NotificationsPage,
   admin: AdminPage,
 }
 
 export default function App() {
   const route = useRoute()
+  const docId = useDocId()
   const notFound = useNotFound()
   useApplyTheme()
   useKeyboardOpen()
   const desktop = useIsDesktop()
   const rail = useLayoutStore((s) => s.sidebarCollapsed) && desktop
+  const quiet = useUiStore((s) => s.quiet)
+  const noteOpen = useUiStore((s) => s.selectedNoteId !== null)
   const signedIn = useIsSignedIn()
   const isAdmin = useIsAdmin()
   const accountId = useAuthStore((s) => s.account?.id ?? null)
@@ -105,14 +119,44 @@ export default function App() {
       </>
     )
   }
+  // A document opens full screen, outside the menu. It reads the device's own database, so it never waits for the
+  // account's academic data to sync.
+  if (docId) {
+    return (
+      <>
+        <ErrorBoundary key={docId} fallback={(reset) => <SectionFallback onRetry={reset} />}>
+          <Suspense fallback={<p role="status" className="p-6 text-muted">Opening…</p>}>
+            <DocPage id={docId} />
+          </Suspense>
+        </ErrorBoundary>
+        <ToastHost />
+        <AppearanceHost />
+      </>
+    )
+  }
   const loading = hasAccount && !dataReady
+  // The Notebook is a workspace of its own height, not a page that scrolls.
+  const notebook = route === 'notes' && !CLASSIC_NOTES && !loading && !notFound
 
   return (
     <div
+      data-notebook={notebook ? (noteOpen ? 'note' : 'list') : undefined}
       className="grid min-h-svh grid-cols-[minmax(0,1fr)] lg:grid-cols-[var(--sidebar-w)_minmax(0,1fr)] lg:transition-[grid-template-columns] lg:duration-[400ms] lg:ease-[cubic-bezier(0.65,0,0.35,1)]"
-      style={{ '--sidebar-w': rail ? '88px' : '280px' } as React.CSSProperties}
+      style={{ '--sidebar-w': notebook && quiet && desktop ? '0px' : rail ? '88px' : '280px' } as React.CSSProperties}
     >
-      <Sidebar route={notFound ? null : route} />
+      <Sidebar route={notFound ? null : route === 'notes' && !CLASSIC_NOTES ? 'notebooks' : route} hidden={notebook && quiet && desktop} />
+      {notebook ? (
+        <main className="min-w-0 lg:col-start-2">
+          <div className="px-4 empty:hidden lg:px-5 [&>*]:mt-4">
+            <SyncAlert />
+          </div>
+          <ErrorBoundary key="notebook" fallback={(reset) => <SectionFallback onRetry={reset} />}>
+            <Suspense fallback={<NotebookSkeleton />}>
+              <Page key={term.id} />
+            </Suspense>
+          </ErrorBoundary>
+        </main>
+      ) : (
       <main className="min-w-0 px-4 pt-4 pb-[calc(96px+env(safe-area-inset-bottom))] sm:px-6 lg:px-10 lg:pt-9 lg:pb-14 xl:px-12">
         {/* Keyed by page only: moving between pages fades the new one in, and data arriving or syncing never replays it. */}
         <div key={route} className="view-in mx-auto max-w-[1180px]">
@@ -126,11 +170,14 @@ export default function App() {
           ) : (
             // One page failing never takes the menu with it; leaving the page or retrying starts it fresh.
             <ErrorBoundary key={route} fallback={(reset) => <SectionFallback onRetry={reset} />}>
-              <Page key={term.id} />
+              <Suspense fallback={<PageSkeleton route={route} />}>
+                <Page key={term.id} />
+              </Suspense>
             </ErrorBoundary>
           )}
         </div>
       </main>
+      )}
       {loading ? null : (
         <>
           <ImportOffer />

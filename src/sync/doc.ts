@@ -1,4 +1,4 @@
-import {firstWorkspace,mergeWorkspace,workspace,type Workspace} from '../../shared/workspace'
+import {firstWorkspace,mergeWorkspace,workspace,syllabus,study,type Workspace} from '../../shared/workspace'
 import { TASK_MODES, type ClassSession, type Course, type GradeComponent, type GradeScaleRow, type Note, type Task, type TaskMode, type Weekday } from '@/types'
 import { DEFAULT_SCALE } from '@/features/grades/gradeMath'
 import { useGradeStore } from '@/store/useGradeStore'
@@ -84,7 +84,7 @@ const tidy = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o)
 const CLEAN: { [K in Kind]: (r: Doc[K][number]) => Doc[K][number] } = {
   courses: (c) =>
     tidy({
-      id: c.id, termId:matching(c.termId,ID),
+      id: c.id, termId:matching(c.termId,ID), syllabus:syllabus.safeParse(c.syllabus).data,
       code: text(c.code, 100),
       name: text(c.name, 300),
       units: num(c.units),
@@ -110,7 +110,7 @@ const CLEAN: { [K in Kind]: (r: Doc[K][number]) => Doc[K][number] } = {
     }),
   tasks: (t) =>
     tidy({
-      id: t.id, termId:matching(t.termId,ID),
+      id: t.id, termId:matching(t.termId,ID), study:study.safeParse(t.study).data,
       kind: t.kind === 'assignment' ? 'assignment' : 'todo',
       // Always sent, as "exam" or null: the server keeps a saved category only when it is missing (older apps).
       // A to-do is never an exam.
@@ -136,6 +136,11 @@ const CLEAN: { [K in Kind]: (r: Doc[K][number]) => Doc[K][number] } = {
       courseId: matching(n.courseId, ID),
       sessionId,
       sessionDate: sessionId ? matching(n.sessionDate, DATE) : undefined,
+      // Always sent, as a value or null: the server keeps what is saved only when they are missing (older apps).
+      pinned: n.pinned === true ? true : null,
+      archivedAt: n.archivedAt ? stamp(n.archivedAt) : null,
+      deletedAt: n.deletedAt ? stamp(n.deletedAt) : null,
+      taskId: matching(n.taskId ?? undefined, ID) ?? null,
       createdAt: stamp(n.createdAt),
       updatedAt: stamp(n.updatedAt),
     })
@@ -323,8 +328,9 @@ export function isEmpty(c: Changes): boolean {
  */
 export const KEEP_IF_MISSING: Partial<Record<Kind, readonly string[]>> = {
   sessions: ['startsOn', 'endsOn'],
-  courses:['termId'],
-  tasks: ['termId','category', 'progress', 'estimate'],
+  courses:['termId','syllabus'],
+  tasks: ['termId','study','category', 'progress', 'estimate'],
+  notes: ['pinned', 'archivedAt', 'deletedAt', 'taskId'],
   components: ['totalScore'],
 }
 
@@ -341,18 +347,18 @@ export function apply(doc: Doc, changes: Changes, renamed: Record<string, string
     for (const sent of changes.upsert[kind]) {
       const id = rename(sent.id)
       const old = records.get(id) as Note | undefined
+      const was = old as Record<string, unknown> | undefined
+      const kept = was
+        ? Object.fromEntries(
+            (KEEP_IF_MISSING[kind] ?? [])
+              .filter((k) => (sent as Record<string, unknown>)[k] === undefined && was[k] != null)
+              .map((k) => [k, was[k]]),
+          )
+        : {}
       if (kind === 'notes' && (sent as NotePatch).body === undefined) {
         // Only the links changed. If the note is gone, there is nothing left to link.
-        if (old) records.set(id, { ...sent, id, title: old.title, body: old.body })
+        if (old) records.set(id, { ...sent, ...kept, id, title: old.title, body: old.body })
       } else {
-        const was = old as Record<string, unknown> | undefined
-        const kept = was
-          ? Object.fromEntries(
-              (KEEP_IF_MISSING[kind] ?? [])
-                .filter((k) => (sent as Record<string, unknown>)[k] === undefined && was[k] != null)
-                .map((k) => [k, was[k]]),
-            )
-          : {}
         records.set(id, { ...sent, ...kept, id })
       }
     }

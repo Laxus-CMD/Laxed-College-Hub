@@ -55,7 +55,10 @@ export function dataRoutes(
     async (req, res) => {
       const body = parse(saveBody, req.body)
       if (body.accountId !== req.user!.id) throw new HttpError(409, 'You are signed in to another account in this browser.')
-      const changesSchedule = [body.upsert.courses, body.upsert.sessions, body.upsert.tasks, body.remove.courses, body.remove.sessions, body.remove.tasks].some((l) => l.length > 0)
+      // Reminders follow the active term, so activating one changes them even when no task or class does.
+      // Other changes to a term (its calendar view, its grade scale) leave them alone.
+      const activates = body.profile?.workspace !== undefined && body.profile.workspace.active !== body.workspaceBase?.active
+      const changesSchedule = activates || [body.upsert.courses, body.upsert.sessions, body.upsert.tasks, body.remove.courses, body.remove.sessions, body.remove.tasks].some((l) => l.length > 0)
       // Only for students who may have notifications, and only once the tables exist: an ordinary save never depends on them.
       const plan = reminders !== undefined && changesSchedule && reminders.eligible(req.user!.email) && (await reminders.ready().catch(() => false))
       const header = req.get('X-Sync-Sequence')

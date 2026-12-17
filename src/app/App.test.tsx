@@ -1,10 +1,12 @@
 import { useSettingsStore } from '@/store/useSettingsStore'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetStores } from '@/test/seed'
 import { useAuthStore } from '@/store/useAuthStore'
+import { useNoteStore } from '@/store/useNoteStore'
 import { useTaskStore } from '@/store/useTaskStore'
+import { useUiStore } from '@/store/useUiStore'
 import { THEME_STORAGE_KEY } from '@/store/useThemeStore'
 import App from './App'
 
@@ -115,7 +117,7 @@ describe('Navigation and search', () => {
       ['Schedule', 'Schedule'],
       ['Tasks & Assignments', 'Tasks & Assignments'],
       ['Grade & GPA Calculator', 'Grade & GPA Calculator'],
-      ['Notes', 'Notes'],
+      ['Notebook', 'Folders'],
       ['Overview', 'Good morning'],
     ]
     for (const [link, heading] of pages) {
@@ -167,7 +169,7 @@ describe('Appearance', () => {
     expect(screen.getByRole('radio', { name: 'Light' })).toHaveAttribute('aria-checked', 'true')
 
     // The choice survives moving between pages.
-    await u.click(screen.getByRole('link', { name: 'Notes' }))
+    await u.click(screen.getByRole('link', { name: 'Notebook' }))
     expect(shown()).toBe('matcha-light')
   })
 
@@ -376,24 +378,36 @@ describe('Grades', () => {
 })
 
 describe('Notes', () => {
-  it('creates a note, previews markdown safely and links it to a class', async () => {
+  it('starts a note with nothing to fill in, and files it from its own line', async () => {
     const u = user()
     render(<App />)
-    await u.click(screen.getByRole('link', { name: 'Notes' }))
-    await u.click(await screen.findByRole('button', { name: 'New note' }))
-    const editor = await screen.findByRole('region', { name: 'Note editor' })
-    await u.type(within(editor).getByLabelText('Title'), 'Quiz prep')
-    await u.selectOptions(within(editor).getByLabelText('Course'), 'c-cs101')
-    await u.selectOptions(within(editor).getByLabelText('Linked class'), 's-cs101')
-    expect(within(editor).getByLabelText('Class date')).not.toBeDisabled()
-    fireEvent.change(within(editor).getByLabelText('Note body'), {
-      target: { value: '# Trees\n\n- **BST** insert\n\n<script>alert(1)</script>' },
-    })
-    await u.click(within(editor).getByRole('tab', { name: 'Preview' }))
-    expect(within(editor).getByRole('heading', { name: 'Trees' })).toBeInTheDocument()
-    expect(within(editor).getByText('BST')).toBeInTheDocument()
-    expect(within(editor).getByText('<script>alert(1)</script>')).toBeInTheDocument()
-    expect(editor.querySelector('script')).toBeNull()
+    await u.click(screen.getByRole('link', { name: 'Notebook' }))
+    await u.click(await screen.findByRole('link', { name: 'Notes' }))
+    await u.click(await screen.findByRole('button', { name: 'New note (N)' }))
+    const title = await screen.findByRole('textbox', { name: 'Title' })
+    expect(title).toHaveFocus()
+    await u.type(title, 'Quiz prep')
+    await u.click(screen.getByRole('button', { name: 'Course: none' }))
+    await u.click(screen.getByRole('menuitemradio', { name: /CS 101/ }))
+    const note = useNoteStore.getState().notes.find((n) => n.title === 'Quiz prep')
+    expect(note).toMatchObject({ courseId: 'c-cs101', body: '' })
+    expect(window.location.hash).toBe(`#notes/${note!.id}`)
+  })
+
+  it('starts a note from a task, keeping what was changed there, and finds it again', async () => {
+    const u = user()
+    render(<App />)
+    const task = useTaskStore.getState().tasks.find((t) => !t.done)!
+    act(() => useUiStore.getState().openDialog({ type: 'task', id: task.id }))
+    const field = within(screen.getByRole('dialog')).getByLabelText('Task')
+    await u.clear(field)
+    await u.type(field, 'Renamed')
+    await u.click(screen.getByRole('button', { name: 'Start a note' }))
+    expect(await screen.findByRole('textbox', { name: 'Title' })).toHaveValue('Renamed')
+    expect(useTaskStore.getState().tasks.find((t) => t.id === task.id)?.title).toBe('Renamed')
+    expect(useNoteStore.getState().notes.find((n) => n.taskId === task.id)).toMatchObject({ title: 'Renamed' })
+    act(() => useUiStore.getState().openDialog({ type: 'task', id: task.id }))
+    expect(within(screen.getByRole('group', { name: 'Notes for this task' })).getByRole('button', { name: 'Renamed' })).toBeInTheDocument()
   })
 
   it('starts a note for the class in session from the hero', async () => {
@@ -401,8 +415,7 @@ describe('Notes', () => {
     const u = user()
     render(<App />)
     await u.click(await screen.findByRole('button', { name: 'Take notes' }))
-    const editor = await screen.findByRole('region', { name: 'Note editor' })
-    expect(within(editor).getByLabelText('Title')).toHaveValue('FNDSTAT, Oct 26')
-    expect(within(editor).getByLabelText('Linked class')).toHaveValue('s-fndstat')
+    expect(await screen.findByRole('textbox', { name: 'Title' })).toHaveValue('FNDSTAT, Oct 26')
+    expect(useNoteStore.getState().notes.find((n) => n.title === 'FNDSTAT, Oct 26')).toMatchObject({ sessionId: 's-fndstat', courseId: 'c-fndstat' })
   })
 })

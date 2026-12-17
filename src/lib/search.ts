@@ -2,7 +2,7 @@ import type { ClassSession, Course, Note, Task } from '@/types'
 import { dueLabel } from '@/features/assignments/urgency'
 import { WEEKDAY_SHORT, formatRange } from '@/lib/time'
 
-export type SearchKind = 'course' | 'task' | 'class' | 'note'
+export type SearchKind = 'course' | 'task' | 'class' | 'note' | 'notebook'
 
 export interface SearchHit {
   kind: SearchKind
@@ -56,6 +56,7 @@ export function searchAll(query: string, data: SearchData, now: Date, limit = 8)
     }
   }
   for (const n of data.notes) {
+    if (n.deletedAt) continue
     if (`${n.title} ${n.body}`.toLowerCase().includes(q)) {
       const c = course(n.courseId)
       hits.push({ kind: 'note', id: n.id, title: n.title || 'Untitled note', subtitle: c?.code ?? 'Note', color: c?.color })

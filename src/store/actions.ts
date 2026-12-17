@@ -1,5 +1,6 @@
 import { owner } from './terms'
-import {readStores,writeStores} from '@/sync/doc'
+import { pruneSources, sourceOwner } from '@/terms/sources'
+import {MAX_NOTE_CHARS,readStores,writeStores} from '@/sync/doc'
 import {withoutUntouchedSample} from '@/sync/deviceData'
 import { fieldsForStage, stageLabel, stageOf, type Stage } from '@/lib/stage'
 import { makeDemoData } from '@/data/demo'
@@ -10,6 +11,7 @@ import { useScheduleStore } from '@/store/useScheduleStore'
 import { useSettingsStore } from '@/store/useSettingsStore'
 import { useTaskStore } from '@/store/useTaskStore'
 import { useUiStore } from '@/store/useUiStore'
+import { canStore, useSyncStore } from '@/sync/useSyncStore'
 
 /** Everything the app saves, captured so a delete can be undone. */
 export interface Snapshot {
@@ -52,7 +54,20 @@ export function restoreSnapshot(snap: Snapshot): void {
 
 /** Shows a toast with an Undo button that puts everything back as it was. */
 export function toastWithUndo(message: string, before: Snapshot): void {
-  useUiStore.getState().showToast({ message, undo: () => restoreSnapshot(before) })
+  const account = sourceOwner()
+  const courses = before.schedule.courses
+  const undo = () => restoreSnapshot(before)
+  useUiStore.getState().showToast({ message, undo })
+  if (!courses.some((c) => c.syllabus) || courses === useScheduleStore.getState().courses) return
+  // The local PDF of a deleted course goes once Undo is no longer on offer.
+  const stop = useUiStore.subscribe(({ toast }) => {
+    if (toast?.undo === undo) return
+    stop()
+    if (account !== sourceOwner()) return
+    void pruneSources(account, courses, useScheduleStore.getState().courses).catch(() =>
+      useUiStore.getState().showToast({ message: 'Could not remove the local PDF.' }),
+    )
+  })
 }
 
 /** A grade component that was just removed, with where it was, so Undo can put it back exactly. */
@@ -174,6 +189,74 @@ export function deleteNote(noteId: string): void {
   const ui = useUiStore.getState()
   if (ui.selectedNoteId === noteId) ui.selectNote(null)
   toastWithUndo('Note deleted.', before)
+}
+
+/** Days a note or notebook stays in Trash. */
+export const TRASH_DAYS = 30
+
+/**
+ * Into Trash, with Undo. An account whose server cannot remember Trash yet would bring the note back on
+ * the next load, so there it is deleted as before, also with Undo.
+ */
+export function trashNote(noteId: string): void {
+  if (!canStore(useSyncStore.getState(), 'noteDetails')) return deleteNote(noteId)
+  const { updateNote } = useNoteStore.getState()
+  updateNote(noteId, { deletedAt: new Date().toISOString() })
+  const ui = useUiStore.getState()
+  if (ui.selectedNoteId === noteId) ui.selectNote(null)
+  ui.showToast({ message: 'Moved to Trash.', undo: () => useNoteStore.getState().updateNote(noteId, { deletedAt: null }) })
+}
+
+/**
+ * Files a note under another course. Its class belongs to the old course, and so does its task unless the task
+ * is in the new one. Says so, with an Undo, when asked to or when something had to go.
+ */
+export function moveNote(noteId: string, courseId: string | undefined, say = false): void {
+  const note = useNoteStore.getState().notes.find((n) => n.id === noteId)
+  if (!note || note.courseId === courseId) return
+  const keepsTask = !note.taskId || useTaskStore.getState().tasks.find((t) => t.id === note.taskId)?.courseId === courseId
+  const before = { courseId: note.courseId, sessionId: note.sessionId, sessionDate: note.sessionDate, ...(keepsTask ? {} : { taskId: note.taskId }) }
+  useNoteStore.getState().updateNote(noteId, { courseId, sessionId: undefined, sessionDate: undefined, ...(keepsTask ? {} : { taskId: null }) })
+  if (!say && !note.sessionId && keepsTask) return
+  const code = useScheduleStore.getState().courses.find((c) => c.id === courseId)?.code
+  useUiStore.getState().showToast({ message: code ? `Moved to ${code}.` : 'Moved out of its course.', undo: () => useNoteStore.getState().updateNote(noteId, before) })
+}
+
+export function archiveNote(noteId: string, archive: boolean): void {
+  const { updateNote } = useNoteStore.getState()
+  updateNote(noteId, { archivedAt: archive ? new Date().toISOString() : null })
+  useUiStore.getState().showToast({
+    message: archive ? 'Archived.' : 'Moved back to your notes.',
+    undo: () => useNoteStore.getState().updateNote(noteId, { archivedAt: archive ? null : new Date().toISOString() }),
+  })
+}
+
+/** Deletes notes that have been in Trash, and not written in, for `TRASH_DAYS`. Only once everything is saved, so an edit on the way from this device is never lost to it. */
+export function emptyOldTrash(now: Date): void {
+  const { accountId, phase, status } = useSyncStore.getState()
+  if (accountId !== null && (phase !== 'ready' || status !== 'saved')) return
+  const before = now.getTime() - TRASH_DAYS * 86_400_000
+  const old = new Set(useNoteStore.getState().notes.filter((n) => n.deletedAt && Math.max(Date.parse(n.deletedAt), Date.parse(n.updatedAt) || 0) < before).map((n) => n.id))
+  if (old.size) useNoteStore.setState((s) => ({ notes: s.notes.filter((n) => !old.has(n.id)) }))
+}
+
+/**
+ * Points [[links]] at a note's new name. Only when the old name was this note's alone, and without
+ * marking the other notes as edited: the student did not touch them.
+ */
+export function followRename(noteId: string, from: string, to: string): void {
+  const old = from.trim()
+  const next = to.trim().replace(/[[\]\n]/g, '')
+  if (!old || !next || old === next) return
+  const { notes } = useNoteStore.getState()
+  if (notes.some((n) => n.id !== noteId && n.title.trim().toLowerCase() === old.toLowerCase())) return
+  const link = new RegExp(`\\[\\[${old.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]\\]`, 'gi')
+  const changed = notes.map((n) => {
+    const body = n.body.replace(link, () => `[[${next}]]`)
+    // A note with no room for the longer name keeps the old link, never loses its last words.
+    return body === n.body || body.length > MAX_NOTE_CHARS ? n : { ...n, body }
+  })
+  if (changed.some((n, i) => n !== notes[i])) useNoteStore.setState({ notes: changed })
 }
 
 /** Empties every store. Name and grading scale stay. */

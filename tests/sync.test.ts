@@ -4,12 +4,17 @@ import {browse,initial,useBrowse} from '@/store/terms'
  * Lives outside src/ and server/ because it uses both.
  */
 import { createServer } from 'node:http'
+import { EditorView } from '@codemirror/view'
+import { act, render } from '@testing-library/react'
+import { createElement } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../server/app.ts'
 import { loadConfig } from '../server/config.ts'
 import { connectDb } from '../server/db.ts'
 import { migrate } from '../server/migrate.ts'
 import { accountsApi, type Account } from '@/features/auth/api'
+import NotebookPage from '@/features/notebook/NotebookPage'
+import { flushEditors, onFlush } from '@/lib/unsaved'
 import { clearAllData, deleteCourse, loadDemoData } from '@/store/actions'
 import { useAuthStore } from '@/store/useAuthStore'
 import { useGradeStore } from '@/store/useGradeStore'
@@ -24,6 +29,10 @@ import { SyncEngine } from '@/sync/engine'
 import { listPending, resetPendingMemory, savePending } from '@/sync/pending'
 import { CLOSED, useSyncStore } from '@/sync/useSyncStore'
 import { API_FEATURES } from '@/types'
+
+// jsdom has no layout; the editor only needs these to exist.
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+Range.prototype.getBoundingClientRect = () => new DOMRect()
 
 const ORIGIN = 'http://localhost:5173'
 const realFetch = globalThis.fetch
@@ -309,6 +318,171 @@ describe('saving', () => {
     expect(useSettingsStore.getState().workspace).toBeUndefined()
   })
 
+  it('forgets which term was being browsed when the account changes', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    browse('first')
+    e.close()
+    expect(useBrowse.getState().id).toBeUndefined()
+  })
+
+  it('recovers when another device activated a different term, and keeps the edits made here', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    const term = (id: string, past = false) => ({ id, name: id, start: '', past })
+    const terms = [term('first'), term('second'), term('third')]
+    useSettingsStore.setState({ workspace: { active: 'first', terms } })
+    expect(await e.flush()).toBe(true)
+    await otherDevice(a, { workspaceBase: { active: 'first', terms }, profile: { workspace: { active: 'third', terms: [term('first', true), term('second'), term('third')] } } })
+    useSettingsStore.setState({ workspace: { active: 'second', terms: [term('first', true), term('second'), term('third')] } })
+    addTask('written here')
+    await e.flush()
+    // The other device's choice stands, and this tab can still save.
+    expect(useSettingsStore.getState().workspace?.active).toBe('third')
+    expect(useUiStore.getState().toast?.message).toMatch(/another device/i)
+    addTask('written later')
+    expect(await e.flush()).toBe(true)
+    const data = await stored()
+    expect(data.profile.workspace.active).toBe('third')
+    expect(data.tasks.map((t: any) => t.title)).toEqual(expect.arrayContaining(['written here', 'written later']))
+  })
+
+  it('saves a syllabus whose PDF text holds characters Postgres cannot store', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    const id = useScheduleStore.getState().addCourse({ code: 'MATH101', name: 'Algebra', units: 3, color: '#5776ce' })
+    const row = { key: 'r1', kind: 'Assessments' as const, name: 'Quiz\u0000 1', weight: '30\u0000', week: '', date: '', coverage: 'Vectors \ud83d', page: 1, excerpt: 'A\u0000A' }
+    useScheduleStore.getState().updateCourse(id, { syllabus: { file: 'f1', code: 'MATH101', name: 'Algebra', section: '', term: '', rules: 'x\u0000', rows: [row] } })
+    useTaskStore.getState().addTask({ kind: 'assignment', title: 'Quiz', study: { topics: [{ name: 'V\u0000', status: 'Ready', note: '' }] } })
+    expect(await e.flush()).toBe(true)
+    const data = await stored()
+    expect(data.courses[0].syllabus.rows[0]).toMatchObject({ name: 'Quiz 1', weight: '30', coverage: 'Vectors \ufffd', excerpt: 'AA' })
+    expect(data.tasks[0].study.topics[0].name).toBe('V')
+  })
+
+  it('saves a term name that ends in half an emoji or holds a NUL', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    useSettingsStore.setState({ workspace: { active: 'first', terms: [{ id: 'first', name: 'A\u0000 term \ud83d', start: '', past: false }] } })
+    expect(await e.flush()).toBe(true)
+    expect((await stored()).profile.workspace.terms[0].name).toBe('A term \ufffd')
+  })
+
+  describe('when two activations collide', () => {
+    const term = (id: string, past = false) => ({ id, name: id, start: '', past })
+    const terms = [term('first'), term('second'), term('third')]
+    const active = (id: string) => ({ active: id, terms: terms.map((t) => ({ ...t, past: t.id === 'first' && id !== 'first' })) })
+    const move = (id: string, termId: string) => useTaskStore.getState().updateTask(id, { termId, courseId: undefined })
+
+    async function twoTasks() {
+      const a = await signUp()
+      const e = await openApp(a)
+      useSettingsStore.setState({ workspace: { active: 'first', terms } })
+      const ids = [addTask('carried'), addTask('carried and edited')]
+      expect(await e.flush()).toBe(true)
+      return { a, e, ids }
+    }
+    const otherActivates = async (a: Account, ids: string[]) => {
+      const now = await stored()
+      return otherDevice(a, {
+        workspaceBase: { active: 'first', terms },
+        profile: { workspace: active('third') },
+        upsert: { tasks: now.tasks.filter((t: any) => ids.includes(t.id)).map((t: any) => ({ ...t, termId: 'third' })) },
+      })
+    }
+
+    it('leaves tasks where the other device carried them, and keeps other edits to them', async () => {
+      const { a, e, ids } = await twoTasks()
+      await otherActivates(a, ids)
+      useSettingsStore.setState({ workspace: active('second') })
+      for (const id of ids) move(id, 'second')
+      useTaskStore.getState().updateTask(ids[1]!, { title: 'edited here' })
+      expect(await e.flush()).toBe(true)
+      const data = await stored()
+      expect(data.profile.workspace.active).toBe('third')
+      expect(data.tasks.map((t: any) => [t.title, t.termId])).toEqual([['carried', 'third'], ['edited here', 'third']])
+      expect(useTaskStore.getState().tasks.map((t) => t.termId)).toEqual(['third', 'third'])
+    })
+
+    it('keeps the newer choice when the earlier activation was its own and the answer was lost', async () => {
+      const { e, ids } = await twoTasks()
+      afterServer = () => {
+        afterServer = null
+        throw new TypeError('Failed to fetch')
+      }
+      useSettingsStore.setState({ workspace: active('second') })
+      await e.save()
+      expect((await stored()).profile.workspace.active).toBe('second')
+      useSettingsStore.setState({ workspace: active('third') })
+      move(ids[0]!, 'third')
+      ;(e as any).retryDelay = 0
+      expect(await e.flush()).toBe(true)
+      const data = await stored()
+      expect(data.profile.workspace.active).toBe('third')
+      expect(data.tasks[0].termId).toBe('third')
+      expect(useUiStore.getState().toast?.message ?? '').not.toMatch(/another device/i)
+    })
+
+    it('restores the grade link of a task it puts back, and keeps its checklist edits', async () => {
+      const { a, e, ids } = await twoTasks()
+      const topic = (status: 'Ready' | 'Unreviewed') => [{ name: 'Vectors', status, note: '' }]
+      useTaskStore.getState().updateTask(ids[0]!, { study: { grade: 'g1', topics: topic('Unreviewed') } })
+      expect(await e.flush()).toBe(true)
+      await otherActivates(a, [])
+      useSettingsStore.setState({ workspace: active('second') })
+      move(ids[0]!, 'second')
+      useTaskStore.getState().updateTask(ids[0]!, { study: { topics: topic('Ready') } })
+      expect(await e.flush()).toBe(true)
+      expect((await stored()).tasks[0]).toMatchObject({ study: { grade: 'g1', topics: topic('Ready') } })
+    })
+
+    it('puts a task back even when its move had landed and the answer was lost', async () => {
+      const { a, e, ids } = await twoTasks()
+      afterServer = () => {
+        afterServer = null
+        throw new TypeError('Failed to fetch')
+      }
+      useSettingsStore.setState({ workspace: active('second') })
+      move(ids[0]!, 'second')
+      await e.save()
+      const landed = await stored()
+      expect(landed.tasks[0].termId).toBe('second')
+      await otherDevice(a, { workspaceBase: landed.profile.workspace, profile: { workspace: { ...active('third') } } })
+      expect(await e.flush()).toBe(true)
+      const data = await stored()
+      expect(data.profile.workspace.active).toBe('third')
+      expect(data.tasks[0].termId ?? 'first').toBe('first')
+      expect(useTaskStore.getState().tasks[0]!.termId ?? 'first').toBe('first')
+    })
+
+    it('tries again by itself when the server cannot be asked what is active', async () => {
+      const { a, e, ids } = await twoTasks()
+      await otherActivates(a, ids)
+      useSettingsStore.setState({ workspace: active('second') })
+      network = (method) => {
+        if (method === 'GET') throw new TypeError('Failed to fetch')
+        return undefined
+      }
+      await e.save()
+      expect(status()).toBe('retrying')
+      network = null
+      await e.retryNow()
+      expect(await e.flush()).toBe(true)
+      expect((await stored()).profile.workspace.active).toBe('third')
+    })
+
+    it('does not let an import bring the refused activation back', async () => {
+      const { a, e, ids } = await twoTasks()
+      await otherActivates(a, ids)
+      useSettingsStore.setState({ workspace: active('second') })
+      const source = cleanDoc({ ...readStores(), profile: { ...readStores().profile, workspace: undefined }, tasks: [{ ...readStores().tasks[0]!, id: 'imported', title: 'imported' }] })
+      expect(await e.addAll(() => mergeImport(readStores(), source).doc)).toBe('saved')
+      const data = await stored()
+      expect(data.profile.workspace.active).toBe('third')
+      expect(data.tasks.map((t: any) => t.title)).toContain('imported')
+    })
+  })
+
   it('keeps edits made while a save is on its way', async () => {
     const a = await signUp()
     const e = await openApp(a)
@@ -468,6 +642,19 @@ describe('what the API can store', () => {
     expect((await stored()).tasks[0]).toMatchObject({ title: 'Essay, final', estimate: 90, progress: 'started' })
   })
 
+  it('keeps what an older app never knew about a note, and never sends it to an API that cannot store it', async () => {
+    const a = await signUp()
+    const at = '2026-12-10T08:00:00.000Z'
+    await otherDevice(a, { upsert: { notes: [{ id: 'n-pin', title: 'Limits', body: 'text', pinned: true, taskId: 'exam', createdAt: at, updatedAt: at }] } })
+    const e = await openApp(a)
+    expect(useNoteStore.getState().notes[0]).toMatchObject({ pinned: true, taskId: 'exam' })
+    // A rolled-back API stops listing the feature. The text is still saved; the pin stays in the account.
+    useSyncStore.setState({ features: API_FEATURES.filter((f) => f !== 'noteDetails') })
+    useNoteStore.getState().updateNote('n-pin', { body: 'more', pinned: null })
+    expect(await e.flush()).toBe(true)
+    expect((await stored()).notes[0]).toMatchObject({ body: 'more', pinned: true, taskId: 'exam' })
+  })
+
   it('learns it with the first load', async () => {
     const a = await signUp()
     await openApp(a)
@@ -500,6 +687,25 @@ describe('what the API can store', () => {
     } finally {
       spy.mockRestore()
     }
+  })
+
+  it('holds syllabus data back from an API that knows terms but not syllabi, and sends it after the upgrade', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    const id = useScheduleStore.getState().addCourse({ code: 'MATH101', name: 'Linear Algebra', units: 3, color: '#5776ce' })
+    expect(await e.flush()).toBe(true)
+    // PR #32 shipped terms first. That API drops the syllabus without an error.
+    useSyncStore.setState({ features: API_FEATURES.filter((f) => f !== 'syllabus') })
+    const syllabus = { file: 'manual1', code: 'MATH101', name: 'Linear Algebra', section: '', term: '', rules: '', rows: [] }
+    useScheduleStore.getState().updateCourse(id, { syllabus })
+    const before = saves.length
+    expect(await e.flush()).toBe(false)
+    expect(saves.length).toBe(before)
+    expect(status()).toBe('blocked')
+    expect(useScheduleStore.getState().courses.find((c) => c.id === id)?.syllabus).toMatchObject(syllabus)
+    useSyncStore.setState({ features: [...API_FEATURES] })
+    expect(await e.flush()).toBe(true)
+    expect((await stored()).courses.find((c: any) => c.id === id).syllabus).toMatchObject(syllabus)
   })
 
   it('starts over for each account', async () => {
@@ -554,6 +760,146 @@ describe('two devices', () => {
     useNoteStore.getState().updateNote(selected!, { body: 'done' })
     await e.flush()
     expect((await stored()).notes).toHaveLength(2)
+  })
+
+  it('keeps the other device\'s words when the student is mid-sentence in the real editor', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    useNoteStore.setState({ notes: [note('n1', 'start')] })
+    await e.flush()
+    window.history.replaceState(null, '', '#notes')
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('min-width'), addEventListener() {}, removeEventListener() {} }))
+    const page = render(createElement(NotebookPage))
+    cleanups.push(() => page.unmount())
+    const editor = () => EditorView.findFromDOM(document.querySelector<HTMLElement>('.cm-editor')!)!
+    await vi.waitFor(() => expect(document.querySelector('.cm-editor')).not.toBeNull(), 10_000)
+    const type = (text: string) => act(() => editor().dispatch({ changes: { from: editor().state.doc.length, insert: text }, userEvent: 'input.type' }))
+
+    await otherDevice(a, { upsert: { notes: [note('n1', 'start PHONE WORDS')] } })
+    type(' laptop one')
+    act(() => flushEditors())
+    let typed = false
+    afterServer = (method) => {
+      // The answer is on its way, and the student has not stopped.
+      if (!typed && method === 'POST') type(' two')
+      if (method === 'POST') typed = true
+    }
+    const cursor = 5
+    act(() => {
+      editor().focus()
+      editor().dispatch({ selection: { anchor: cursor } })
+    })
+    await act(async () => void (await e.flush()))
+    const bodies = () => useNoteStore.getState().notes.map((n) => n.body).sort()
+    await vi.waitFor(() => expect(bodies()).toEqual(['start PHONE WORDS', 'start laptop one two']))
+    // Opened by itself, the note was still the one the student was in, and they stay in their own words.
+    await vi.waitFor(() => expect(editor().state.doc.toString()).toBe('start laptop one two'))
+    expect(document.body.textContent).toContain('Also edited on another device.')
+    // And the next key is a letter in the note, not a shortcut.
+    await vi.waitFor(() => expect(document.activeElement).toBe(editor().contentDOM))
+    expect(editor().state.selection.main.head).toBe(cursor)
+    await act(async () => void (await e.flush()))
+    expect((await stored()).notes.map((n: { body: string }) => n.body).sort()).toEqual(['start PHONE WORDS', 'start laptop one two'])
+  })
+
+  it.each(['coming back to the tab', 'saving something else'])('keeps both versions when the student types in a note while %s', async (how) => {
+    const a = await signUp()
+    const e = await openApp(a)
+    useNoteStore.setState({ notes: [note('n1', 'start'), note('n2', 'quiet')] })
+    await e.flush()
+    await otherDevice(a, { upsert: { notes: [note('n1', 'start PHONE WORDS')] } })
+    let typed = false
+    afterServer = () => {
+      if (!typed) useNoteStore.getState().updateNote('n1', { body: 'start laptop' })
+      typed = true
+    }
+    if (how === 'saving something else') {
+      addTask('unrelated')
+      await e.flush()
+    } else {
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10 * 60_000)
+      await e.recheck()
+      vi.mocked(Date.now).mockRestore()
+    }
+    expect(typed).toBe(true)
+    useNoteStore.getState().updateNote('n2', { body: 'quiet, edited' })
+    expect(await e.flush()).toBe(true)
+    const bodies = (notes: { body: string }[]) => notes.map((n) => n.body).sort()
+    const all = ['quiet, edited', 'start PHONE WORDS', 'start laptop']
+    expect(bodies((await stored()).notes)).toEqual(all)
+    expect(bodies(useNoteStore.getState().notes)).toEqual(all)
+    // Once settled, going on writing makes no more copies.
+    const mine = useNoteStore.getState().notes.find((n) => n.body === 'start laptop')!
+    useNoteStore.getState().updateNote(mine.id, { body: 'start laptop, more' })
+    await e.flush()
+    expect((await stored()).notes).toHaveLength(3)
+  })
+
+  it('never puts a second conflict over the copy made for the first', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    useNoteStore.setState({ notes: [note('n1', 'one'), note('n4', 'four')] })
+    await e.flush()
+    await otherDevice(a, { upsert: { notes: [note('n1', 'one PHONE'), note('n4', 'four PHONE')] } })
+    useNoteStore.getState().updateNote('n1', { body: 'one LAPTOP' })
+    let typed = false
+    afterServer = () => {
+      if (!typed) useNoteStore.getState().updateNote('n4', { body: 'four LAPTOP' })
+      typed = true
+    }
+    await e.flush()
+    useNoteStore.getState().updateNote('n1', { body: 'one PHONE and more' })
+    await e.flush()
+    const all = ['four LAPTOP', 'four PHONE', 'one LAPTOP', 'one PHONE and more']
+    expect((await stored()).notes.map((n: { body: string }) => n.body).sort()).toEqual(all)
+    expect(useNoteStore.getState().notes.map((n) => n.body).sort()).toEqual(all)
+  })
+
+  it('keeps what another device wrote in a note that is being deleted here', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    useNoteStore.setState({ notes: [note('n1', 'one')] })
+    await e.flush()
+    await otherDevice(a, { upsert: { notes: [note('n1', 'one PHONE')] } })
+    addTask('unrelated')
+    let done = false
+    afterServer = () => {
+      if (!done) useNoteStore.getState().removeNote('n1')
+      done = true
+    }
+    await e.flush()
+    await e.flush()
+    expect((await stored()).notes.map((n: { body: string }) => n.body)).toEqual(['one PHONE'])
+  })
+
+  it('keeps both versions when an earlier visit\'s refused edits fit at last', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    useNoteStore.setState({ notes: [note('n1', 'one')] })
+    await e.flush()
+    network = (_m, url) => (url.includes('/data/sync') ? Promise.reject(new TypeError('offline')) : undefined)
+    useNoteStore.getState().updateNote('n1', { body: 'one LAPTOP' })
+    await e.flush().catch(() => {})
+    e.close()
+    await otherDevice(a, { upsert: { notes: [note('n1', 'one PHONE')] } })
+    network = (_m, url) => (url.includes('/data/sync') ? new Response(JSON.stringify({ error: 'Your account is full.' }), { status: 413, headers: { 'content-type': 'application/json' } }) : undefined)
+    const again = await openApp(a)
+    expect(useNoteStore.getState().notes.map((n) => n.body)).toEqual(['one LAPTOP'])
+    network = null
+    useNoteStore.getState().updateNote('n1', { body: 'one LAPTOP, again' })
+    await again.flush()
+    expect((await stored()).notes.map((n: { body: string }) => n.body).sort()).toEqual(['one LAPTOP, again', 'one PHONE'])
+  })
+
+  it('keeps the last words when the session closes under an open editor', async () => {
+    const a = await signUp()
+    const e = await openApp(a)
+    useNoteStore.setState({ notes: [note('n1', 'start')] })
+    await e.flush()
+    const done = onFlush(() => useNoteStore.getState().updateNote('n1', { body: 'start and the end' }))
+    cleanups.push(done)
+    e.close()
+    expect(JSON.stringify(listPending(a.id))).toContain('start and the end')
   })
 
   it('drops an Undo that would wipe out what another device just added', async () => {

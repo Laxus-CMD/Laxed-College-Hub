@@ -657,3 +657,35 @@ html.theme-flow *::after {
 .auth-form button:focus-visible {
   outline-offset: 3px;
 }
+
+/* Opening a folder or a notebook (see lib/morph.ts): things travel, and the rest of the screen fades. */
+:root[data-morph]::view-transition {
+  pointer-events: none;
+}
+:root[data-morph]::view-transition-group(*) {
+  animation-duration: 420ms;
+  animation-timing-function: cubic-bezier(0.32, 0.94, 0.3, 1);
+}
+:root[data-morph]::view-transition-old(*),
+:root[data-morph]::view-transition-new(*) {
+  height: 100%;
+  overflow: clip;
+  object-fit: cover;
+  object-position: 50% 0;
+  animation-duration: 260ms;
+}
+:root[data-morph]::view-transition-old(root) {
+  z-index: auto;
+  animation: morph-out 200ms ease-out both;
+}
+:root[data-morph]::view-transition-new(root) {
+  z-index: auto;
+  mask-image: none;
+  -webkit-mask-image: none;
+  animation: fade-in 260ms ease-out both;
+}
+@keyframes morph-out {
+  to {
+    opacity: 0;
+  }
+}

@@ -1,0 +1,487 @@
+/*
+ * The page a note is written on. Only theme tokens, so every theme gets it right.
+ * Nothing here changes size when the cursor moves: marks that come back take their place inside the line.
+ */
+.nt-editor .cm-editor {
+  background: transparent;
+  color: var(--color-ink);
+  font-size: 16.5px;
+}
+.nt-editor .cm-editor.cm-focused {
+  outline: none;
+}
+/* The whole note scrolls as one page, title included. */
+.nt-editor .cm-scroller {
+  overflow: visible;
+  font-family: inherit;
+  line-height: 1.65;
+}
+.nt-editor .cm-content {
+  padding: 0 0 38vh;
+  caret-color: var(--color-accent-fill);
+}
+.nt-editor .cm-line {
+  padding: 1px 0;
+  letter-spacing: -0.008em;
+}
+.nt-editor .cm-placeholder {
+  color: var(--color-faint);
+}
+.nt-editor .cm-dropCursor {
+  border-left: 2px solid var(--color-accent-fill);
+}
+
+/* Headings: size and weight do the work, with more room above than below so each belongs to its text. */
+.nt-editor .nt-h {
+  font-weight: 640;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+}
+.nt-editor .nt-h1 {
+  font-size: 1.42em;
+  line-height: 1.3;
+  padding-top: 0.7em;
+  padding-bottom: 0.1em;
+}
+.nt-editor .nt-h2 {
+  font-size: 1.18em;
+  line-height: 1.35;
+  padding-top: 0.55em;
+  padding-bottom: 0.05em;
+}
+.nt-editor .nt-h3 {
+  font-size: 1em;
+  padding-top: 0.4em;
+}
+.nt-editor .cm-line.nt-h:first-child {
+  padding-top: 1px;
+}
+.nt-editor [data-empty]::after {
+  content: attr(data-empty);
+  color: var(--color-faint);
+  pointer-events: none;
+}
+
+/* Lists: the marker hangs in its own column, so wrapped lines stay under their text. */
+.nt-editor .nt-li {
+  padding-left: calc((var(--d) + 1) * 1.65em);
+}
+.nt-marker {
+  display: inline-block;
+  width: 1.65em;
+  margin-left: -1.65em;
+  color: var(--color-muted);
+  user-select: none;
+}
+.nt-bullet::before {
+  content: '';
+  display: inline-block;
+  width: 0.34em;
+  height: 0.34em;
+  margin-left: 0.5em;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 0.16em;
+}
+.nt-number {
+  min-width: 1.65em;
+  width: auto;
+  padding-right: 0.45em;
+  box-sizing: border-box;
+  font-variant-numeric: tabular-nums;
+}
+.nt-box {
+  position: relative;
+  display: inline-block;
+  width: 1.06em;
+  height: 1.06em;
+  box-sizing: border-box;
+  border: 1.5px solid var(--color-line-strong);
+  border-radius: 0.34em;
+  vertical-align: -0.16em;
+  cursor: pointer;
+  transition:
+    background-color 120ms var(--ease-apple),
+    border-color 120ms var(--ease-apple);
+}
+/* A fingertip's worth of space around the box without moving the text. */
+.nt-box::before {
+  content: '';
+  position: absolute;
+  inset: -7px -5px -7px -9px;
+}
+.nt-box:hover {
+  border-color: var(--color-accent);
+}
+.nt-box[aria-checked='true'] {
+  background: var(--color-accent-fill);
+  border-color: var(--color-accent-fill);
+}
+.nt-box[aria-checked='true']::after {
+  content: '';
+  position: absolute;
+  left: 29%;
+  top: 8%;
+  width: 26%;
+  height: 54%;
+  border: solid var(--color-on-accent);
+  border-width: 0 2px 2px 0;
+  transform: rotate(42deg);
+}
+.nt-box[aria-disabled] {
+  cursor: default;
+}
+.nt-done {
+  color: var(--color-faint);
+  text-decoration: line-through;
+  text-decoration-color: var(--color-line-strong);
+}
+.nt-done .nt-marker {
+  text-decoration: none;
+}
+
+/* Quotes and callouts are one shape over several lines. */
+.nt-editor .nt-quote {
+  padding-left: 1em;
+  color: var(--color-muted);
+  box-shadow: inset 2.5px 0 0 var(--color-line-strong);
+}
+.nt-editor .nt-callout {
+  --tone: var(--color-accent-fill);
+  padding-left: 1em;
+  padding-right: 1em;
+  background: color-mix(in srgb, var(--tone) 8%, transparent);
+}
+.nt-editor .nt-callout.nt-first {
+  border-radius: 12px 12px 0 0;
+  padding-top: 0.6em;
+}
+.nt-editor .nt-callout.nt-last {
+  border-radius: 0 0 12px 12px;
+  padding-bottom: 0.6em;
+}
+.nt-editor .nt-callout.nt-first.nt-last {
+  border-radius: 12px;
+}
+.nt-callout-example {
+  --tone: var(--color-good) !important;
+}
+.nt-callout-important {
+  --tone: var(--color-warn) !important;
+}
+.nt-callout-question {
+  --tone: var(--color-muted) !important;
+}
+.nt-callout-name {
+  margin-right: 0.55em;
+  font-size: 0.8em;
+  font-weight: 640;
+  color: color-mix(in srgb, var(--tone) 72%, var(--color-ink));
+}
+
+/* A highlighter is the color of a highlighter in every theme, so it never looks like a warning. */
+:root {
+  --nt-highlight: rgb(255 214 64 / 0.48);
+}
+:root[data-theme$='-dark'] {
+  --nt-highlight: rgb(255 205 60 / 0.26);
+}
+
+/* Phrases */
+.nt-strong {
+  font-weight: 660;
+}
+.nt-em {
+  font-style: italic;
+}
+.nt-strike {
+  color: var(--color-muted);
+  text-decoration: line-through;
+}
+.nt-hl {
+  border-radius: 3px;
+  background: var(--nt-highlight);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  padding: 0.08em 0.12em;
+  margin: 0 -0.12em;
+}
+.nt-code,
+.nt-math-source {
+  border-radius: 5px;
+  background: var(--color-fill);
+  padding: 0.12em 0.32em;
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+}
+.nt-sign {
+  color: var(--color-faint);
+  font-weight: 400;
+}
+.nt-link {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--color-accent) 35%, transparent);
+  text-underline-offset: 3px;
+}
+.nt-wiki {
+  font-weight: 520;
+  text-decoration: none;
+}
+.cm-content[contenteditable='false'] .nt-link {
+  cursor: pointer;
+}
+.nt-tag {
+  color: var(--color-accent);
+}
+
+/* Code */
+.nt-editor .nt-pre {
+  padding-left: 1em;
+  padding-right: 1em;
+  background: var(--color-fill);
+  font-family: var(--font-mono);
+  font-size: 0.84em;
+  letter-spacing: 0;
+}
+.nt-editor .nt-pre-first {
+  border-radius: 12px 12px 0 0;
+}
+.nt-editor .nt-pre-last {
+  border-radius: 0 0 12px 12px;
+}
+.nt-editor .nt-fence {
+  color: var(--color-faint);
+  font-size: 0.72em;
+}
+
+.nt-editor .nt-rule {
+  color: transparent;
+  background: linear-gradient(var(--color-line-strong), var(--color-line-strong)) center / 100% 1px no-repeat;
+}
+.nt-editor .nt-rule-open {
+  color: var(--color-faint);
+  background: none;
+}
+
+/* Equations */
+.nt-math {
+  cursor: text;
+}
+.nt-math .katex {
+  font-size: 1.1em;
+}
+.nt-math-block {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.7em 0;
+}
+.nt-math-block .katex-display {
+  margin: 0;
+}
+.nt-math-bad {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  color: var(--color-bad);
+}
+
+/* Tables */
+.nt-table {
+  overflow-x: auto;
+  padding: 0.5em 0;
+}
+.nt-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.93em;
+}
+.nt-table mark {
+  background: var(--nt-highlight);
+  color: inherit;
+}
+.nt-table code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+}
+.nt-table a {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.nt-table th,
+.nt-table td {
+  padding: 0.5em 0.75em;
+  border-bottom: 1px solid var(--color-line);
+  text-align: left;
+  vertical-align: top;
+  min-width: 5em;
+  height: 1.6em;
+}
+.nt-table th {
+  border-bottom-color: var(--color-line-strong);
+  font-weight: 620;
+}
+.nt-table :is(th, td):first-child {
+  padding-left: 0;
+}
+.nt-editor .nt-table-source {
+  font-family: var(--font-mono);
+  font-size: 0.82em;
+  letter-spacing: 0;
+}
+
+/* Menus that follow the cursor. CodeMirror places them; this is only how they look. */
+.nt-editor .cm-tooltip {
+  z-index: 60;
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+  background: var(--color-raised);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-pop);
+  animation: fade-in 120ms ease-out;
+}
+.nt-editor .cm-tooltip.nt-menu > ul {
+  max-height: min(19rem, 46vh);
+  min-width: 15rem;
+  padding: 5px;
+  font-family: inherit;
+  font-size: 14px;
+  scrollbar-width: thin;
+}
+.nt-editor .cm-tooltip.nt-menu > ul > li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  line-height: 1.4;
+}
+.nt-editor .cm-tooltip.nt-menu > ul > li[aria-selected] {
+  background: var(--color-fill-strong);
+  color: inherit;
+}
+.nt-glyph {
+  width: 1.5em;
+  flex: none;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+.nt-option .cm-completionLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nt-toolbar {
+  display: flex;
+  gap: 1px;
+  height: 42px;
+  width: 212px;
+  box-sizing: border-box;
+  padding: 4px;
+}
+.nt-toolbar button {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  border-radius: 9px;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+.nt-toolbar button:hover {
+  background: var(--color-fill);
+  color: var(--color-ink);
+}
+.nt-toolbar button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--color-accent-fill) 14%, transparent);
+  color: var(--color-accent);
+}
+.nt-toolbar svg {
+  width: 16px;
+  height: 16px;
+}
+.nt-link-card button {
+  padding: 7px 13px;
+  font-size: 13px;
+  font-weight: 520;
+  color: var(--color-accent);
+  cursor: pointer;
+}
+
+/* Find in note */
+.nt-editor .cm-panels {
+  position: sticky;
+  z-index: 20;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+.nt-find {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 10px auto;
+  width: min(22rem, 100%);
+  padding: 4px 5px 4px 14px;
+  box-sizing: border-box;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  background: var(--color-raised);
+  box-shadow: var(--shadow-card);
+  font-size: 14px;
+}
+.nt-find input {
+  flex: 1;
+  min-width: 0;
+  outline: none;
+  background: transparent;
+}
+.nt-find-count {
+  font-size: 12px;
+  color: var(--color-faint);
+  font-variant-numeric: tabular-nums;
+}
+.nt-find button {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+.nt-find button:hover {
+  background: var(--color-fill);
+  color: var(--color-ink);
+}
+.nt-editor .cm-searchMatch {
+  border-radius: 3px;
+  background: var(--nt-highlight);
+}
+.nt-editor .cm-searchMatch-selected {
+  background: color-mix(in srgb, var(--color-accent-fill) 34%, transparent);
+}
+
+@media (pointer: coarse) {
+  .nt-editor .cm-editor {
+    font-size: 17px;
+  }
+  .nt-editor .cm-tooltip.nt-menu > ul > li {
+    min-height: 44px;
+    box-sizing: border-box;
+  }
+  .nt-link-card button {
+    min-height: 44px;
+  }
+  .nt-find button {
+    width: 40px;
+    height: 40px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nt-editor .cm-tooltip {
+    animation: none;
+  }
+  .nt-box {
+    transition: none;
+  }
+}

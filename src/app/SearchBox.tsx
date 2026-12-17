@@ -1,10 +1,14 @@
+import {useDocsStore,currentOwner} from '@/docs/useDocsStore'
+import {ownerKey} from '@/docs/db'
+import {openDocument} from '@/lib/route'
+import {useAuthStore} from '@/store/useAuthStore'
 import {initial,browse} from '@/store/terms'
 import {useSettingsStore} from '@/store/useSettingsStore'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Search } from 'lucide-react'
 import { Dot } from '@/components/ui/Chip'
 import { cn } from '@/lib/cn'
-import { navigate } from '@/lib/route'
+import { navigate, openNote } from '@/lib/route'
 import { useNow } from '@/lib/useNow'
 import { searchAll, type SearchHit } from '@/lib/search'
 import { useNoteStore } from '@/store/useNoteStore'
@@ -12,7 +16,7 @@ import { useScheduleStore } from '@/store/useScheduleStore'
 import { useTaskStore } from '@/store/useTaskStore'
 import { useUiStore } from '@/store/useUiStore'
 
-const KIND_LABEL = { course: 'Course', task: 'Task', class: 'Class', note: 'Note' } as const
+const KIND_LABEL = { notebook:'Notebook', course: 'Course', task: 'Task', class: 'Class', note: 'Note' } as const
 
 export const SEARCH_INPUT_ID = 'global-search'
 
@@ -29,10 +33,26 @@ export function SearchBox() {
   const [index, setIndex] = useState(0)
   const box = useRef<HTMLDivElement>(null)
 
-  const hits = useMemo(
-    () => searchAll(query, { courses, sessions, tasks, notes }, now),
-    [query, courses, sessions, tasks, notes, now],
-  )
+  const account=useAuthStore(s=>s.account?.id)
+  const guest=useAuthStore(s=>s.guest)
+  const docs=useDocsStore(s=>s.docs)
+  const owner=useDocsStore(s=>s.owner)
+  const searching=!!query.trim()
+  useEffect(()=>{
+    const mine=currentOwner()
+    if(!mine||!searching)return
+    const store=useDocsStore.getState()
+    if(store.owner!==ownerKey(mine))void store.open(mine)
+    else void store.refresh()
+  },[account,guest,searching])
+  const hits = useMemo(()=>{
+    const q=query.trim().toLowerCase()
+    const mine=currentOwner()
+    const local:SearchHit[]=!q||!mine||owner!==ownerKey(mine)?[]:docs.filter(d=>d.title.toLowerCase().includes(q)).map(d=>({
+      kind:'notebook',id:d.id,title:d.title,subtitle:'Page '+(d.current+1)+' of '+d.pageOrder.length
+    }))
+    return [...searchAll(query, { courses, sessions, tasks, notes }, now),...local].slice(0,14)
+  },[query,courses,sessions,tasks,notes,now,docs,owner])
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -44,9 +64,9 @@ export function SearchBox() {
 
   const w=useSettingsStore(s=>s.workspace)??initial
   function context(h:SearchHit){
-    const item=h.kind==='task'?tasks.find(t=>t.id===h.id):h.kind==='class'?sessions.find(t=>t.id===h.id):notes.find(t=>t.id===h.id)
+    const item=h.kind==='notebook'?{courseId:docs.find(d=>d.id===h.id)?.subjectId}:h.kind==='task'?tasks.find(t=>t.id===h.id):h.kind==='class'?sessions.find(t=>t.id===h.id):notes.find(t=>t.id===h.id)
     const course=courses.find(c=>c.id===(h.kind==='course'?h.id:item?.courseId))
-    if(h.kind==='note'&&!course)return {id:undefined,label:'General · All terms'}
+    if((h.kind==='note'||h.kind==='notebook')&&!course)return {id:undefined,label:'General · All terms'}
     const id=course?.termId??(item&&'termId' in item?item.termId:undefined)??'first'
     return {id,label:(w.terms.find(t=>t.id===id)?.name??'')+' / '+(course?.code??'General')}
   }
@@ -56,6 +76,7 @@ export function SearchBox() {
     if(id) browse(id)
     setOpen(false)
     setQuery('')
+    if(hit.kind==='notebook'){openDocument(hit.id);return}
     if (hit.kind === 'course') {
       ui.setTaskCourse(hit.id)
       navigate('assignments')
@@ -67,8 +88,7 @@ export function SearchBox() {
       ui.openDrawer(hit.id)
       navigate('schedule')
     } else {
-      ui.selectNote(hit.id)
-      navigate('notes')
+      openNote(hit.id)
     }
   }
 
