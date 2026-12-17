@@ -20,7 +20,7 @@ export function Cumulative({ term, goal, onGoal }: { term: ReturnType<typeof use
       <h2 className="text-[15px] font-semibold tracking-[-0.01em]">Cumulative GPA</h2>
       <div className="mt-5 grid grid-cols-2 gap-3">
         <NumberBox label="Previous CGPA" value={prior.cgpa} onValue={(cgpa) => setPrior({ cgpa })} max={4} blank="clear" placeholder="3.40" />
-        <NumberBox label="Previous units" value={prior.units} onValue={(units) => setPrior({ units })} blank="clear" placeholder="36" />
+        <NumberBox label="Previous units" value={prior.units} onValue={(units) => setPrior({ units })} max={1000} blank="clear" placeholder="36" />
       </div>
 
       {cum !== null ? (

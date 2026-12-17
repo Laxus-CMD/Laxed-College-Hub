@@ -252,6 +252,33 @@ export function GradesSkeleton() {
   )
 }
 
+function CourseSkeleton() {
+  return (
+    <>
+      <div className={cn(CARD, 'mb-5')}>
+        <div className="flex items-center gap-5">
+          <Skeleton className="h-16 w-[84px] rounded-xl" />
+          <div className="flex flex-col gap-2">
+            <Skeleton className="h-[35px] w-40 rounded-lg" />
+            <SkeletonLine className="w-56 max-w-full" />
+          </div>
+        </div>
+        <Skeleton className="mt-7 h-20 rounded-2xl" />
+      </div>
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className={CARD}>
+          <CardHead />
+          <Rows count={4} />
+        </div>
+        <div className={CARD}>
+          <CardHead />
+          <Rows count={3} />
+        </div>
+      </div>
+    </>
+  )
+}
+
 const SKELETONS: Record<Route, () => React.JSX.Element> = {
   overview: OverviewSkeleton,
   schedule: ScheduleSkeleton,
@@ -261,6 +288,7 @@ const SKELETONS: Record<Route, () => React.JSX.Element> = {
   library: NotesSkeleton,
   notifications: NotesSkeleton,
   grades: GradesSkeleton,
+  course: CourseSkeleton,
   admin: NotesSkeleton,
 }
 

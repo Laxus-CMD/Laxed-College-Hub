@@ -75,6 +75,38 @@ describe('Term GPA', () => {
     expect(units('CS 101')).toBe(4)
   })
 
+  it('takes .5 units, and explains too many', async () => {
+    render(<GradesPage />)
+    const box = screen.getByRole('textbox', { name: 'Units for CS 101' })
+    await userEvent.clear(box)
+    await userEvent.type(box, '.5')
+    expect(units('CS 101')).toBe(0.5)
+    fireEvent.blur(box)
+    await userEvent.clear(box)
+    await userEvent.type(box, '15')
+    expect(box).toHaveAccessibleDescription('Up to 12.')
+    // Not 1, the half that was typed before it became too many.
+    expect(units('CS 101')).toBe(0.5)
+    fireEvent.blur(box)
+    expect(box).toHaveValue('0.5')
+    await userEvent.clear(box)
+    await userEvent.type(box, '1.25')
+    fireEvent.blur(box)
+    expect(box).toHaveValue('1.25')
+  })
+
+  it('keeps the saved CGPA through a mistyped one, and shows one that arrives from elsewhere', async () => {
+    useGradeStore.setState({ prior: { cgpa: 3.42, units: 36 } })
+    render(<GradesPage />)
+    const cgpa = screen.getByRole('textbox', { name: 'Previous CGPA' })
+    await userEvent.clear(cgpa)
+    await userEvent.type(cgpa, '34.2')
+    expect(cgpa).toHaveAccessibleDescription('Up to 4.')
+    expect(useGradeStore.getState().prior.cgpa).toBe(3.42)
+    act(() => useGradeStore.setState({ prior: { cgpa: 3.9, units: 36 } }))
+    expect(cgpa).toHaveValue('3.9')
+  })
+
   it('explains a CGPA that cannot be, and keeps the last good one', async () => {
     render(<GradesPage />)
     const cgpa = screen.getByRole('textbox', { name: 'Previous CGPA' })
@@ -97,7 +129,9 @@ describe('Term GPA', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Target CGPA' }), '3.5')
     await userEvent.click(screen.getByRole('button', { name: /^MATH 201/ }))
     expect(screen.getByRole('tab', { name: 'Course grades' })).toHaveAttribute('aria-selected', 'true')
-    expect(within(screen.getByRole('group', { name: 'Course' })).getByRole('button', { name: /^MATH 201/ })).toHaveAttribute('aria-pressed', 'true')
+    const pressed = within(screen.getByRole('group', { name: 'Course' })).getByRole('button', { name: /^MATH 201/ })
+    expect(pressed).toHaveAttribute('aria-pressed', 'true')
+    expect(pressed).toHaveFocus()
     await userEvent.click(screen.getByRole('tab', { name: 'Term GPA' }))
     expect(screen.getByRole('textbox', { name: 'Target CGPA' })).toHaveValue('3.5')
   })
@@ -137,6 +171,26 @@ describe('Course grades', () => {
     expect(within(card).getByRole('radio', { name: /^4\.0, 90% and up/ })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Reset to starting point' }))
     expect(useGradeStore.getState().scale[0]!.min).toBe(94)
+  })
+
+  it('clears a mistake from a cutoff with the reset', async () => {
+    await open()
+    await userEvent.click(screen.getByRole('button', { name: 'Grading scale' }))
+    const top = () => screen.getByRole('textbox', { name: 'Minimum percent for 4.0' })
+    await userEvent.clear(top())
+    await userEvent.type(top(), '950')
+    expect(top()).toHaveAccessibleDescription('Up to 100.')
+    expect(useGradeStore.getState().scale[0]!.min).toBe(94)
+    await userEvent.click(screen.getByRole('button', { name: 'Reset to starting point' }))
+    expect(top()).toHaveValue('94')
+    expect(top()).not.toHaveAccessibleDescription()
+  })
+
+  it('calls no grade secured or gone while a score has a mistake in it', async () => {
+    const card = await open()
+    await userEvent.click(screen.getByRole('button', { name: /^Exam,/ }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Points earned for Exam' }), 'x')
+    expect(within(card).queryByRole('radio', { name: /secured|out of reach/ })).not.toBeInTheDocument()
   })
 
   it('takes a closed editor out of reach at once and off the page soon after', async () => {

@@ -13,6 +13,7 @@ export function Skyline({
   gpa,
   active = null,
   onActive,
+  named = true,
   className,
 }: {
   rows: CourseGrade[]
@@ -20,6 +21,8 @@ export function Skyline({
   /** The course pointed at, here or in the list beside it. */
   active?: string | null
   onActive?: (id: string | null) => void
+  /** Off when a list right below already says which is which. */
+  named?: boolean
   className?: string
 }) {
   const counted = rows.filter((r) => r.course.units > 0)
@@ -32,7 +35,7 @@ export function Skyline({
           <div
             key={r.course.id}
             className={cn('relative h-full min-w-0 overflow-hidden rounded-t-[4px] bg-fill transition-opacity duration-200', active && active !== r.course.id && 'opacity-35')}
-            style={{ flex: `${r.course.units} 1 0` }}
+            style={{ flex: `${r.course.units * 100} 1 0` }}
             onPointerEnter={() => onActive?.(r.course.id)}
           >
             {r.grade === null ? null : (
@@ -45,16 +48,18 @@ export function Skyline({
         {gpa === null ? null : <i className="glide pointer-events-none absolute inset-x-0 border-t-2 border-dashed border-ink/70" style={{ bottom: `calc(${(gpa / 4) * 100}% - 1px)` }} />}
       </div>
       {/* Where there is no room for a name, the same color in the list says whose it is. */}
-      <div className="mt-2 flex gap-0.5">
-        {counted.map((r) => (
-          <div key={r.course.id} className="@container min-w-0 text-center" style={{ flex: `${r.course.units} 1 0` }}>
-            <div className={cn('hidden text-[13px] font-semibold tabular-nums @min-[20px]:block', r.grade === null && 'text-faint')}>{r.grade === null ? '–' : r.grade.toFixed(1)}</div>
-            <div className="hidden truncate text-[11px] text-muted @min-[44px]:block" title={`${r.course.code}, ${trim(r.course.units)} units`}>
-              {r.course.code}
+      {named ? (
+        <div className="mt-2 flex gap-0.5">
+          {counted.map((r) => (
+            <div key={r.course.id} className="@container min-w-0 text-center" style={{ flex: `${r.course.units * 100} 1 0` }}>
+              <div className={cn('hidden text-[13px] font-semibold tabular-nums @min-[20px]:block', r.grade === null && 'text-faint')}>{r.grade === null ? '–' : r.grade.toFixed(1)}</div>
+              <div className="hidden truncate text-[11px] text-muted @min-[44px]:block" title={`${r.course.code}, ${trim(r.course.units)} units`}>
+                {r.course.code}
+              </div>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      ) : null}
     </div>
   )
 }

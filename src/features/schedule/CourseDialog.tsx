@@ -12,9 +12,9 @@ import { useUiStore } from '@/store/useUiStore'
 const Setup=lazy(()=>import('@/terms/Setup'))
 
 /** Add or edit a course. */
-export function CourseDialog({ id }: { id?: string }) {
+export function CourseDialog({ id, syllabus = false }: { id?: string; syllabus?: boolean }) {
   const enabled=useCanStore('syllabus')
-  const [setup,showSetup]=useState(false)
+  const [setup,showSetup]=useState(syllabus && enabled)
   const close = useUiStore((s) => s.closeDialog)
   const courses = useScheduleStore((s) => s.courses)
   const addCourse = useScheduleStore((s) => s.addCourse)

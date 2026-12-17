@@ -219,15 +219,21 @@ export function CourseGradesTab({ picked, onPick }: { picked: string; onPick: (c
     const min = minPercentFor(g, scale)
     const n = neededAverage(usable, min)
     const won = n.status === 'locked' || (n.status === 'complete' && n.finalPercent >= min)
-    return { grade: g, min, state: won ? 'safe' : n.status === 'impossible' || n.status === 'complete' ? 'gone' : 'open' }
+    // Nothing is settled while a mistake keeps a component out of the sums.
+    return { grade: g, min, state: held.length ? 'open' : won ? 'safe' : n.status === 'impossible' || n.status === 'complete' ? 'gone' : 'open' }
   })
 
   return (
     <>
       <div className="no-bar -mx-1 mb-5 flex gap-1.5 overflow-x-auto p-1 sm:flex-wrap" role="group" aria-label="Course">
-        {grades.map(({ course: c, auto: g }) => (
+        {grades.map(({ course: c, auto }) => {
+          // The one open follows what is being typed, like the figure below it.
+          const g = c.id === course.id ? grade : auto
+          return (
+
           <button
             key={c.id}
+            id={`course-${c.id}`}
             type="button"
             aria-pressed={c.id === course.id}
             ref={c.id === course.id ? intoView : undefined}
@@ -246,7 +252,8 @@ export function CourseGradesTab({ picked, onPick }: { picked: string; onPick: (c
             {c.code}
             <span className="text-muted tabular-nums">{g === null ? '–' : g.toFixed(1)}</span>
           </button>
-        ))}
+          )
+        })}
       </div>
 
       {/* Standing: where the student is now, what is still open, and what the grade they want takes. */}

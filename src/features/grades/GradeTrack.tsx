@@ -54,7 +54,7 @@ export function GradeTrack({ floor, ceiling, now, tryout, goals, target, label }
           key={g.grade}
           className={cn(
             'glide absolute bottom-0 -translate-x-1/2 text-[11px] leading-none tabular-nums',
-            g.grade === target ? 'font-semibold text-ink' : 'text-faint',
+            g.grade === target ? 'font-semibold text-ink' : 'text-muted',
             g.grade !== target && g.grade % 1 !== 0 && 'max-sm:hidden',
           )}
           style={{ left: `${inside(g.min)}%` }}
@@ -98,7 +98,7 @@ export function GoalPicker({ goals, value, onChange }: { goals: Goal[]; value: n
               aria-hidden="true"
               className={cn(
                 'flex h-12 flex-col items-center justify-center rounded-[10px] transition-colors duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-accent',
-                g.grade === value ? 'text-ink' : g.state === 'gone' ? 'text-faint' : 'text-muted hover:text-ink',
+                g.grade === value ? 'text-ink' : 'text-muted hover:text-ink',
               )}
             >
               <span className={cn('text-[15px] leading-tight font-semibold tabular-nums', g.state === 'gone' && 'line-through decoration-1')}>{g.grade.toFixed(1)}</span>

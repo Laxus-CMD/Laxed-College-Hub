@@ -16,13 +16,15 @@ interface TaskRowProps {
   course?: Course
   /** The full list view adds a meta line and a delete button. */
   full?: boolean
+  /** Whether the full view has its delete button. Opening the task can always delete it. */
+  removable?: boolean
 }
 
 /**
  * One task, as a flat row. Lay it out inside a list marked `@container`: it puts the
  * course and due date on a second line when the list is narrow, whatever the window size.
  */
-export function TaskRow({ task, now, course, full = false }: TaskRowProps) {
+export function TaskRow({ task, now, course, full = false, removable = full }: TaskRowProps) {
   const toggle = useTaskStore((s) => s.toggleTask)
   const openDialog = useUiStore((s) => s.openDialog)
   const flash = useUiStore((s) => s.flashTaskId === task.id)
@@ -75,7 +77,7 @@ export function TaskRow({ task, now, course, full = false }: TaskRowProps) {
       <span className={cn('col-start-3 row-start-1 text-right text-xs whitespace-nowrap tabular-nums @lg:col-start-4', TONE[due.tone])}>
         {due.text}
       </span>
-      {full ? (
+      {full && removable ? (
         <IconButton
           label={`Delete ${task.title}`}
           onClick={() => deleteTask(task.id)}

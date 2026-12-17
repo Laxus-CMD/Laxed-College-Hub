@@ -12,6 +12,8 @@ export function ScaleEditor() {
   const setScaleMin = useGradeStore((s) => s.setScaleMin)
   const resetScale = useGradeStore((s) => s.resetScale)
   const [open, setOpen] = useState(false)
+  /** Goes up with each reset, so a box with a mistake still in it starts fresh too. */
+  const [round, setRound] = useState(0)
   return (
     <section aria-label="Grading scale" className="rounded-2xl border border-line">
       <h2>
@@ -29,7 +31,7 @@ export function ScaleEditor() {
       <Reveal open={open} id="grading-scale">
         <div className="px-5 pb-5 sm:px-6">
           <p className="mb-4 text-[13px] text-muted">A starting point. Your instructor sets the real cutoffs, so edit these to match your syllabus.</p>
-          <ul className="flex flex-col gap-1.5">
+          <ul key={round} className="flex flex-col gap-1.5">
             {GRADE_POINTS.filter((g) => g > 0).map((g) => (
               <li key={g} className="flex items-start justify-between gap-4">
                 <span className="pt-2.5 text-[15px] font-medium tabular-nums">{g.toFixed(1)}</span>
@@ -37,7 +39,10 @@ export function ScaleEditor() {
               </li>
             ))}
           </ul>
-          <Button size="sm" variant="subtle" className="mt-3 -ml-3" onClick={resetScale}>
+          <Button size="sm" variant="subtle" className="mt-3 -ml-3" onClick={() => {
+              resetScale()
+              setRound((n) => n + 1)
+            }}>
             Reset to starting point
           </Button>
         </div>

@@ -21,7 +21,7 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { Dot } from '@/components/ui/Chip'
 import { cn } from '@/lib/cn'
 import { CLASSIC_NOTES } from '@/lib/flags'
-import { navigate, type Route } from '@/lib/route'
+import { openCourse, useCourseId, type Route } from '@/lib/route'
 import { useIsDesktop } from '@/lib/useMediaQuery'
 import { SEARCH_INPUT_ID, SearchBox } from '@/app/SearchBox'
 import { ThemesButton, ThemeSegmented, ThemeToggleButton } from '@/app/ThemeToggle'
@@ -109,8 +109,7 @@ function RailTip({ children }: { children: string }) {
 export function Sidebar({ route, hidden = false }: { route: Route | null; hidden?: boolean }) {
   const courses = useScheduleStore((s) => s.courses)
   const openDialog = useUiStore((s) => s.openDialog)
-  const taskCourse = useUiStore((s) => s.taskCourse)
-  const setTaskCourse = useUiStore((s) => s.setTaskCourse)
+  const courseId = useCourseId()
   const user = useProfile()
   const menu = useIsAdmin() ? [...MENU, ADMIN_ITEM] : MENU
   const desktop = useIsDesktop()
@@ -305,12 +304,10 @@ export function Sidebar({ route, hidden = false }: { route: Route | null; hidden
               <button
                 key={c.id}
                 type="button"
-                aria-label={`Show tasks for ${c.code}`}
-                onClick={() => {
-                  setTaskCourse(c.id)
-                  navigate('assignments')
-                }}
-                className={cn('group/tip relative grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg transition-colors hover:bg-fill', route === 'assignments' && taskCourse === c.id && 'bg-fill')}
+                aria-label={`Open ${c.code}`}
+                aria-current={courseId === c.id ? 'page' : undefined}
+                onClick={() => openCourse(c.id)}
+                className={cn('group/tip relative grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg transition-colors hover:bg-fill', courseId === c.id && 'bg-fill')}
               >
                 <Dot color={c.color} />
                 <RailTip>{c.code}</RailTip>
@@ -333,7 +330,7 @@ export function Sidebar({ route, hidden = false }: { route: Route | null; hidden
                 loading ? null : <p className="px-2 py-1.5 text-[13px] text-faint max-lg:hidden">No courses yet. Use the plus button to add one.</p>
               ) : (
                 courses.map((c) => {
-                  const active = route === 'assignments' && taskCourse === c.id
+                  const active = courseId === c.id
                   return (
                     <div
                       key={c.id}
@@ -341,16 +338,14 @@ export function Sidebar({ route, hidden = false }: { route: Route | null; hidden
                         'group flex shrink-0 items-center transition-colors',
                         'max-lg:rounded-full max-lg:border max-lg:border-line max-lg:bg-surface',
                         'lg:rounded-xl lg:hover:bg-fill',
-                        active && 'lg:bg-fill',
+                        active && 'bg-fill max-lg:border-line-strong',
                       )}
                     >
                       <button
                         type="button"
-                        title={`Show tasks for ${c.code}`}
-                        onClick={() => {
-                          setTaskCourse(c.id)
-                          navigate('assignments')
-                        }}
+                        title={`Open ${c.code}`}
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => openCourse(c.id)}
                         className={cn(
                           'flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left text-[13.5px]',
                           'max-lg:px-3 max-lg:py-2 max-lg:text-[13px] max-lg:font-medium',

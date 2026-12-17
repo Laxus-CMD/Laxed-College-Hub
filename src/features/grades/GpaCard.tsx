@@ -1,4 +1,5 @@
 import { Card, CardHeader } from '@/components/ui/Card'
+import { Dot } from '@/components/ui/Chip'
 import { trim } from '@/features/grades/format'
 import { Rolling } from '@/features/grades/parts'
 import { Skyline } from '@/features/grades/Skyline'
@@ -30,7 +31,16 @@ export function GpaCard() {
           <p className="mt-2 mb-5 text-[13px] text-muted">
             {plural(term.graded, 'course')}, {trim(term.units)} units counted
           </p>
-          <Skyline rows={term.rows} gpa={term.gpa} className="h-16" />
+          <Skyline rows={term.rows} gpa={term.gpa} named={false} className="h-16" />
+          <ul className="mt-3.5 flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
+            {term.rows.map((r) => (
+              <li key={r.course.id} className="flex items-center gap-1.5">
+                <Dot color={r.course.color} />
+                <span className="text-muted">{r.course.code}</span>
+                <span className="font-semibold tabular-nums">{r.grade === null ? '–' : r.grade.toFixed(1)}</span>
+              </li>
+            ))}
+          </ul>
         </>
       )}
     </Card>

@@ -19,7 +19,7 @@ export function DialogHost() {
     <>
       {drawerId ? <ClassDrawer key={drawerId} sessionId={drawerId} /> : null}
       {dialog?.type === 'task' ? <TaskDialog key={`task-${dialog.id ?? 'new'}`} id={dialog.id} courseId={dialog.courseId} /> : null}
-      {dialog?.type === 'course' ? <CourseDialog key={`course-${dialog.id ?? 'new'}`} id={dialog.id} /> : null}
+      {dialog?.type === 'course' ? <CourseDialog key={`course-${dialog.id ?? 'new'}`} id={dialog.id} syllabus={dialog.syllabus} /> : null}
       {dialog?.type === 'session' ? (
         <SessionDialog key={`session-${dialog.id ?? 'new'}`} id={dialog.id} preset={dialog.preset} />
       ) : null}
