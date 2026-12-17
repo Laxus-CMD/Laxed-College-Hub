@@ -10,7 +10,7 @@ import { SEARCH_INPUT_ID } from '@/app/SearchBox'
 import { Sidebar } from '@/app/Sidebar'
 import { ToastHost } from '@/app/ToastHost'
 import { CLASSIC_NOTES } from '@/lib/flags'
-import { useDocId, useNotFound, useRoute, type Route } from '@/lib/route'
+import { useCourseId, useDocId, useNotFound, useRoute, type Route } from '@/lib/route'
 import { useKeyboardOpen } from '@/lib/useKeyboardOpen'
 import { useIsDesktop } from '@/lib/useMediaQuery'
 import AssignmentsPage from '@/features/assignments/AssignmentsPage'
@@ -30,6 +30,7 @@ import { AccountLoading, SyncAlert } from '@/sync/SyncGate'
 import { useSyncStore } from '@/sync/useSyncStore'
 
 // The notebook code loads only when a student opens it, so the dashboard's first load is unchanged.
+const CoursePage = lazy(() => import('@/features/course/CoursePage'))
 const DocPage = lazy(() => import('@/docs/DocPage'))
 const Shelf = lazy(() => import('@/features/notebook/Shelf'))
 const NotebookPage = lazy(() => import('@/features/notebook/NotebookPage'))
@@ -41,6 +42,7 @@ const PAGES: Record<Route, React.ComponentType> = {
   schedule: SchedulePage,
   assignments: AssignmentsPage,
   grades: GradesPage,
+  course: CoursePage,
   notes: CLASSIC_NOTES ? NotesPage : NotebookPage,
   notebooks: Shelf,
   library: CLASSIC_NOTES ? LibraryPage : NotebookPage,
@@ -51,6 +53,7 @@ const PAGES: Record<Route, React.ComponentType> = {
 export default function App() {
   const route = useRoute()
   const docId = useDocId()
+  const courseId = useCourseId()
   const notFound = useNotFound()
   useApplyTheme()
   useKeyboardOpen()
@@ -108,7 +111,7 @@ export default function App() {
   // Start each page at the top.
   useEffect(() => {
     if (window.scrollY > 0) window.scrollTo({ top: 0 })
-  }, [route])
+  }, [route, courseId])
 
   const term=useTerm()
   if (!signedIn) {
@@ -159,9 +162,10 @@ export default function App() {
       ) : (
       <main className="min-w-0 px-4 pt-4 pb-[calc(96px+env(safe-area-inset-bottom))] sm:px-6 lg:px-10 lg:pt-9 lg:pb-14 xl:px-12">
         {/* Keyed by page only: moving between pages fades the new one in, and data arriving or syncing never replays it. */}
-        <div key={route} className="view-in mx-auto max-w-[1180px]">
+        <div key={route === 'course' ? `course/${courseId}` : route} className="view-in mx-auto max-w-[1180px]">
           <SyncAlert />
-          {!loading && <TermBar />}
+          {/* A course belongs to one term, so there is none to choose on its page. */}
+          {!loading && route !== 'course' && <TermBar />}
           {loading ? (
             // Waiting, failing and running long all happen here, in the page, so the menu stays usable.
             <AccountLoading route={route} />

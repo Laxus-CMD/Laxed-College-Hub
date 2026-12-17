@@ -1,10 +1,11 @@
 import { Card, CardHeader } from '@/components/ui/Card'
-import { CourseChip } from '@/components/ui/Chip'
+import { Dot } from '@/components/ui/Chip'
+import { trim } from '@/features/grades/format'
+import { Rolling } from '@/features/grades/parts'
+import { Skyline } from '@/features/grades/Skyline'
+import { useTermGpa } from '@/features/grades/useCourseGrades'
 import { navigate } from '@/lib/route'
 import { plural } from '@/lib/time'
-import { useTermGpa } from '@/features/grades/useCourseGrades'
-
-const trim = (n: number) => String(Number(n.toFixed(1)))
 
 /** Term GPA snapshot for Overview. */
 export function GpaCard() {
@@ -21,24 +22,25 @@ export function GpaCard() {
       />
       {term.gpa === null ? (
         <>
-          <div className="text-[46px] leading-none font-medium text-faint">--</div>
+          <div className="text-[48px] leading-none font-light text-faint">--</div>
           <p className="mt-2 text-muted">Add scores or grades to see your term GPA.</p>
         </>
       ) : (
         <>
-          <div className="text-[48px] leading-none font-semibold tracking-[-0.04em] tabular-nums">{term.gpa.toFixed(2)}</div>
-          <p className="mt-2 text-muted">
+          <Rolling value={term.gpa} digits={2} className="block text-[48px] leading-none font-light tracking-[-0.045em]" />
+          <p className="mt-2 mb-5 text-[13px] text-muted">
             {plural(term.graded, 'course')}, {trim(term.units)} units counted
           </p>
-          <div className="mt-3.5 flex flex-wrap gap-1.5">
-            {term.rows
-              .filter((r) => r.grade !== null)
-              .map((r) => (
-                <CourseChip key={r.course.id} course={r.course}>
-                  <b className="font-medium">{r.grade?.toFixed(1)}</b>
-                </CourseChip>
-              ))}
-          </div>
+          <Skyline rows={term.rows} gpa={term.gpa} named={false} className="h-16" />
+          <ul className="mt-3.5 flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
+            {term.rows.map((r) => (
+              <li key={r.course.id} className="flex items-center gap-1.5">
+                <Dot color={r.course.color} />
+                <span className="text-muted">{r.course.code}</span>
+                <span className="font-semibold tabular-nums">{r.grade === null ? '–' : r.grade.toFixed(1)}</span>
+              </li>
+            ))}
+          </ul>
         </>
       )}
     </Card>

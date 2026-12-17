@@ -10,6 +10,7 @@ import {
   move,
   rotateAbout,
   scaleAbout,
+  PRESSURE_STEP,
   simplify,
   transformStroke,
   type Affine,
@@ -473,7 +474,7 @@ export function InkSurface({
       return redraw()
     }
     // Fewer points to store and draw, with no visible change at this tolerance.
-    const done = g.snap ? g.stroke : { ...g.stroke, pts: simplify(g.stroke.pts, 0.25) }
+    const done = g.snap ? g.stroke : { ...g.stroke, pts: simplify(g.stroke.pts, 0.25, PRESSURE_STEP) }
     // On the page before it leaves the layer above, so it never blinks.
     commit((p) => {
       history.add(p, done)

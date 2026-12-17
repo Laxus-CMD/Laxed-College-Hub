@@ -60,6 +60,36 @@ describe('notebook model', () => {
     expect(out.slice(-3, -1)).toEqual([100, 50])
   })
 
+  it('keeps the changes in pressure along a straight line', () => {
+    const at = (x: number) => 0.5 + 0.3 * Math.sin((x / 100) * Math.PI)
+    const pts: number[] = []
+    for (let x = 0; x <= 100; x += 1) pts.push(x, 0, at(x))
+    // By place alone only the two ends are left, both 0.5, which is drawn as a mouse's line.
+    expect(simplify(pts, 0.25)).toHaveLength(6)
+    const out = simplify(pts, 0.25, 0.02)
+    expect(out.length / 3).toBeGreaterThan(4)
+    expect(out.length / 3).toBeLessThan(25)
+    for (let x = 0; x <= 100; x += 1) {
+      let i = 3
+      while (out[i]! < x) i += 3
+      const t = (x - out[i - 3]!) / (out[i]! - out[i - 3]!)
+      expect(Math.abs(out[i - 1]! + (out[i + 2]! - out[i - 1]!) * t - at(x))).toBeLessThanOrEqual(0.0201)
+    }
+    // A mouse has none, so nothing more is kept.
+    expect(simplify(pts.map((v, i) => (i % 3 === 2 ? 0.5 : v)), 0.25, 0.02)).toHaveLength(6)
+  })
+
+  it('keeps only the hardest press where the pen rested, however long that was', () => {
+    const rest = (n: number, at: (t: number) => number, shake = 0) => Array.from({ length: n }, (_, i) => [50 + (i % 2) * shake, 0, at(i / (n - 1))]).flat()
+    const out = simplify(rest(5000, (t) => 0.1 + t * t * 0.8), 0.25, 0.02)
+    expect(out).toHaveLength(6)
+    expect(out[5]).toBeCloseTo(0.9)
+    expect(simplify(rest(5000, (t) => 0.1 + t * 0.8, 0.1), 0.25, 0.02)).toHaveLength(6)
+    const press = simplify([0, 0, 0.3, ...rest(5001, (t) => 0.3 + 0.6 * Math.sin(t * Math.PI)), 100, 0, 0.3], 0.25, 0.02)
+    expect(press.length / 3).toBeLessThan(9)
+    expect(Math.max(...press.filter((_, i) => i % 3 === 2))).toBeCloseTo(0.9)
+  })
+
   it('encodes with a schema version, quantises, and refuses an unknown version', () => {
     const page = newPage('p', 'grid')
     new History().add(page, stroke('a', [0.123456, 1.987654, 0.456789, 5, 5, 0.5]))

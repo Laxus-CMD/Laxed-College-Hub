@@ -218,25 +218,61 @@ export function NotebookSkeleton() {
 export function GradesSkeleton() {
   return (
     <>
-      <HeaderSkeleton actions={0} />
-      <Skeleton className="h-[30px] w-60 rounded-[10px]" />
-      <div className="mt-[18px] grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        <div className={CARD}>
-          <CardHead width="w-36" />
-          <div className="flex flex-col gap-3">
+      <div className="mb-6 flex items-end justify-between gap-4 sm:mb-8">
+        <Skeleton className="h-9 w-32 rounded-lg" />
+        <Skeleton className="h-[30px] w-[200px] rounded-[10px]" />
+      </div>
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="flex min-w-0 flex-col gap-5">
+          <div className={cn(CARD, 'grid items-center gap-x-10 gap-y-7 md:grid-cols-[minmax(0,180px)_minmax(0,1fr)]')}>
+            <div className="flex flex-col gap-3">
+              <SkeletonLine className="w-20" />
+              <Skeleton className="h-14 w-32 rounded-xl" />
+              <SkeletonLine className="w-36" />
+            </div>
+            <Skeleton className="h-44 rounded-lg" />
+          </div>
+          <div className={cn(CARD, 'flex flex-col gap-5')}>
             {[0, 1, 2, 3].map((i) => (
               <div key={i} className="flex items-center gap-3">
-                <Skeleton className="size-3 rounded-full" />
-                <SkeletonLine className="w-24" />
-                <Skeleton className="h-9 flex-1 rounded-lg" />
+                <Skeleton className="size-2.5 rounded-full" />
+                <SkeletonLine className="w-28" />
+                <Skeleton className="ml-auto h-9 w-40 rounded-full" />
               </div>
             ))}
           </div>
         </div>
-        <div className={cn(CARD, 'flex flex-col items-center gap-4')}>
-          <CardHead width="w-24" />
-          <Skeleton className="h-16 w-32 rounded-xl" />
-          <SkeletonLine className="w-40" />
+        <div className={cn(CARD, 'flex flex-col gap-4')}>
+          <SkeletonLine className="w-28" />
+          <Skeleton className="h-11 rounded-[10px]" />
+          <Skeleton className="h-11 rounded-[10px]" />
+        </div>
+      </div>
+    </>
+  )
+}
+
+function CourseSkeleton() {
+  return (
+    <>
+      <div className={cn(CARD, 'mb-5')}>
+        <div className="flex items-center gap-5">
+          <Skeleton className="h-16 w-[84px] rounded-xl" />
+          <div className="flex flex-col gap-2">
+            <Skeleton className="h-[35px] w-40 rounded-lg" />
+            <SkeletonLine className="w-56 max-w-full" />
+          </div>
+        </div>
+        <Skeleton className="mt-7 h-20 rounded-2xl" />
+      </div>
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className={CARD}>
+          <CardHead />
+          <Rows count={4} />
+        </div>
+        <div className={CARD}>
+          <CardHead />
+          <Rows count={3} />
         </div>
       </div>
     </>
@@ -252,6 +288,7 @@ const SKELETONS: Record<Route, () => React.JSX.Element> = {
   library: NotesSkeleton,
   notifications: NotesSkeleton,
   grades: GradesSkeleton,
+  course: CourseSkeleton,
   admin: NotesSkeleton,
 }
 

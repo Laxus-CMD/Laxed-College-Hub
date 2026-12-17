@@ -1,0 +1,58 @@
+/* A course's own page. Its color washes the cover, as it does its folder in the Notebook. */
+.crs-cover {
+  background-image: linear-gradient(105deg, color-mix(in oklab, var(--c) 17%, transparent), transparent 62%);
+}
+/* Hairlines between the facts, whichever way they wrap. */
+.crs-facts {
+  gap: 1px;
+  background: var(--color-line);
+}
+.crs-facts > * {
+  background-color: var(--color-surface);
+}
+.crs-facts > button:hover {
+  background-color: color-mix(in oklab, var(--color-fill) 60%, var(--color-surface));
+}
+.crs-books {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  gap: 4px;
+  margin-inline: -8px;
+}
+.crs-books .tl-open {
+  padding-top: 10px;
+}
+@media (max-width: 420px) {
+  .crs-books {
+    grid-template-columns: 1fr 1fr;
+  }
+  .crs-books .tl-open {
+    padding-inline: 4px;
+  }
+}
+.crs-day {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  color: var(--color-muted);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 500;
+}
+.crs-day[data-on] {
+  background: color-mix(in oklab, var(--c) 30%, var(--color-surface));
+  color: var(--color-ink);
+  font-weight: 700;
+}
+.crs-week {
+  background: color-mix(in oklab, var(--c) 16%, var(--color-surface));
+}
+@media (forced-colors: active) {
+  .crs-day[data-on],
+  .crs-week {
+    outline: 2px solid CanvasText;
+    outline-offset: -2px;
+  }
+}

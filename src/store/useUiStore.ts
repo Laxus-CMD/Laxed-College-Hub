@@ -4,7 +4,7 @@ import type { Weekday } from '@/types'
 export type DialogState =
   | null
   | { type: 'task'; id?: string; courseId?: string }
-  | { type: 'course'; id?: string }
+  | { type: 'course'; id?: string; /** Straight to its syllabus and study plans. */ syllabus?: boolean }
   | {
       type: 'session'
       id?: string

@@ -328,8 +328,12 @@ export function strokesHit(strokes: Stroke[], x: number, y: number, radius: numb
   return hit
 }
 
-/** Ramer-Douglas-Peucker on the x, y of a stroke, keeping pressure. Returns a new flat list. */
-export function simplify(pts: number[], tolerance: number): number[] {
+/**
+ * Ramer-Douglas-Peucker on the x, y of a stroke. Returns a new flat list. With `pressure`, a point also stays when
+ * leaving it out would change the pressure there by more than that, so a line keeps the thickness it was drawn with.
+ * Where the pen rested, only its hardest press is kept: that covers the rest, however long it took.
+ */
+export function simplify(pts: number[], tolerance: number, pressure = Infinity): number[] {
   const n = pts.length / 3
   if (n <= 2) return pts.slice()
   const keep = new Uint8Array(n)
@@ -346,6 +350,33 @@ export function simplify(pts: number[], tolerance: number): number[] {
         far = i
       }
     }
+    if (far < 0 && pressure < Infinity) {
+      const [ax, ay, ap] = [pts[a * 3]!, pts[a * 3 + 1]!, pts[a * 3 + 2]!]
+      const [dx, dy, dp] = [pts[b * 3]! - ax, pts[b * 3 + 1]! - ay, pts[b * 3 + 2]! - ap]
+      const length = dx * dx + dy * dy
+      // Every point here is this close to the piece, so a piece this short is a pen at rest.
+      if (length <= tolerance * tolerance) {
+        let hardest = Math.max(ap, ap + dp) + pressure
+        for (let i = a + 1; i < b; i++) {
+          if (pts[i * 3 + 2]! > hardest) {
+            hardest = pts[i * 3 + 2]!
+            far = i
+          }
+        }
+        if (far > 0) keep[far] = 1
+        continue
+      }
+      let most = pressure
+      for (let i = a + 1; i < b; i++) {
+        // Where the point is along the straight piece that would replace it, and the pressure there.
+        const t = Math.min(1, Math.max(0, ((pts[i * 3]! - ax) * dx + (pts[i * 3 + 1]! - ay) * dy) / length))
+        const d = Math.abs(pts[i * 3 + 2]! - (ap + dp * t))
+        if (d > most) {
+          most = d
+          far = i
+        }
+      }
+    }
     if (far > 0) {
       keep[far] = 1
       stack.push([a, far], [far, b])
@@ -355,6 +386,9 @@ export function simplify(pts: number[], tolerance: number): number[] {
   for (let i = 0; i < n; i++) if (keep[i]) out.push(pts[i * 3]!, pts[i * 3 + 1]!, pts[i * 3 + 2]!)
   return out
 }
+
+/** How far pressure may move when a finished stroke is thinned out. Below this the line's width changes by less than can be seen. */
+export const PRESSURE_STEP = 0.02
 
 export const pageSize = (p: Pick<Page, 'landscape' | 'background' | 'size'>): { w: number; h: number } =>
   p.size ? p.size : p.background ? { w: p.background.w, h: p.background.h } : p.landscape ? { w: PORTRAIT.h, h: PORTRAIT.w } : PORTRAIT
