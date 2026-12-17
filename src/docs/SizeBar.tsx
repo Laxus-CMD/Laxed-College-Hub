@@ -73,16 +73,32 @@ export function Swatch({ color, name, on, onPick }: { color: string; name: strin
   )
 }
 
-/** Any color at all, from the device's own picker. It counts once, when the picker is left, and not for every color passed on the way. */
-export function AnyColor({ value, on, onPick }: { value: string; on?: boolean; onPick: (color: string) => void }) {
+/** Any color at all, from the device's own picker. It counts once, when the picker is left, and not for every color passed on the way.
+ * `grab` is asked as the first color is tried, for what the color is meant for: the press that closes the picker may also clear the selection. */
+export function AnyColor({ value, on, onPick, grab }: { value: string; on?: boolean; onPick: (color: string) => void; grab?: () => (color: string) => void }) {
   const field = useRef<HTMLInputElement>(null)
-  const pick = useEffectEvent(onPick)
+  const start = useEffectEvent(() => grab?.() ?? onPick)
   useEffect(() => {
     const el = field.current
+    if (!el) return
+    let pick: ((color: string) => void) | null = null
     // React's onChange is the browser's "input", which comes with every move.
-    const done = () => el && pick(el.value)
-    el?.addEventListener('change', done)
-    return () => el?.removeEventListener('change', done)
+    const trying = () => {
+      pick ??= start()
+    }
+    const done = () => {
+      const to = pick
+      pick = null
+      to?.(el.value)
+    }
+    el.addEventListener('input', trying)
+    el.addEventListener('change', done)
+    return () => {
+      el.removeEventListener('input', trying)
+      el.removeEventListener('change', done)
+      // Gone before the picker said it was done.
+      done()
+    }
   }, [])
   useEffect(() => {
     if (field.current) field.current.value = value

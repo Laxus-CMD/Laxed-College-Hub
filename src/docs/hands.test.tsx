@@ -7,6 +7,7 @@ import { History, newPage, type Page } from './ink'
 import { InkSurface, type Pen } from './InkSurface'
 import * as pages from './pages'
 import { createDoc } from './registry'
+import { AnyColor } from './SizeBar'
 import Whiteboard from './Whiteboard'
 
 /** A pen, the palm of the hand that holds it, and the fingers of the other one, all on the glass at once. */
@@ -147,6 +148,52 @@ describe('on a whiteboard', () => {
     })
   })
 
+  it('undo takes back an empty new box and nothing before it', async () => {
+    const s = await open()
+    write(s, 5, 50)
+    fireEvent.keyDown(document.body, { key: 't' })
+    on(s, 'pointerDown', 1, 'mouse', 200, 200)
+    on(s, 'pointerUp', 1, 'mouse', 200, 200)
+    const f = await screen.findByRole('textbox', { name: 'Text' })
+    const undo = screen.getByRole('button', { name: /^Undo/ })
+    // What a browser does: the press moves the focus unless it is told not to.
+    if (fireEvent.mouseDown(undo)) f.blur()
+    fireEvent.click(undo)
+    await wait(600)
+    expect((await stored()).objects ?? []).toEqual([])
+    expect((await stored()).strokes).toHaveLength(1)
+  })
+
+  it('a pinch begun too soon after the pen leaves no mark, and the next finger draws', async () => {
+    const s = await open()
+    write(s, 5, 50)
+    fireEvent.click(screen.getByRole('button', { name: 'Only the pen writes' }))
+    on(s, 'pointerDown', 1, 'touch', 300, 300)
+    await wait(400)
+    on(s, 'pointerDown', 2, 'touch', 400, 300, false)
+    for (const x of [440, 480]) on(s, 'pointerMove', 2, 'touch', x, 300, false)
+    on(s, 'pointerUp', 2, 'touch', 480, 300, false)
+    on(s, 'pointerUp', 1, 'touch', 300, 300)
+    on(s, 'pointerDown', 3, 'touch', 10, 400)
+    for (const x of [60, 120]) on(s, 'pointerMove', 3, 'touch', x, 420)
+    on(s, 'pointerUp', 3, 'touch', 120, 420)
+    await wait(600)
+    expect((await stored()).strokes).toHaveLength(2)
+  })
+
+  it('puts a note on the board with the keyboard alone, but not from the size bar', async () => {
+    await open()
+    const tool = screen.getByRole('button', { name: /^Shape/ })
+    tool.focus()
+    fireEvent.click(tool)
+    fireEvent.keyDown(screen.getByRole('slider'), { key: 'Enter' })
+    await wait(600)
+    expect((await stored()).strokes).toHaveLength(0)
+    expect(tool).not.toHaveFocus()
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' })
+    await waitFor(async () => expect((await stored()).strokes).toHaveLength(1), { timeout: 3000 })
+  })
+
   it('arrow keys with nothing left to move keep what can be redone', async () => {
     await open()
     fireEvent.keyDown(document.body, { key: 'n' })
@@ -221,6 +268,32 @@ describe('on a notebook page', () => {
   })
 })
 
+describe('any color', () => {
+  const setup = () => {
+    const picked: string[] = []
+    const view = render(<AnyColor value="#000000" onPick={(c) => picked.push(c)} grab={() => (c) => picked.push(`grabbed ${c}`)} />)
+    const field = screen.getByLabelText('Any color') as HTMLInputElement
+    const set = (v: string) => {
+      field.value = v
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    return { picked, view, field, set }
+  }
+  it('counts once, however many are tried', () => {
+    const t = setup()
+    for (const c of ['#111111', '#222222', '#333333']) t.set(c)
+    expect(t.picked).toEqual([])
+    t.field.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(t.picked).toEqual(['grabbed #333333'])
+  })
+  it('still counts when the press that closes the picker takes it off the page', () => {
+    const t = setup()
+    t.set('#222222')
+    t.view.unmount()
+    expect(t.picked).toEqual(['grabbed #222222'])
+  })
+})
+
 describe('only the pen writes', () => {
   const open = async () => {
     const meta = await createDoc(db, { title: 'N' })
@@ -244,5 +317,20 @@ describe('only the pen writes', () => {
     await open()
     on(document.querySelector('.nb-paper canvas[role=img]')!, 'pointerDown', 4, 'pen', 10, 10)
     expect(toggle()).toHaveAttribute('aria-pressed', 'false')
+  })
+  it('a pen that lifts over the tools still frees the fingers to pinch', async () => {
+    await open()
+    const main = document.querySelector('.nb-scroll')!
+    const zoom = () => document.querySelector('.nb-root, main')!.ownerDocument.body.textContent!.match(/\d+%/)?.[0]
+    const before = zoom()
+    on(main, 'pointerDown', 3, 'pen', 5, 5)
+    on(document.body, 'pointerUp', 3, 'pen', 5, 900)
+    await wait(400)
+    const two = (d: number) => [{ clientX: 100, clientY: 100 }, { clientX: 100 + d, clientY: 100 }]
+    fireEvent.touchStart(main, { touches: two(100) })
+    fireEvent.touchMove(main, { touches: two(180) })
+    await wait(50)
+    expect(before).toBeDefined()
+    expect(zoom()).not.toBe(before)
   })
 })

@@ -41,7 +41,9 @@ export interface InkControls {
   /** Removes the selected strokes as one undo step. */
   deleteSelection: () => void
   duplicateSelection: () => void
-  recolorSelection: (color: string) => void
+  /** The strokes selected now, to recolor later whatever has become of the selection. */
+  selection: () => ReadonlySet<string>
+  recolorSelection: (color: string, ids?: ReadonlySet<string>) => void
   clearSelection: () => void
   /** Puts a new text box on the page and returns whether there was room. */
   addText: (x?:number,y?:number) => boolean
@@ -123,6 +125,8 @@ export function InkSurface({
   /** What kind of pointer the gesture belongs to, and when a pen last touched or left the page. */
   const owner = useRef('')
   const penAt = useRef(-Infinity)
+  /** Touches taken for the hand that holds the pen, until they lift. */
+  const palms = useRef(new Set<number>())
   const [chosen, setChosen] = useState<ReadonlySet<string>>(EMPTY)
   const [objectId, setObjectId] = useState<string | null>(null)
   const objectsOn = pen.tool === 'objects'
@@ -328,7 +332,11 @@ export function InkSurface({
   const down = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.pointerType === 'touch') {
       // While a pen is writing, and just after, anything else on the glass is the hand that holds it.
-      if ((gesture.current && owner.current === 'pen') || e.timeStamp - penAt.current < PALM_MS) return
+      if (e.isPrimary) palms.current.clear()
+      if ((gesture.current && owner.current === 'pen') || e.timeStamp - penAt.current < PALM_MS) {
+        palms.current.add(e.pointerId)
+        return
+      }
       // A second finger makes it a pinch, whatever the first had begun.
       if (!e.isPrimary && gesture.current) return forget()
     } else if (e.pointerType === 'pen') {
@@ -351,6 +359,8 @@ export function InkSurface({
       return
     }
     if (gesture.current || pen.tool === 'objects'||pen.tool==='move') return
+    // Beside a resting hand, or as the second finger of a pinch begun too soon, a touch makes no mark.
+    if (finger && palms.current.size) return
     if (e.pointerType === 'pen') onPen?.()
     if (e.pointerType === 'mouse' && e.button !== 0) return
     const rect = e.currentTarget.getBoundingClientRect()
@@ -431,6 +441,7 @@ export function InkSurface({
 
   const up = (e: React.PointerEvent<HTMLCanvasElement>, cancelled: boolean) => {
     if (e.pointerType === 'pen') penAt.current = e.timeStamp
+    palms.current.delete(e.pointerId)
     const let_go = pan.current
     if (let_go?.id === e.pointerId) {
       pan.current = null
@@ -570,7 +581,8 @@ export function InkSurface({
       })
       setChosen(new Set(copies.map((s) => s.id)))
     },
-    recolorSelection: (color) => void commit((p) => history.recolor(p, new Set(selection.map((s) => s.id)), color) > 0),
+    selection: () => new Set(selection.map((s) => s.id)),
+    recolorSelection: (color, ids) => void commit((p) => history.recolor(p, ids ?? new Set(selection.map((s) => s.id)), color) > 0),
     clearSelection: () => {
       setChosen(EMPTY)
       setObjectId(null)

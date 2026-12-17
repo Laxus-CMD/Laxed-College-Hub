@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowUpRight, Circle, Copy, Download, Ellipsis, Eraser, FileText, Hand, Highlighter, ImagePlus, Maximize, Minus, MousePointer2, PenLine, PenTool, Plus, Redo2, Shapes, Slash, Square, StickyNote, Trash2, Type, Undo2 } from 'lucide-react'
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent as ReactPointer } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent as ReactMouse, type PointerEvent as ReactPointer } from 'react'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Menu } from '@/components/ui/Menu'
 import { closeDocument } from '@/lib/morph'
@@ -106,6 +106,8 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
   const gesture = useRef<Gesture | null>(null)
   const pinch = useRef<{ a: number; b: number; d: number; mid: Pt; began: number; far: number; trail: Trail } | null>(null)
   const fingers = useRef(new Map<number, Pt>())
+  /** Touches taken for the hand that holds the pen, until they lift. */
+  const palms = useRef(new Set<number>())
   /** Not drawn with the rest: being erased, or following the pointer. */
   const hidden = useRef<ReadonlySet<string>>(NONE)
   /** What a drag is doing to the selection, before it is kept. */
@@ -562,7 +564,12 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
     const s = local(e)
     if (e.pointerType === 'touch') {
       // While a pen is writing, and just after, anything else on the glass is the hand that holds it.
-      if (performance.now() - penAt.current < PALM_MS) return
+      // The first touch on the glass: whatever was there before has gone.
+      if (e.isPrimary) palms.current.clear()
+      if (performance.now() - penAt.current < PALM_MS) {
+        palms.current.add(e.pointerId)
+        return
+      }
       fingers.current.set(e.pointerId, s)
       if (pinch.current || fingers.current.size > 2) return
       if (fingers.current.size === 2) return startPinch()
@@ -582,12 +589,15 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
         setPenWrites(penOnly())
       }
     }
+    const pans = tool === 'hand' || spaced || (e.pointerType === 'mouse' && e.button === 1) || (e.pointerType === 'touch' && penWrites && WRITES.includes(tool))
+    // Beside a resting hand, or as the second finger of a pinch begun too soon, a touch may move the board but not mark it.
+    if (e.pointerType === 'touch' && palms.current.size && !pans) return
     e.currentTarget.setPointerCapture?.(e.pointerId)
     busy.current = true
     const id = e.pointerId
     const at = world(s)
     const z = cam.current.z
-    if (tool === 'hand' || spaced || (e.pointerType === 'mouse' && e.button === 1) || (e.pointerType === 'touch' && penWrites && WRITES.includes(tool))) {
+    if (pans) {
       gesture.current = { id, kind: 'pan', at: s, trail: [] }
       stage.current?.setAttribute('data-panning', '')
       return
@@ -712,6 +722,7 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
   const up = (e: ReactPointer<HTMLDivElement>, cancelled: boolean) => {
     if (e.pointerType === 'pen') penAt.current = performance.now()
     fingers.current.delete(e.pointerId)
+    palms.current.delete(e.pointerId)
     const p = pinch.current
     if (p && gesture.current?.id !== e.pointerId) {
       if (e.pointerId === p.a || e.pointerId === p.b) {
@@ -795,6 +806,10 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
 
   // --- Keys, paste and drop ---------------------------------------------------------
 
+  /** Chosen with the keyboard: the button lets go of it, so Enter is free to put the thing on the board. */
+  const letGo = (e: ReactMouse) => {
+    if (e.detail === 0 && e.currentTarget instanceof HTMLElement) e.currentTarget.blur()
+  }
   const choose = (next: BoardTool) => {
     ;(document.activeElement as HTMLElement | null)?.closest('textarea')?.blur()
     setTool(next)
@@ -846,7 +861,7 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
       return
     }
     // With the keyboard alone, Enter puts the thing in the middle of what is seen.
-    if (e.key === 'Enter' && !onButton && !readOnly && (tool === 'sticky' || tool === 'text' || tool === 'shape')) {
+    if (e.key === 'Enter' && !onButton && !el?.closest?.('[role=slider]') && !readOnly && (tool === 'sticky' || tool === 'text' || tool === 'shape')) {
       const [x, y] = world([size.current.w / 2, size.current.h / 2])
       const k = readable()
       return did(() => {
@@ -1003,7 +1018,8 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
         </div>
       ) : null}
 
-      <header className="brd-top">
+      {/* A press here leaves the field being typed in alone, so undo knows what it is taking back. */}
+      <header className="brd-top" onMouseDown={(e) => e.preventDefault()}>
         <div className="brd-glass brd-title">
           <IconButton label="Back to notebooks" onClick={() => void leave()}>
             <ArrowLeft className="size-[18px]" />
@@ -1052,7 +1068,10 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
               {tool === 'shape' ? (
                 <>
                   {SHAPE_TOOLS.map(({ shape, label, icon: Icon }) => (
-                    <IconButton key={shape} label={label} aria-pressed={kit.shape === shape} onClick={() => setUp({ shape })}>
+                    <IconButton key={shape} label={label} aria-pressed={kit.shape === shape} onClick={(e) => {
+                      setUp({ shape })
+                      letGo(e)
+                    }}>
                       <Icon className="size-[18px]" />
                     </IconButton>
                   ))}
@@ -1100,7 +1119,10 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
           ) : null}
           <div className="brd-glass brd-dock" role="toolbar" aria-label="Whiteboard tools">
             {TOOLS.map(({ tool: t, label, key, icon: Icon }) => (
-              <IconButton key={t} label={`${label} (${key.toUpperCase()})`} aria-pressed={tool === t} data-dock={t} onClick={() => choose(t)}>
+              <IconButton key={t} label={`${label} (${key.toUpperCase()})`} aria-pressed={tool === t} data-dock={t} onClick={(e) => {
+                choose(t)
+                if (t === 'sticky' || t === 'text' || t === 'shape') letGo(e)
+              }}>
                 <Icon className="size-[19px]" />
               </IconButton>
             ))}

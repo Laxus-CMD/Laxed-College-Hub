@@ -345,10 +345,16 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
   const railRef=useRef<HTMLElement>(null)
   const size=pageSize(page)
   const pinch=useRef<{distance:number;zoom:number;x:number;y:number}|null>(null)
-  /** Two fingers that came down together: a quick tap with them takes the last change back. */
   /** When a pen was last on the page; infinite while it still is. Its hand neither pinches nor taps. */
   const penAt=useRef(-Infinity)
   const palm=()=>performance.now()-penAt.current<PALM_MS
+  // Wherever it lifts: over the tools, off the page, or after the page it was on has gone.
+  useEffect(()=>{
+    const lifted=(e:PointerEvent)=>{if(e.pointerType==='pen')penAt.current=performance.now()}
+    window.addEventListener('pointerup',lifted,true);window.addEventListener('pointercancel',lifted,true)
+    return()=>{window.removeEventListener('pointerup',lifted,true);window.removeEventListener('pointercancel',lifted,true)}
+  },[])
+  /** Two fingers that came down together: a quick tap with them takes the last change back. */
   const pair=useRef<{at:number;x:number;y:number;far:number}|null>(null)
   const zoomTo=(z:number)=>setZoom(Math.max(.4,Math.min(4,z)))
   // Ctrl and the wheel, or a trackpad pinch, zoom the page about the pointer instead of the whole app.
@@ -615,8 +621,6 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
         <div className="nb-stage">
           <main ref={scroll} className="nb-scroll"
            onPointerDownCapture={e=>{if(e.pointerType==='pen'){penAt.current=Infinity;pair.current=null;pinch.current=null}}}
-           onPointerUpCapture={e=>{if(e.pointerType==='pen')penAt.current=performance.now()}}
-           onPointerCancelCapture={e=>{if(e.pointerType==='pen')penAt.current=performance.now()}}
            onTouchStart={e=>{
              if(palm()){pair.current=null;pinch.current=null;return}
              const a=e.touches[0],b=e.touches[1]

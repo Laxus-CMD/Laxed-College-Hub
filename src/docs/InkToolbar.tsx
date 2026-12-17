@@ -61,6 +61,11 @@ export function InkToolbar({ pen, onPen, canUndo, canRedo, selected, text, act, 
       // Only a convenience.
     }
   }
+  const grab = () => {
+    let ids: ReadonlySet<string> | undefined
+    act((c) => (ids = c.selection()))
+    return (value: string) => act((c) => c.recolorSelection(value, ids))
+  }
   const inks = pen.tool === 'pen' || pen.tool === 'highlighter'
   const current = chosen ? '' : (text?.color ?? pen.color)
   const colors = (
@@ -73,7 +78,7 @@ export function InkToolbar({ pen, onPen, canUndo, canRedo, selected, text, act, 
           <Swatch key={c} color={c} name={c} on={current === c} onPick={() => color(c)} />
         ))}
       </span>
-      <AnyColor value={current || pen.color} onPick={color} />
+      <AnyColor value={current || pen.color} onPick={color} grab={chosen ? grab : undefined} />
     </div>
   )
   const lines = (numbered: boolean) => {
