@@ -75,10 +75,10 @@ describe('InkSurface', () => {
     const c = t.canvas()
     const main = c.closest('main')!
     expect(c.style.touchAction).toBe('none')
-    fireEvent.pointerDown(c, { pointerId: 1, pointerType: 'touch', clientX: 100, clientY: 300, button: 0 })
-    fireEvent.pointerMove(c, { pointerId: 1, pointerType: 'touch', clientX: 100, clientY: 220 })
+    fireEvent.pointerDown(c, { pointerId: 1, isPrimary: true, pointerType: 'touch', clientX: 100, clientY: 300, button: 0 })
+    fireEvent.pointerMove(c, { pointerId: 1, isPrimary: true, pointerType: 'touch', clientX: 100, clientY: 220 })
     expect(main.scrollTop).toBe(80)
-    fireEvent.pointerUp(c, { pointerId: 1, pointerType: 'touch', clientX: 100, clientY: 220 })
+    fireEvent.pointerUp(c, { pointerId: 1, isPrimary: true, pointerType: 'touch', clientX: 100, clientY: 220 })
     expect(t.commits).toHaveLength(0)
   })
 
