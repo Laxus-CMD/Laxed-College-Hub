@@ -77,8 +77,13 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
   const [chosenTool, setTool] = useState<BoardTool>(() => (initialPage.strokes.length || initialPage.objects?.length ? 'select' : 'pen'))
   const tool: BoardTool = readOnly ? 'hand' : chosenTool
   const [kit, setKit] = useState(readKit)
+  // A color can arrive late, as the picker closes: it joins the kit as it is by then.
+  const latestKit = useRef(kit)
+  useLayoutEffect(() => {
+    latestKit.current = kit
+  }, [kit])
   const setUp = (patch: Partial<Kit>) => {
-    const next = { ...kit, ...patch }
+    const next = { ...latestKit.current, ...patch }
     setKit(next)
     keep('college-hub.board-kit', next)
   }
@@ -399,7 +404,16 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
     ;(document.activeElement as HTMLElement | null)?.closest('textarea')?.blur()
     // Leaving an empty new box already took it back.
     if (made && !latest.current.objects?.some((o) => o.id === made)) return
-    const next = history[which](scene())
+    const from = scene()
+    const empty = (s: Scene) => s.objects.filter((o) => o.kind === 'text' && !o.fill && !o.text.trim()).map((o) => o.id)
+    const before = new Set(empty(from))
+    let next = history[which](from)
+    // Never stops at a text box with nothing in it, which nobody could see.
+    while (next && empty(next).some((id) => !before.has(id))) {
+      const more = history[which](next)
+      if (!more) break
+      next = more
+    }
     if (next) show(next)
   }
   const undo = () => step('undo')
@@ -1019,7 +1033,9 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
       ) : null}
 
       {/* A press here leaves the field being typed in alone, so undo knows what it is taking back. */}
-      <header className="brd-top" onMouseDown={(e) => e.preventDefault()}>
+      <header className="brd-top" onMouseDown={(e) => {
+        if (!(e.target as Element).closest('input')) e.preventDefault()
+      }}>
         <div className="brd-glass brd-title">
           <IconButton label="Back to notebooks" onClick={() => void leave()}>
             <ArrowLeft className="size-[18px]" />

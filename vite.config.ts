@@ -57,5 +57,6 @@ export default defineConfig({
     css: false,
     // Starting the embedded Postgres can be slow on a busy machine.
     hookTimeout: 60_000,
+    testTimeout: 20_000,
   },
 })

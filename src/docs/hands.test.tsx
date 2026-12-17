@@ -164,6 +164,26 @@ describe('on a whiteboard', () => {
     expect((await stored()).strokes).toHaveLength(1)
   })
 
+  it('undo of a new box with words in it leaves no empty one, and redo brings the words back', async () => {
+    const s = await open()
+    fireEvent.keyDown(document.body, { key: 't' })
+    on(s, 'pointerDown', 1, 'mouse', 200, 200)
+    on(s, 'pointerUp', 1, 'mouse', 200, 200)
+    const f = await screen.findByRole('textbox', { name: 'Text' })
+    fireEvent.change(f, { target: { value: 'hello' } })
+    fireEvent.click(screen.getByRole('button', { name: /^Undo/ }))
+    await wait(600)
+    expect((await stored()).objects ?? []).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: /^Redo/ }))
+    await waitFor(async () => expect((await stored()).objects).toMatchObject([{ text: 'hello' }]), { timeout: 3000 })
+  })
+
+  it('a press on the title gets to the title', async () => {
+    await open()
+    expect(fireEvent.mouseDown(screen.getByRole('textbox', { name: /title|name/i }))).toBe(true)
+    expect(fireEvent.mouseDown(screen.getByRole('button', { name: /^Undo/ }))).toBe(false)
+  })
+
   it('a pinch begun too soon after the pen leaves no mark, and the next finger draws', async () => {
     const s = await open()
     write(s, 5, 50)
@@ -292,6 +312,18 @@ describe('any color', () => {
     t.view.unmount()
     expect(t.picked).toEqual(['grabbed #222222'])
   })
+})
+
+it('a color that arrives as another tool is chosen does not bring the old tool back', async () => {
+  const meta = await createDoc(db, { title: 'N' })
+  render(<Editor db={db} owner={`c${n}`} initialMeta={meta} initialPages={(await pages.loadDocument(db, meta.id))!.pages} />)
+  await wait(50)
+  const field = screen.getByLabelText('Any color') as HTMLInputElement
+  field.value = '#123456'
+  field.dispatchEvent(new Event('input', { bubbles: true }))
+  fireEvent.click(screen.getByRole('button', { name: 'Eraser' }))
+  await wait(20)
+  expect(screen.getByRole('button', { name: 'Eraser' })).toHaveAttribute('aria-pressed', 'true')
 })
 
 describe('only the pen writes', () => {

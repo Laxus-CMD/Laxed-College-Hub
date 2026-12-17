@@ -1,5 +1,5 @@
 import { AlignCenter, AlignLeft, AlignRight, Bold, Copy, Eraser, Hand, Highlighter, ImagePlus, Italic, List, ListOrdered, PenLine, PenTool, Redo2, SquareDashedMousePointer, Trash2, Type, Underline, Undo2 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { IconButton } from '@/components/ui/Button'
 import { Picker } from '@/components/ui/Menu'
 import { PEN_SEEN, read } from './boardPrefs'
@@ -46,7 +46,12 @@ export function InkToolbar({ pen, onPen, canUndo, canRedo, selected, text, act, 
       return []
     }
   })
-  const set = (patch: Partial<Pen>) => onPen({ ...pen, ...patch })
+  // A color can arrive after another tool was chosen, as the picker closes: it joins the pen as it is by then.
+  const latest = useRef(pen)
+  useLayoutEffect(() => {
+    latest.current = pen
+  }, [pen])
+  const set = (patch: Partial<Pen>) => onPen({ ...latest.current, ...patch })
   const chosen = pen.tool === 'select' && selected > 0
   const color = (value: string) => {
     if (chosen) return act((c) => c.recolorSelection(value))

@@ -94,6 +94,8 @@ describe('Whiteboard', () => {
   it('takes a new name', async () => {
     await open()
     const title = screen.getByDisplayValue('Plan')
+    await userEvent.click(title)
+    expect(title).toHaveFocus()
     await userEvent.clear(title)
     await userEvent.type(title, 'Final plan{Enter}')
     await waitFor(async () => expect((await getDoc(db, id))!.title).toBe('Final plan'))
