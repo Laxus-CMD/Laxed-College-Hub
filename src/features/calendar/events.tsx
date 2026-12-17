@@ -119,7 +119,7 @@ export function DraggableTask({
       aria-label={label}
       aria-roledescription="task"
       data-task-id={task.id}
-      className={cn('cursor-pointer touch-manipulation transition-[opacity,filter] hover:brightness-[0.97] dark:hover:brightness-110', isDragging && 'opacity-40', className)}
+      className={cn('cursor-pointer touch-manipulation transition-[opacity,filter,background-color] duration-150 hover:brightness-[0.96] dark:hover:brightness-115', isDragging && 'opacity-40', className)}
       style={style}
     >
       {children}

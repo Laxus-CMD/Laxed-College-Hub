@@ -1,6 +1,7 @@
 import { Suspense } from 'react'
 import { Plus, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
+import { Picker } from '@/components/ui/Menu'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { LoadingRegion } from '@/components/ui/Skeleton'
 import { TaskListSkeleton } from '@/app/PageSkeletons'
@@ -11,6 +12,21 @@ import { useFlashedTask } from '@/features/assignments/workspace/useFlashedTask'
 import { useTaskMode } from '@/features/assignments/workspace/useTaskMode'
 import { useWorkspace } from '@/features/assignments/workspace/useWorkspace'
 import { useUiStore } from '@/store/useUiStore'
+
+const R = 8
+const AROUND = 2 * Math.PI * R
+
+/** How much of the work is done, as a small ring that fills with each task. */
+function DoneRing({ percent }: { percent: number }) {
+  return (
+    <svg viewBox="0 0 20 20" role="img" aria-label={`${percent} percent of tasks done`} className="size-[18px] shrink-0 -rotate-90">
+      <circle cx="10" cy="10" r={R} fill="none" strokeWidth="3" className="stroke-fill-strong" />
+      {percent > 0 ? (
+        <circle cx="10" cy="10" r={R} fill="none" strokeWidth="3" strokeLinecap="round" className="stroke-accent-fill transition-[stroke-dashoffset] duration-500 ease-(--ease-apple)" strokeDasharray={AROUND} strokeDashoffset={AROUND * (1 - percent / 100)} />
+      ) : null}
+    </svg>
+  )
+}
 
 /**
  * The Tasks workspace. The header, course filter and mode switcher stay put; the mode below
@@ -25,59 +41,51 @@ export default function AssignmentsPage() {
 
   const done = all.filter((t) => t.done).length
   const percent = all.length ? Math.round((done / all.length) * 100) : 0
-  const course = courses.find((c) => c.id === courseId)
 
   return (
     <>
       <PageHeader
         title="Tasks & Assignments"
-        subtitle={`${all.length - done} open, ${done} done`}
+        subtitle={
+          <span className="inline-flex items-center gap-2 tabular-nums">
+            <DoneRing percent={percent} />
+            {all.length - done} open, {done} done
+          </span>
+        }
         actions={
           <>
-            <Button onClick={() => openDialog({ type: 'ics' })}>
+            <Button variant="subtle" onClick={() => openDialog({ type: 'ics' })}>
               <Upload className="size-4" aria-hidden="true" />
               Import from Canvas
             </Button>
-            <Button onClick={() => openDialog({ type: 'task', courseId: courseId || undefined })}>
+            <Button variant="primary" onClick={() => openDialog({ type: 'task', courseId: courseId || undefined })}>
               <Plus className="size-4" aria-hidden="true" />
-              New task with details
+              New task
             </Button>
           </>
         }
-      >
-        <div className="mt-2.5 h-1 w-56 overflow-hidden rounded-full bg-fill-strong" role="img" aria-label={`${percent} percent of tasks done`}>
-          <i className="block h-full rounded-full bg-accent-fill transition-[width] duration-500" style={{ width: `${percent}%` }} />
-        </div>
-      </PageHeader>
+      />
 
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        {canChoose ? <ModeSwitcher modes={modes} value={mode} onChange={setMode} /> : <span />}
-        {courses.length > 0 ? (
-          <label className="flex items-center gap-2 text-[13px] text-muted">
-            {course ? <i className="size-2 rounded-full" style={{ background: course.color }} aria-hidden="true" /> : null}
-            <span className="sr-only">Show tasks for</span>
-            <select
+      {canChoose || courses.length > 0 ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
+          {canChoose ? <ModeSwitcher modes={modes} value={mode} onChange={setMode} /> : <span />}
+          {courses.length > 0 ? (
+            <Picker
+              label="Show tasks for"
               value={courseId}
-              onChange={(e) => setCourseId(e.target.value)}
-              className={cn(
-                'h-8 cursor-pointer rounded-md bg-transparent px-1.5 font-medium transition-colors hover:bg-fill focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
-                course ? 'text-ink' : 'text-muted',
-              )}
-            >
-              <option value="">All courses</option>
-              {courses.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.code}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
-      </div>
+              options={[{ value: '', label: 'All courses' }, ...courses.map((c) => ({ value: c.id, label: c.code, dot: c.color }))]}
+              onChange={setCourseId}
+              className={cn('max-w-48 bg-transparent font-medium', !courseId && 'text-muted')}
+            />
+          ) : null}
+        </div>
+      ) : null}
 
       {/* Modes after Classic load on demand; only the mode area waits, never the page. */}
       <Suspense fallback={<LoadingRegion loading label="Loading your tasks" skeleton={<TaskListSkeleton />}>{null}</LoadingRegion>}>
-        <View />
+        <div key={mode} className="view-in">
+          <View />
+        </div>
       </Suspense>
     </>
   )

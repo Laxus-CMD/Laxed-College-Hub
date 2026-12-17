@@ -68,6 +68,9 @@ export const DUE_TONE_CLASS: Record<DueTone, string> = {
   faint: 'text-faint',
 }
 
+/** Under a heading, or in a column of dates, "Due" has already been said: "Due Fri at 5:00 PM" to "Fri, 5:00 PM". */
+export const dueShort = (text: string) => text.replace(/^Due (.)/, (_, c: string) => c.toUpperCase()).replace(' at ', ', ')
+
 /** Short text for the due column, like "Due tomorrow" or "Overdue 2 days". */
 export function dueLabel(task: Task, now: Date): { text: string; tone: DueTone } {
   const urgency = getUrgency(task, now)

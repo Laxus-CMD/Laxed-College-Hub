@@ -4,6 +4,10 @@ import { cn } from '@/lib/cn'
 const FIELD_BASE =
   'rounded-[10px] border border-line bg-surface px-3 text-sm text-ink transition-[border-color,box-shadow] duration-150 placeholder:text-faint focus:border-accent focus:ring-4 focus:ring-accent/15 focus:outline-none dark:bg-fill'
 
+/** For the app's own pickers, so they sit in a form like any other field. */
+export const PICKER_FIELD =
+  'h-10! w-full rounded-[10px]! border border-line bg-surface! text-sm! font-normal transition-[border-color,box-shadow] duration-150 hover:border-line-strong aria-expanded:border-accent dark:bg-fill!'
+
 /** Shared look for inputs. A width or height in `className` replaces the default, so `w-24` really is 96px. */
 function fieldClass(className?: string, extra = ''): string {
   const all = `${extra} ${className ?? ''}`
@@ -18,6 +22,16 @@ export function Label({ label, children, className }: { label: string; children:
       {label}
       {children}
     </label>
+  )
+}
+
+/** A name above one of the app's own pickers, which says it again for screen readers itself. */
+export function Named({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <div className={cn('flex min-w-0 flex-col gap-1.5 text-[13px] font-medium text-muted', className)}>
+      <span aria-hidden="true">{label}</span>
+      {children}
+    </div>
   )
 }
 

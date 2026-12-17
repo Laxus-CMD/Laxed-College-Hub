@@ -35,10 +35,10 @@ export function MonthView({
   const todayKey = dateKey(now)
   const cols = { gridTemplateColumns: `repeat(${weeks[0]?.length ?? 7}, minmax(0, 1fr))` }
   return (
-    <div className="@container overflow-hidden rounded-xl border border-line bg-surface">
+    <div className="@container overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
       <div className="grid border-b border-line" style={cols}>
         {(weeks[0] ?? []).map((d) => (
-          <div key={d.getDay()} className="px-3 py-2.5 text-[11px] font-medium tracking-[0.08em] text-faint uppercase">
+          <div key={d.getDay()} className="px-3 py-2.5 text-[13px] text-muted @3xl:px-4">
             {d.toLocaleDateString('en-US', { weekday: 'short' })}
           </div>
         ))}
@@ -98,8 +98,8 @@ function DayCell({
         if (e.target === e.currentTarget) handlers.onNew(key, null, e.currentTarget)
       }}
       className={cn(
-        'relative flex min-h-[6.25rem] min-w-0 cursor-cell flex-col gap-0.5 border-l border-line p-1.5 transition-colors first:border-l-0 @3xl:min-h-[7.25rem] @3xl:p-2',
-        today && 'bg-accent-fill/[0.045]',
+        'relative flex min-h-[6.25rem] min-w-0 cursor-cell flex-col gap-0.5 border-l border-line/70 p-1.5 transition-colors duration-150 first:border-l-0 @3xl:min-h-[7.25rem] @3xl:p-2',
+        today && 'bg-accent-fill/[0.05]',
         selected && 'bg-fill',
         isOver && 'bg-accent-fill/[0.08]',
       )}
@@ -121,7 +121,7 @@ function DayCell({
       {/* Wide: the items themselves. */}
       <ul className="hidden min-w-0 flex-col gap-0.5 @2xl:flex">
         {shown.map((e) => (
-          <li key={e.key} className="min-w-0">
+          <li key={e.key} className={cn('evt-in min-w-0', outside && 'opacity-60')}>
             {e.node}
           </li>
         ))}
@@ -130,7 +130,7 @@ function DayCell({
         <button
           type="button"
           onClick={() => handlers.onDay(day)}
-          className="hidden cursor-pointer self-start rounded-[6px] px-1.5 py-0.5 text-[11.5px] font-medium text-muted hover:bg-fill hover:text-ink @2xl:block"
+          className="hidden cursor-pointer self-start rounded-lg px-2 py-1 text-[12px] font-medium text-muted transition-colors hover:bg-fill hover:text-ink @2xl:block"
         >
           {total - shown.length} more
         </button>
@@ -160,7 +160,7 @@ function DayCell({
   )
 }
 
-const LINE = 'flex w-full min-w-0 items-center gap-1.5 rounded-[6px] px-1.5 py-[3px] text-left text-[11.5px] leading-tight'
+const LINE = 'flex w-full min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-left text-[12px] leading-tight transition-colors duration-150'
 
 function TaskLine({ task, time, course, handlers }: { task: Task; time: string | null; course: Course | undefined; handlers: ViewHandlers }) {
   return (
@@ -173,7 +173,7 @@ function TaskLine({ task, time, course, handlers }: { task: Task; time: string |
     >
       <TaskMarker task={task} color={course?.color} />
       <span className={cn('min-w-0 flex-1 truncate', task.done && 'line-through')}>{task.title}</span>
-      {time ? <span className="shrink-0 text-[10.5px] font-normal text-muted tabular-nums">{time}</span> : null}
+      {time ? <span className="shrink-0 text-[11px] font-normal text-muted tabular-nums">{time}</span> : null}
     </DraggableTask>
   )
 }
@@ -183,9 +183,9 @@ function ClassLine({ session, course, day, handlers }: { session: ClassSession; 
   const hover = useHoverDetails(() => <ClassInfo session={session} course={course} />)
   return (
     <button type="button" {...hover} className={cn(LINE, 'cursor-pointer text-muted hover:bg-fill')} onClick={(e) => handlers.onClass(session.id, day, e.currentTarget)} aria-label={`${course?.code ?? 'Class'} at ${at}`}>
-      <i className="h-3 w-[2.5px] shrink-0 rounded-full" style={{ background: course?.color }} aria-hidden="true" />
+      <i className="mx-px size-2 shrink-0 rounded-full" style={{ background: course?.color }} aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate">{course?.code ?? 'Class'}</span>
-      <span className="shrink-0 text-[10.5px] tabular-nums">{at}</span>
+      <span className="shrink-0 text-[11px] tabular-nums">{at}</span>
     </button>
   )
 }

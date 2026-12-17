@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/app/App'
 import type { Task } from '@/types'
 import { resetStores } from '@/test/seed'
+import { pickDate, pickOption } from '@/test/fields'
 import { cleanDoc, readStores } from '@/sync/doc'
 import { useSettingsStore } from '@/store/useSettingsStore'
 import { useTaskStore } from '@/store/useTaskStore'
@@ -74,11 +75,11 @@ describe('Classic', () => {
     expect(group('Completed')).toHaveTextContent('Problem Set 3')
   })
 
-  it('folds a group and remembers it in this browser', () => {
+  it('folds a group and remembers it in this browser', async () => {
     const { unmount } = render(<App />)
     fireEvent.click(fold('Overdue'))
     expect(fold('Overdue')).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByText('Lab report')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Lab report')).not.toBeInTheDocument())
     unmount()
     render(<App />)
     expect(fold('Overdue')).toHaveAttribute('aria-expanded', 'false')
@@ -103,7 +104,7 @@ describe('Classic', () => {
     expect(screen.queryByText('Essay draft')).not.toBeInTheDocument()
     const form = screen.getByRole('form', { name: 'Add a task' })
     fireEvent.change(within(form).getByLabelText('Task title'), { target: { value: 'Read chapter 6' } })
-    fireEvent.change(within(form).getByLabelText('Due date'), { target: { value: '2026-11-25' } })
+    pickDate(form, 'Due date', '2026-11-25')
     fireEvent.submit(form)
     expect(useTaskStore.getState().tasks.find((t) => t.title === 'Read chapter 6')).toMatchObject({ kind: 'todo', courseId: 'c-fndstat', due: '2026-11-25T23:59' })
     expect(group('This week')).toHaveTextContent('Read chapter 6')
@@ -114,8 +115,8 @@ describe('Classic', () => {
     useUiStore.getState().setTaskCourse('c-fndstat')
     render(<App />)
     const form = screen.getByRole('form', { name: 'Add a task' })
-    fireEvent.change(within(form).getByLabelText('Course'), { target: { value: '' } })
-    expect(within(form).getByLabelText('Course')).toHaveValue('')
+    pickOption(form, 'Course', 'No course')
+    expect(within(form).getByRole('button', { name: 'Course: No course' })).toBeInTheDocument()
     fireEvent.change(within(form).getByLabelText('Task title'), { target: { value: 'Buy a planner' } })
     fireEvent.submit(form)
     expect(useTaskStore.getState().tasks.find((t) => t.title === 'Buy a planner')?.courseId).toBeUndefined()
@@ -124,9 +125,9 @@ describe('Classic', () => {
   it('starts the next task in the course being shown after the filter changes', () => {
     render(<App />)
     const form = screen.getByRole('form', { name: 'Add a task' })
-    fireEvent.change(within(form).getByLabelText('Course'), { target: { value: 'c-eng102' } })
+    pickOption(form, 'Course', /^ENG 102/)
     act(() => useUiStore.getState().setTaskCourse('c-fndstat'))
-    expect(within(form).getByLabelText('Course')).toHaveValue('c-fndstat')
+    expect(within(form).getByRole('button', { name: /^Course: FNDSTAT/ })).toBeInTheDocument()
   })
 
   it('stops filtering by a course that no longer exists', () => {
@@ -145,6 +146,7 @@ describe('Classic', () => {
     act(() => vi.advanceTimersByTime(2000))
     expect(useUiStore.getState().flashTaskId).toBeNull()
     fireEvent.click(fold('Completed'))
+    act(() => void vi.advanceTimersByTime(300))
     expect(screen.queryByText('Problem Set 3')).not.toBeInTheDocument()
     act(() => useUiStore.getState().flashTask('old'))
     expect(group('Completed')).toHaveTextContent('Problem Set 3')
@@ -286,6 +288,15 @@ describe('Classic and Flow together', () => {
 })
 
 describe('Workload', () => {
+  it('stays on the day a task was finished on, though another is busier now', () => {
+    useTaskStore.setState({ tasks: [task('a', 'First', '2026-11-27T10:00'), task('b', 'Second', '2026-11-27T11:00'), task('c', 'Third', '2026-11-25T10:00')] })
+    render(<WorkloadMode />)
+    expect(screen.getByRole('heading', { name: /November 27/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Mark done: First' }))
+    expect(useTaskStore.getState().tasks.find((t) => t.id === 'a')?.done).toBe(true)
+    expect(screen.getByRole('heading', { name: /November 27/ })).toBeInTheDocument()
+  })
+
   const open = async () => {
     useSettingsStore.setState({ taskMode: 'workload' })
     render(<App />)
@@ -310,7 +321,7 @@ describe('Workload', () => {
     await open()
     expect(screen.queryByRole('tab', { name: 'Time needed' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /^Thursday, November 26/ }))
-    fireEvent.change(screen.getByLabelText('Time needed for Quiz 4'), { target: { value: '90' } })
+    pickOption(document.body, 'Time needed for Quiz 4', '1 h 30 min')
     expect(useTaskStore.getState().tasks.find((t) => t.id === 'quiz')?.estimate).toBe(90)
     fireEvent.click(screen.getByRole('tab', { name: 'Time needed' }))
     // Only the estimated task adds time; the other is counted, not guessed.
@@ -398,7 +409,7 @@ describe('the task dialog', () => {
     render(<App />)
     act(() => useUiStore.getState().openDialog({ type: 'task', id: 'essay' }))
     const dialog = screen.getByRole('dialog', { name: 'Edit task' })
-    fireEvent.change(within(dialog).getByLabelText('Time needed (optional)'), { target: { value: '45' } })
+    pickOption(dialog, 'Time needed', '45 minutes')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save task' }))
     expect(useTaskStore.getState().tasks.find((t) => t.id === 'essay')?.estimate).toBe(45)
   })
@@ -407,7 +418,7 @@ describe('the task dialog', () => {
     useTaskStore.getState().updateTask('essay', { estimate: 60 })
     useSyncStore.setState({ accountId: 'a1', features: [] })
     render(<TaskDialog id="essay" />)
-    expect(screen.queryByLabelText('Time needed (optional)')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Time needed/ })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Save task' }))
     expect(useTaskStore.getState().tasks.find((t) => t.id === 'essay')?.estimate).toBe(60)
   })

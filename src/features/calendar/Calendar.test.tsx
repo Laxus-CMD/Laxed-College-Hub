@@ -5,6 +5,7 @@ import type { ClassSession, Task } from '@/types'
 import { useScheduleStore } from '@/store/useScheduleStore'
 import { useTaskStore } from '@/store/useTaskStore'
 import { rescheduleTask } from '@/store/actions'
+import { pickDate, pickOption, typeTime } from '@/test/fields'
 import { resetStores } from '@/test/seed'
 import { CALENDAR_KEY } from './useCalendarPrefs'
 
@@ -188,7 +189,7 @@ describe('the calendar and the To-Do List are one list', () => {
     opener.focus()
     fireEvent.click(opener)
     const details = pop('Task')
-    fireEvent.change(within(details).getByLabelText('Due'), { target: { value: '2026-11-26' } })
+    pickDate(details, 'Due', '2026-11-26')
     // The button that opened it is gone; the task now sits on Thursday.
     expect(opener.isConnected).toBe(false)
     fireEvent.keyDown(details, { key: 'Escape' })
@@ -215,7 +216,7 @@ describe('the calendar and the To-Do List are one list', () => {
     expect(tasks().find((t) => t.id === 'essay')?.title).toBe('Essay final draft')
 
     // A time moves it out of the deadline row and onto the grid.
-    fireEvent.change(within(details).getByLabelText('Time'), { target: { value: '15:00' } })
+    typeTime(details, 'Time', '3pm')
     expect(tasks().find((t) => t.id === 'essay')?.due).toBe('2026-11-24T15:00')
     expect(screen.getByRole('button', { name: 'Essay final draft, due Tuesday, November 24 at 3:00 PM, done' })).toBeInTheDocument()
 
@@ -226,11 +227,45 @@ describe('the calendar and the To-Do List are one list', () => {
     expect(tasks().some((t) => t.id === 'essay')).toBe(true)
   })
 
+  it('keeps a time that was typed when the panel is closed by a press outside it', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: /^Essay draft, due [A-Z]/ }))
+    const time = within(pop('Task')).getByRole('combobox', { name: 'Time' })
+    act(() => time.focus())
+    fireEvent.change(time, { target: { value: '3pm' } })
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByRole('dialog', { name: 'Task' })).not.toBeInTheDocument()
+    expect(tasks().find((t) => t.id === 'essay')?.due).toBe('2026-11-24T15:00')
+  })
+
+  it('leaves the focus in a field pressed while the panel was open', async () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: /^Essay draft, due [A-Z]/ }))
+    const time = within(pop('Task')).getByRole('combobox', { name: 'Time' })
+    act(() => time.focus())
+    fireEvent.change(time, { target: { value: '3pm' } })
+    const other = document.body.appendChild(document.createElement('input'))
+    fireEvent.pointerDown(other)
+    other.focus()
+    await act(() => new Promise((r) => setTimeout(r, 60)))
+    expect(other).toHaveFocus()
+    other.remove()
+  })
+
+  it('a class dialog starts on its course, and a new start keeps the class as long as it was', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add class' }))
+    const dialog = screen.getByRole('dialog', { name: 'Add class' })
+    expect(within(dialog).getByRole('button', { name: /^Course: / })).toHaveFocus()
+    typeTime(dialog, 'Starts', '10am')
+    expect(within(dialog).getByRole('combobox', { name: 'Ends' })).toHaveValue('11:30 AM')
+  })
+
   it('drops the grade weight when an assignment becomes a to-do, as the task dialog does', () => {
     useTaskStore.setState({ tasks: [task('essay', 'Essay draft', '2026-11-24T23:59', { weight: 20 })] })
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: /^Essay draft, due [A-Z]/ }))
-    fireEvent.change(within(pop('Task')).getByLabelText('Type'), { target: { value: 'todo' } })
+    pickOption(pop('Task'), 'Type', /^To-?do/i)
     const essay = tasks().find((t) => t.id === 'essay')!
     expect(essay).toMatchObject({ kind: 'todo', category: null })
     expect(essay.weight).toBeUndefined()
@@ -391,7 +426,7 @@ describe('terms', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Class dates' }))
     const end = pop('Class dates')
-    fireEvent.change(within(end).getByLabelText('Last class day'), { target: { value: '2026-11-24' } })
+    pickDate(end, 'Last class day', '2026-11-24')
     expect(within(end).getByRole('status')).toHaveTextContent('1 class ends on Tue, Nov 24.')
     fireEvent.click(within(end).getByRole('button', { name: 'Save dates' }))
     const sessions = useScheduleStore.getState().sessions
@@ -413,8 +448,8 @@ describe('terms', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Add class' }))
     const dialog = screen.getByRole('dialog', { name: 'Add class' })
-    expect(within(dialog).getByLabelText('First day (optional)')).toHaveValue('2026-11-21')
-    expect(within(dialog).getByLabelText('Last day (optional)')).toHaveValue('')
+    expect(within(dialog).getByRole('button', { name: 'First day: Saturday, November 21, 2026' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Last day: No date' })).toBeInTheDocument()
   })
 
   it('starts every class added for the new term on its first day, not only the first one', () => {
@@ -423,9 +458,9 @@ describe('terms', () => {
     for (const [start, end] of [['08:00', '09:00'], ['13:00', '14:00']]) {
       fireEvent.click(screen.getByRole('button', { name: 'Add class' }))
       const dialog = screen.getByRole('dialog', { name: 'Add class' })
-      expect(within(dialog).getByLabelText('First day (optional)')).toHaveValue('2026-11-21')
-      fireEvent.change(within(dialog).getByLabelText('Starts'), { target: { value: start } })
-      fireEvent.change(within(dialog).getByLabelText('Ends'), { target: { value: end } })
+      expect(within(dialog).getByRole('button', { name: 'First day: Saturday, November 21, 2026' })).toBeInTheDocument()
+      typeTime(dialog, 'Starts', start!)
+      typeTime(dialog, 'Ends', end!)
       fireEvent.click(within(dialog).getByRole('button', { name: 'Add class' }))
     }
     const added = useScheduleStore.getState().sessions.filter((s) => s.id !== 'fall')
@@ -441,6 +476,6 @@ describe('terms', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add class' }))
     const dialog = screen.getByRole('dialog', { name: 'Add class' })
     // A class is still running, so the new one belongs to this term: no start date.
-    expect(within(dialog).getByLabelText('First day (optional)')).toHaveValue('')
+    expect(within(dialog).getByRole('button', { name: 'First day: No date' })).toBeInTheDocument()
   })
 })

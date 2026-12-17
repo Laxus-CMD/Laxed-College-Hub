@@ -1,51 +1,46 @@
-import { ChevronRight, Plus } from 'lucide-react'
-import { Card, EmptyNote } from '@/components/ui/Card'
-import { IconButton } from '@/components/ui/Button'
+import { Card } from '@/components/ui/Card'
+import { Button } from '@/components/ui/Button'
 import { navigate } from '@/lib/route'
 import { compareTasks } from '@/features/assignments/urgency'
 import { TaskRow } from '@/features/assignments/TaskRow'
+import { useSettled, useSettling } from '@/features/assignments/useSettling'
+import { TaskComposer } from '@/features/assignments/workspace/TaskComposer'
 import { useCourseMap } from '@/store/selectors'
 import { useTaskStore } from '@/store/scoped'
-import { useUiStore } from '@/store/useUiStore'
 
-const LIMIT = 6
+const LIMIT = 7
 
+/** What is due next. A task checked off folds away and the one after it moves up. */
 export function UpcomingTasksCard({ now }: { now: Date }) {
   const tasks = useTaskStore((s) => s.tasks)
   const courses = useCourseMap()
-  const openDialog = useUiStore((s) => s.openDialog)
-  const open = tasks.filter((t) => !t.done).sort(compareTasks)
+  const { place, leaving, toggle } = useSettling()
+  const settled = useSettled()
+  const real = new Map(tasks.map((t) => [t.id, t]))
+  const shown = place(tasks).filter((t) => !t.done).sort(compareTasks).slice(0, LIMIT)
+  const open = tasks.filter((t) => !t.done).length
 
   return (
-    // A column, so the footer stays at the bottom when the dashboard gives this card extra height.
-    <Card aria-label="Tasks" className="flex flex-col">
-      <div className="mb-3 flex min-h-8 items-center gap-2">
+    <Card aria-label="Tasks">
+      <div className="mb-2 flex min-h-8 items-center gap-2">
         <h3 className="text-[15px] font-semibold tracking-[-0.01em]">Tasks</h3>
-        <span className="rounded-full bg-fill px-2 py-0.5 text-xs font-medium text-muted tabular-nums">{open.length} open</span>
-        <IconButton label="Add task" onClick={() => openDialog({ type: 'task' })} className="ml-auto bg-fill hover:bg-fill-strong">
-          <Plus className="size-[18px]" aria-hidden="true" />
-        </IconButton>
+        <span className="text-[13px] text-muted tabular-nums">{open} open</span>
+        <span className="flex-1" />
+        <Button size="sm" variant="text" className="-mr-3" onClick={() => navigate('assignments')}>
+          {open > LIMIT ? 'See all' : 'Open tasks'}
+        </Button>
       </div>
-      {open.length > 0 ? (
-        <ul className="@container flex flex-col gap-px">
-          {open.slice(0, LIMIT).map((t) => (
-            <TaskRow key={t.id} task={t} now={now} course={courses.get(t.courseId ?? '')} />
-          ))}
+      {shown.length > 0 ? (
+        <ul className="@container -mx-3">
+          {shown.map((t) => {
+            const task = real.get(t.id) ?? t
+            return <TaskRow key={t.id} task={task} now={now} course={courses.get(t.courseId ?? '')} fresh={settled} leaving={leaving(t.id)} onToggle={() => toggle(task)} />
+          })}
         </ul>
       ) : (
-        <EmptyNote>All clear. Add a task with the plus button.</EmptyNote>
+        <p className="py-1 text-[15px] text-muted motion-safe:animate-[fade-in_.4s_var(--ease-apple)]">All clear</p>
       )}
-      <div className="mt-auto pt-3">
-        <div className="mb-1 h-px bg-line" />
-        <button
-          type="button"
-          onClick={() => navigate('assignments')}
-          className="group -mx-2 flex min-h-11 w-[calc(100%+1rem)] cursor-pointer items-center justify-between rounded-xl px-2 text-[13px] font-medium text-accent transition-colors hover:bg-fill"
-        >
-          {open.length > LIMIT ? `See all ${open.length} tasks` : 'Open Tasks & Assignments'}
-          <ChevronRight className="size-4 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
-        </button>
-      </div>
+      <TaskComposer className="-mx-3 -mb-2" />
     </Card>
   )
 }

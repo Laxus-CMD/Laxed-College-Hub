@@ -6,8 +6,6 @@ import { FOCUSABLE, useModalFocus } from '@/components/ui/useModalFocus'
 
 export type { PopoverAnchor }
 
-
-
 /**
  * A small panel next to what opened it, for details and quick edits. Focus moves in and stays
  * in while it is open, Escape or a press outside closes it, and focus goes back afterwards.
@@ -53,7 +51,14 @@ export function Popover({
   useEffect(() => {
     const outside = (e: PointerEvent) => {
       if (toggleOnAnchor && anchor instanceof Element && anchor.contains(e.target as Node)) return
-      if (!panel.current?.contains(e.target as Node)) close()
+      const el = panel.current
+      if (!el || el.contains(e.target as Node)) return
+      // A menu or a calendar opened from in here sits on top of it, and is not outside.
+      const layer = e.target instanceof Element ? e.target.closest('[data-layer]') : null
+      if (layer && el.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING) return
+      // A field keeps what was typed when it is left, and closing takes it away before the press could leave it.
+      if (document.activeElement instanceof HTMLElement && el.contains(document.activeElement)) document.activeElement.blur()
+      close()
     }
     document.addEventListener('pointerdown', outside, true)
     return () => document.removeEventListener('pointerdown', outside, true)
@@ -63,6 +68,7 @@ export function Popover({
     <div
       ref={panel}
       role="dialog"
+      data-layer=""
       aria-label={label}
       // Focusable itself, so a panel without a text field (a day's list) still takes focus when it opens.
       tabIndex={-1}

@@ -1,9 +1,12 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import type { Weekday } from '@/types'
 import { Button } from '@/components/ui/Button'
-import { Choice, ChoiceGroup, Input, Label, Select } from '@/components/ui/Field'
+import { DateField } from '@/components/ui/DateField'
+import { Choice, ChoiceGroup, Input, Label, Named, PICKER_FIELD } from '@/components/ui/Field'
+import { Picker } from '@/components/ui/Menu'
+import { TimeField } from '@/components/ui/TimeField'
 import { Dialog } from '@/components/ui/Dialog'
-import { addDays, dateKey, parseDateKey, toMinutes, WEEK_ORDER, WEEKDAY_SHORT } from '@/lib/time'
+import { addDays, dateKey, fromMinutes, parseDateKey, toMinutes, WEEK_ORDER, WEEKDAY_SHORT } from '@/lib/time'
 import { findConflicts } from '@/features/schedule/scheduleUtils'
 import { deleteSession } from '@/store/actions'
 import { useScheduleStore } from '@/store/scoped'
@@ -66,6 +69,13 @@ export function SessionDialog({ id, preset }: Pick<SessionDialogState, 'id' | 'p
     )
   }
 
+  /** Moving the start keeps the class as long as it was. */
+  const moveStart = (next: string) => {
+    const length = toMinutes(end) - toMinutes(start)
+    const to = toMinutes(next) + length
+    if (length > 0 && to < 24 * 60) setEnd(fromMinutes(to))
+    setStart(next)
+  }
   const toggleDay = (d: Weekday) =>
     setDays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]))
 
@@ -94,15 +104,9 @@ export function SessionDialog({ id, preset }: Pick<SessionDialogState, 'id' | 'p
   return (
     <Dialog title={existing ? 'Edit class' : 'Add class'} onClose={close}>
       <form onSubmit={onSubmit} className="flex flex-col gap-4">
-        <Label label="Course">
-          <Select value={courseId} onChange={(e) => setCourseId(e.target.value)}>
-            {courses.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.code}: {c.name}
-              </option>
-            ))}
-          </Select>
-        </Label>
+        <Named label="Course">
+          <Picker autoFocus label="Course" value={courseId} options={courses.map((c) => ({ value: c.id, label: c.name ? `${c.code}: ${c.name}` : c.code, dot: c.color }))} onChange={setCourseId} className={PICKER_FIELD} />
+        </Named>
         <ChoiceGroup legend="Days it meets" className="gap-1.5">
           {WEEK_ORDER.map((d) => (
             <Choice
@@ -119,12 +123,12 @@ export function SessionDialog({ id, preset }: Pick<SessionDialogState, 'id' | 'p
           ))}
         </ChoiceGroup>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Label label="Starts">
-            <Input type="time" required value={start} onChange={(e) => setStart(e.target.value)} />
-          </Label>
-          <Label label="Ends">
-            <Input type="time" required value={end} onChange={(e) => setEnd(e.target.value)} />
-          </Label>
+          <Named label="Starts">
+            <TimeField label="Starts" required value={start} onChange={moveStart} />
+          </Named>
+          <Named label="Ends">
+            <TimeField label="Ends" required value={end} onChange={setEnd} />
+          </Named>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <Label label="Room">
@@ -135,12 +139,12 @@ export function SessionDialog({ id, preset }: Pick<SessionDialogState, 'id' | 'p
           </Label>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Label label="First day (optional)">
-            <Input type="date" value={startsOn} onChange={(e) => setStartsOn(e.target.value)} />
-          </Label>
-          <Label label="Last day (optional)">
-            <Input type="date" value={endsOn} min={startsOn || undefined} onChange={(e) => setEndsOn(e.target.value)} />
-          </Label>
+          <Named label="First day (optional)">
+            <DateField label="First day" value={startsOn} onChange={setStartsOn} className={PICKER_FIELD} />
+          </Named>
+          <Named label="Last day (optional)">
+            <DateField label="Last day" value={endsOn} min={startsOn || undefined} onChange={setEndsOn} className={PICKER_FIELD} />
+          </Named>
         </div>
         <p className="-mt-2 text-[12.5px] text-faint">For the term. Past weeks keep showing the class after it ends.</p>
         {conflicts.length > 0 ? (
