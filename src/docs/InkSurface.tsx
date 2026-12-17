@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { eraseHits, pickMost, recognise, snapPoints, stretch, type Snap } from './board'
-import { HOLD_MS, along, calm, glide, settling, shake, tick, type Trail } from './feel'
+import { HOLD_MS, along, PALM_MS, calm, glide, settling, shake, tick, type Trail } from './feel'
 import {
   History,
   boundsOf,
@@ -120,6 +120,9 @@ export function InkSurface({
   const [scale, setScale] = useState(() => Math.min(3, window.devicePixelRatio || 1))
   const pan = useRef<{ id: number; x: number; y: number; left: number; top: number; trail: Trail } | null>(null)
   const coasting = useRef(0)
+  /** What kind of pointer the gesture belongs to, and when a pen last touched or left the page. */
+  const owner = useRef('')
+  const penAt = useRef(-Infinity)
   const [chosen, setChosen] = useState<ReadonlySet<string>>(EMPTY)
   const [objectId, setObjectId] = useState<string | null>(null)
   const objectsOn = pen.tool === 'objects'
@@ -311,9 +314,28 @@ export function InkSurface({
     return true
   }
 
+  /** Forgets what is being drawn, erased or boxed, as if it never began. */
+  const forget = () => {
+    const g = gesture.current
+    if (!g || g.kind === 'transform') return
+    if (g.kind === 'draw') window.clearTimeout(g.rest)
+    gesture.current = null
+    hidden.current.clear()
+    clearLive()
+    redraw()
+  }
+
   const down = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if(e.pointerType==='touch'&&!e.isPrimary&&gesture.current?.kind==='draw'){
-     window.clearTimeout(gesture.current.rest);gesture.current=null;hidden.current.clear();clearLive();redraw();return
+    if (e.pointerType === 'touch') {
+      // While a pen is writing, and just after, anything else on the glass is the hand that holds it.
+      if ((gesture.current && owner.current === 'pen') || e.timeStamp - penAt.current < PALM_MS) return
+      // A second finger makes it a pinch, whatever the first had begun.
+      if (!e.isPrimary && gesture.current) return forget()
+    } else if (e.pointerType === 'pen') {
+      // A pen always gets to write: a palm that was there first gives way.
+      penAt.current = e.timeStamp
+      pan.current = null
+      if (owner.current === 'touch') forget()
     }
     cancelAnimationFrame(coasting.current)
     // With a pen for writing, fingers move the page. The browser cannot do it: it would take the pen for a finger.
@@ -321,7 +343,7 @@ export function InkSurface({
     if (finger ? pen.stylusOnly && pen.tool !== 'move' && pen.tool !== 'objects' : pen.tool === 'move') {
       const scroll = e.currentTarget.closest('main')
       // A second finger is a pinch.
-      if (pan.current || !scroll) pan.current = null
+      if (pan.current || !scroll || (finger && !e.isPrimary)) pan.current = null
       else if (!gesture.current) {
         pan.current = { id: e.pointerId, x: e.clientX, y: e.clientY, left: scroll.scrollLeft, top: scroll.scrollTop, trail: [] }
         e.currentTarget.setPointerCapture?.(e.pointerId)
@@ -333,6 +355,7 @@ export function InkSurface({
     if (e.pointerType === 'mouse' && e.button !== 0) return
     const rect = e.currentTarget.getBoundingClientRect()
     e.currentTarget.setPointerCapture?.(e.pointerId)
+    owner.current = e.pointerType
     const [x, y, p] = point(e, rect)
     showNib(e, rect)
     // The other end of a pen that has one always erases.
@@ -361,7 +384,7 @@ export function InkSurface({
   const move_ = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const start=pan.current
     if (start) {
-      if (start.id !== e.pointerId) return
+      if (start.id !== e.pointerId) return showNib(e, e.currentTarget.getBoundingClientRect())
       const scroll = e.currentTarget.closest('main')
       if (!scroll) return
       scroll.scrollLeft = start.left + start.x - e.clientX
@@ -407,6 +430,7 @@ export function InkSurface({
   }
 
   const up = (e: React.PointerEvent<HTMLCanvasElement>, cancelled: boolean) => {
+    if (e.pointerType === 'pen') penAt.current = e.timeStamp
     const let_go = pan.current
     if (let_go?.id === e.pointerId) {
       pan.current = null
@@ -597,6 +621,7 @@ export function InkSurface({
         onPointerMove={move_}
         onPointerUp={(e) => up(e, false)}
         onPointerCancel={(e) => up(e, true)}
+        onLostPointerCapture={(e) => up(e, true)}
         onPointerLeave={hideNib}
       />
       <div ref={nib} aria-hidden="true" className="ink-nib" data-kind={pen.tool} style={{ color: pen.color }} />

@@ -12,11 +12,11 @@ import { History, SPACINGS, TEMPLATES, pageSize, type Page, type Spacing, type T
 import { ERASER_RADIUS, HIGHLIGHTER_FACTOR, InkSurface, type InkControls, type Pen } from './InkSurface'
 import { InkToolbar } from './InkToolbar'
 import { DEFAULT_PEN, ERASER, MARKER, PEN, sizeOr, toRange } from './penDefaults'
-import { PEN_SEEN, keep, read } from './boardPrefs'
+import { PEN_ONLY, PEN_SEEN, keep, penOnly, read } from './boardPrefs'
 import {Preview} from './Preview'
 import {Bookmark,CheckCheck,ChevronLeft,ChevronRight,PanelLeft,SlidersHorizontal,Minimize2,Maximize2,Undo2,Redo2,Minus} from 'lucide-react'
 import type {TextObject} from './objects'
-import { tick as tap } from './feel'
+import { PALM_MS, tick as tap } from './feel'
 import './notebook.css'
 import { loadDocument, addPage, duplicatePage, insertPage, insertPages, uid, movePage, removePage, savePage, setCurrentPage } from './pages'
 import { describeError } from './errors'
@@ -36,10 +36,11 @@ const sizeFor = (tool: Pen['tool'], v: unknown) => (tool === 'highlighter' ? siz
 function readPen(): Pen {
   try {
     const v = JSON.parse(localStorage.getItem(PEN_KEY) ?? 'null') as Partial<Pen> | null
+    const stylusOnly = penOnly(v?.stylusOnly === true)
     const ok = v && /^#[0-9a-f]{6}$/i.test(v.color ?? '') && ['pen', 'highlighter', 'eraser'].includes(v.tool as string)
-    return ok ? { ...DEFAULT_PEN, ...v, size: sizeFor(v.tool!, v.size), radius: sizeOr((v.radius ?? ERASER_RADIUS) * 2, ERASER, ERASER_RADIUS * 2) / 2 } : DEFAULT_PEN
+    return ok ? { ...DEFAULT_PEN, ...v, size: sizeFor(v.tool!, v.size), radius: sizeOr((v.radius ?? ERASER_RADIUS) * 2, ERASER, ERASER_RADIUS * 2) / 2, stylusOnly } : { ...DEFAULT_PEN, stylusOnly }
   } catch {
-    return DEFAULT_PEN
+    return { ...DEFAULT_PEN, stylusOnly: penOnly() }
   }
 }
 function savePen(p: Pen): void {
@@ -126,7 +127,9 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
       if(['pen','highlighter'].includes(next.tool))localStorage.setItem(key,JSON.stringify({size:next.size,color:next.color}))
     }catch{/*Preferences are optional.*/}
     setPenState(next)
-    savePen(next)
+    if (next.stylusOnly !== pen.stylusOnly) keep(PEN_ONLY, next.stylusOnly)
+    // The other tools have no color or size of their own to come back to.
+    if (['pen', 'highlighter', 'eraser'].includes(next.tool)) savePen(next)
   }
   /** The size of whatever is in hand, a step up or down. */
   const resize = (by: number) => {
@@ -138,8 +141,9 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
   const penSeen = () => {
     if (read<unknown>(PEN_SEEN, false) === true) return
     keep(PEN_SEEN, true)
-    if (pen.stylusOnly) return
-    setPen({ ...pen, stylusOnly: true })
+    // Seen is not chosen: this stays the default until the student says otherwise.
+    if (pen.stylusOnly || !penOnly()) return
+    setPenState({ ...pen, stylusOnly: true })
     showToast({ message: 'Your pen writes and your fingers scroll.' })
   }
 
@@ -342,6 +346,9 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
   const size=pageSize(page)
   const pinch=useRef<{distance:number;zoom:number;x:number;y:number}|null>(null)
   /** Two fingers that came down together: a quick tap with them takes the last change back. */
+  /** When a pen was last on the page; infinite while it still is. Its hand neither pinches nor taps. */
+  const penAt=useRef(-Infinity)
+  const palm=()=>performance.now()-penAt.current<PALM_MS
   const pair=useRef<{at:number;x:number;y:number;far:number}|null>(null)
   const zoomTo=(z:number)=>setZoom(Math.max(.4,Math.min(4,z)))
   // Ctrl and the wheel, or a trackpad pinch, zoom the page about the pointer instead of the whole app.
@@ -607,7 +614,11 @@ export function Editor({ db, owner, initialMeta, initialPages }: { db: Db; owner
         </nav>
         <div className="nb-stage">
           <main ref={scroll} className="nb-scroll"
+           onPointerDownCapture={e=>{if(e.pointerType==='pen'){penAt.current=Infinity;pair.current=null;pinch.current=null}}}
+           onPointerUpCapture={e=>{if(e.pointerType==='pen')penAt.current=performance.now()}}
+           onPointerCancelCapture={e=>{if(e.pointerType==='pen')penAt.current=performance.now()}}
            onTouchStart={e=>{
+             if(palm()){pair.current=null;pinch.current=null;return}
              const a=e.touches[0],b=e.touches[1]
              if(a&&b&&e.touches.length===2)pair.current={at:performance.now(),x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2,far:0};else pair.current=null
              if(a&&b)pinch.current={distance:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),zoom,x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2}

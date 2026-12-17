@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type CSSProperties } from 'react'
 import { sizeAt, spotOf, toRange, type Range } from './penDefaults'
 
 /**
@@ -70,5 +70,26 @@ export function Swatch({ color, name, on, onPick }: { color: string; name: strin
     <button type="button" className="brd-swatch" aria-label={name} title={name} aria-pressed={on} onClick={onPick}>
       <i style={{ background: color }} />
     </button>
+  )
+}
+
+/** Any color at all, from the device's own picker. It counts once, when the picker is left, and not for every color passed on the way. */
+export function AnyColor({ value, on, onPick }: { value: string; on?: boolean; onPick: (color: string) => void }) {
+  const field = useRef<HTMLInputElement>(null)
+  const pick = useEffectEvent(onPick)
+  useEffect(() => {
+    const el = field.current
+    // React's onChange is the browser's "input", which comes with every move.
+    const done = () => el && pick(el.value)
+    el?.addEventListener('change', done)
+    return () => el?.removeEventListener('change', done)
+  }, [])
+  useEffect(() => {
+    if (field.current) field.current.value = value
+  }, [value])
+  return (
+    <label className="brd-custom" title="Any color" data-on={on || undefined}>
+      <input ref={field} type="color" aria-label="Any color" defaultValue={value} onMouseDown={(e) => e.stopPropagation()} />
+    </label>
   )
 }

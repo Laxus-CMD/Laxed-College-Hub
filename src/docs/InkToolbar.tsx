@@ -7,7 +7,7 @@ import type { Tool } from './ink'
 import { ERASER_RADIUS, HIGHLIGHTER_FACTOR, type InkControls, type Pen } from './InkSurface'
 import type { TextObject } from './objects'
 import { COLORS, ERASER, MARKER, PEN } from './penDefaults'
-import { SizeBar, Swatch } from './SizeBar'
+import { AnyColor, SizeBar, Swatch } from './SizeBar'
 import './board.css'
 
 const TOOLS: { tool: Tool; label: string; key: string; icon: typeof PenLine }[] = [
@@ -73,9 +73,7 @@ export function InkToolbar({ pen, onPen, canUndo, canRedo, selected, text, act, 
           <Swatch key={c} color={c} name={c} on={current === c} onPick={() => color(c)} />
         ))}
       </span>
-      <label className="brd-custom" title="Any color">
-        <input type="color" aria-label="Any color" value={current || pen.color} onMouseDown={(e) => e.stopPropagation()} onChange={(e) => color(e.target.value)} />
-      </label>
+      <AnyColor value={current || pen.color} onPick={color} />
     </div>
   )
   const lines = (numbered: boolean) => {

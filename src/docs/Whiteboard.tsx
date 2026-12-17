@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUpRight, Circle, Copy, Download, Ellipsis, Eraser, FileText, Hand, Highlighter, ImagePlus, Maximize, Minus, MousePointer2, PenLine, Plus, Redo2, Shapes, Slash, Square, StickyNote, Trash2, Type, Undo2 } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Circle, Copy, Download, Ellipsis, Eraser, FileText, Hand, Highlighter, ImagePlus, Maximize, Minus, MousePointer2, PenLine, PenTool, Plus, Redo2, Shapes, Slash, Square, StickyNote, Trash2, Type, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent as ReactPointer } from 'react'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Menu } from '@/components/ui/Menu'
@@ -6,7 +6,7 @@ import { closeDocument } from '@/lib/morph'
 import { useUiStore } from '@/store/useUiStore'
 import { ImageRefused, prepareImage, putAsset } from './assets'
 import { BoardHistory, STICKY_COLORS, boxOf, clampZoom, contentBox, dotGrid, eraseHits, fitTo, keepNear, keepObject, pickAt, pickIn, recognise, shapePoints, snapPoints, stretch, strokeBox, touches, transformScene, union, zoomAt, type Camera, type Scene, type Shape, type Snap } from './board'
-import { PEN_SEEN, keep, keepView, read, readKit, readView, type Kit } from './boardPrefs'
+import { PEN_ONLY, PEN_SEEN, keep, keepView, penOnly, read, readKit, readView, type Kit } from './boardPrefs'
 import { BoardThings } from './BoardThings'
 import type { Db, DocMeta } from './db'
 import { downloadBlob, fileNameFor } from './download'
@@ -14,8 +14,8 @@ import { scaleAbout, simplify, type Affine, type Box, type Page, type Stroke } f
 import { MAX_OBJECTS, MAX_TEXT, fitImage, type PageObject } from './objects'
 import { uid } from './pages'
 import { COLORS, ERASER, MARKER, PEN, toRange } from './penDefaults'
-import { HOLD_MS, along, settling, shake, tick } from './feel'
-import { SizeBar, Swatch } from './SizeBar'
+import { HOLD_MS, PALM_MS, along, settling, shake, tick } from './feel'
+import { AnyColor, SizeBar, Swatch } from './SizeBar'
 import { cachedPath, paintStroke, strokePath } from './render'
 import { useAssetUrls } from './useAssetUrls'
 import { useBoardDoc } from './useBoardDoc'
@@ -119,10 +119,13 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
   const drawn = useRef<{ cam: Camera; at: number; cost: number; later: number }>({ cam: { x: 0, y: 0, z: 1 }, at: 0, cost: 0, later: 0 })
   const motion = useRef(0)
   const goal = useRef<{ z: number; sx: number; sy: number } | null>(null)
-  /** Once a pen has touched the board, fingers move it and only the pen writes. */
-  const [penSeen, setPenSeen] = useState(() => read<unknown>(PEN_SEEN, false) === true)
+  /** Once a pen has touched the board, fingers move it and only the pen writes, unless the student wants both. */
+  const [penWrites, setPenWrites] = useState(penOnly)
+  const [penKnown, setPenKnown] = useState(() => read<unknown>(PEN_SEEN, false) === true)
+  /** When a pen last left the board; infinite while it is on it. */
+  const penAt = useRef(-Infinity)
   /** The text box just made, which goes without a trace if nothing is typed in it. */
-  const fresh = useRef<string | null>(null)
+  const fresh = useRef<{ id: string; before: Scene | null } | null>(null)
 
   const scene = (): Scene => ({ strokes: latest.current.strokes, objects: latest.current.objects ?? [] })
   const selection = useMemo(() => {
@@ -390,14 +393,17 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
   }
   const step = (which: 'undo' | 'redo') => {
     if (readOnly) return
+    const made = fresh.current?.id
     ;(document.activeElement as HTMLElement | null)?.closest('textarea')?.blur()
+    // Leaving an empty new box already took it back.
+    if (made && !latest.current.objects?.some((o) => o.id === made)) return
     const next = history[which](scene())
     if (next) show(next)
   }
   const undo = () => step('undo')
   const redo = () => step('redo')
   const remove = () => {
-    if (!selected.size) return
+    if (!selection.box) return
     const s = scene()
     commit({ strokes: s.strokes.filter((k) => !selected.has(k.id)), objects: s.objects.filter((o) => !selected.has(o.id)) })
     setSelected(NONE)
@@ -439,7 +445,7 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
       ? add({ kind: 'text', id, x: x - (STICKY * k) / 2, y: y - (STICKY * k) / 2, w: STICKY * k, size: 20 * k, color: COLORS[0].value, text: '', fill: kit.sticky })
       : add({ kind: 'text', id, x, y: y - 15 * k, w: 280 * k, size: 24 * k, color: kit.pen, text: '' })
     if (!made) return
-    fresh.current = id
+    fresh.current = { id, before: history.last }
     setEditing(id)
   }
   const typed = (id: string, text: string, h: number) => {
@@ -449,14 +455,14 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
   /** Text nobody typed in goes away by itself. */
   const finish = (id: string) => {
     setEditing((e) => (e === id ? null : e))
-    const isFresh = fresh.current === id
+    const before = fresh.current?.id === id ? fresh.current.before : null
     fresh.current = null
     const s = scene()
     const o = s.objects.find((x) => x.id === id)
     if (!o || o.kind !== 'text' || o.fill || o.text.trim()) return
     const without = { ...s, objects: s.objects.filter((x) => x.id !== id) }
-    // Never typed in: the step that made it goes too.
-    if (isFresh) show(history.undo(s) ?? without)
+    // Nothing came of it: the steps that made it, and any typing taken back since, go too.
+    if (before && history.forget(before)) show(without)
     else commit(without)
     setSelected(NONE)
   }
@@ -533,7 +539,7 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
   const rest = (g: Extract<Gesture, { kind: 'draw' }>) =>
     window.setTimeout(() => {
       if (gesture.current !== g || g.snap) return
-      const to = recognise(g.stroke.pts)
+      const to = recognise(g.stroke.pts, cam.current.z)
       if (!to) return
       const n = g.stroke.pts.length
       g.snap = { to, at: [g.stroke.pts[n - 3]!, g.stroke.pts[n - 2]!], since: performance.now() }
@@ -553,24 +559,35 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
     const target = e.target as HTMLElement
     if (target.closest('textarea')) return
     if (document.activeElement instanceof HTMLElement && document.activeElement.matches('input, textarea')) document.activeElement.blur()
-    stop()
     const s = local(e)
     if (e.pointerType === 'touch') {
+      // While a pen is writing, and just after, anything else on the glass is the hand that holds it.
+      if (performance.now() - penAt.current < PALM_MS) return
       fingers.current.set(e.pointerId, s)
       if (pinch.current || fingers.current.size > 2) return
       if (fingers.current.size === 2) return startPinch()
+    } else if (fingers.current.size) {
+      // A pen or mouse always gets to work: fingers or a palm that were there first give way.
+      fingers.current.clear()
+      pinch.current = null
+      drop()
     }
+    stop()
     if (gesture.current || (e.pointerType === 'mouse' && e.button > 1)) return
-    if (e.pointerType === 'pen' && !penSeen) {
-      setPenSeen(true)
-      keep(PEN_SEEN, true)
+    if (e.pointerType === 'pen') {
+      penAt.current = Infinity
+      if (!penKnown) {
+        setPenKnown(true)
+        keep(PEN_SEEN, true)
+        setPenWrites(penOnly())
+      }
     }
     e.currentTarget.setPointerCapture?.(e.pointerId)
     busy.current = true
     const id = e.pointerId
     const at = world(s)
     const z = cam.current.z
-    if (tool === 'hand' || spaced || (e.pointerType === 'mouse' && e.button === 1) || (e.pointerType === 'touch' && penSeen && WRITES.includes(tool))) {
+    if (tool === 'hand' || spaced || (e.pointerType === 'mouse' && e.button === 1) || (e.pointerType === 'touch' && penWrites && WRITES.includes(tool))) {
       gesture.current = { id, kind: 'pan', at: s, trail: [] }
       stage.current?.setAttribute('data-panning', '')
       return
@@ -693,9 +710,10 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
   }
 
   const up = (e: ReactPointer<HTMLDivElement>, cancelled: boolean) => {
+    if (e.pointerType === 'pen') penAt.current = performance.now()
     fingers.current.delete(e.pointerId)
     const p = pinch.current
-    if (p) {
+    if (p && gesture.current?.id !== e.pointerId) {
       if (e.pointerId === p.a || e.pointerId === p.b) {
         // Two fingers, a quick tap: undo, as on every drawing app for a tablet.
         if (!cancelled && p.far < 12 && performance.now() - p.began < 260) undo()
@@ -805,7 +823,7 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
           choose('select')
           setSelected(new Set([...latest.current.strokes, ...(latest.current.objects ?? [])].map((k) => k.id)))
         })
-      } else if (key === 'd' && selected.size) did(duplicate)
+      } else if (key === 'd' && selection.box) did(duplicate)
       else if (key === '=' || key === '+') did(() => glideZoom(1.25))
       else if (key === '-') did(() => glideZoom(0.8))
       else if (key === '0') did(() => glideZoom(1 / cam.current.z))
@@ -817,15 +835,28 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
     if (way && !onButton) {
       return did(() => {
         const by = e.shiftKey ? 24 : 4
-        if (selected.size) commit(transformScene(scene(), selected, [1, 0, 0, 1, way[0]! * by, way[1]! * by]), 'nudge')
+        if (selection.box) commit(transformScene(scene(), selected, [1, 0, 0, 1, way[0]! * by, way[1]! * by]), 'nudge')
         else look({ ...cam.current, x: cam.current.x + (way[0]! * 60) / cam.current.z, y: cam.current.y + (way[1]! * 60) / cam.current.z })
       })
     }
-    if ((e.key === 'Delete' || e.key === 'Backspace') && selected.size) return did(remove)
+    if ((e.key === 'Delete' || e.key === 'Backspace') && selection.box) return did(remove)
     if (e.key === 'Escape') {
-      if (selected.size) setSelected(NONE)
+      if (selection.box) setSelected(NONE)
       else if (!readOnly) choose('select')
       return
+    }
+    // With the keyboard alone, Enter puts the thing in the middle of what is seen.
+    if (e.key === 'Enter' && !onButton && !readOnly && (tool === 'sticky' || tool === 'text' || tool === 'shape')) {
+      const [x, y] = world([size.current.w / 2, size.current.h / 2])
+      const k = readable()
+      return did(() => {
+        if (tool !== 'shape') return writeAt([x, y], tool === 'sticky')
+        const stroke: Stroke = { id: uid(), tool: 'pen', color: kit.pen, size: kit.size, pts: shapePoints(kit.shape, [x - 90 * k, y - 60 * k], [x + 90 * k, y + 60 * k]) }
+        const s = scene()
+        commit({ ...s, strokes: [...s.strokes, stroke] })
+        setTool('select')
+        setSelected(new Set([stroke.id]))
+      })
     }
     if ((e.key === '[' || e.key === ']') && !readOnly) {
       const by = e.key === ']' ? 1 : -1
@@ -916,6 +947,9 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
         onPointerMove={move}
         onPointerUp={(e) => up(e, false)}
         onPointerCancel={(e) => up(e, true)}
+        onLostPointerCapture={(e) => {
+          if (gesture.current?.id === e.pointerId) up(e, true)
+        }}
         onPointerLeave={() => {
           if (gesture.current) return
           hover.current = null
@@ -937,7 +971,10 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
       >
         <canvas ref={dots} aria-hidden="true" />
         <div ref={layer} className="brd-layer">
-          <BoardThings objects={objects} urls={urls} editing={editing} onType={typed} onDone={finish} onPick={(id) => setSelected(new Set([id]))} onEdit={setEditing} readOnly={readOnly} />
+          <BoardThings objects={objects} urls={urls} editing={editing} onType={typed} onDone={finish} onPick={(id) => {
+            setTool('select')
+            setSelected(new Set([id]))
+          }} onEdit={setEditing} readOnly={readOnly} />
         </div>
         <canvas ref={ink} role="img" aria-label={`Whiteboard with ${page.strokes.length} ${page.strokes.length === 1 ? 'stroke' : 'strokes'}`} />
         <canvas ref={live} aria-hidden="true" />
@@ -1030,9 +1067,7 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
                     {COLORS.map((c) => (
                       <Swatch key={c.value} color={c.value} name={c.name} on={inkColor === c.value} onPick={() => pickInk(c.value)} />
                     ))}
-                    <label className="brd-custom" title="Any color" data-on={COLORS.every((c) => c.value !== inkColor) || undefined}>
-                      <input type="color" aria-label="Any color" value={inkColor} onMouseDown={(e) => e.stopPropagation()} onChange={(e) => pickInk(e.target.value)} />
-                    </label>
+                    <AnyColor value={inkColor} on={COLORS.every((c) => c.value !== inkColor)} onPick={pickInk} />
                   </>
                 )}
               </div>}
@@ -1048,6 +1083,19 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
                   )}
                 </>
               )}
+              {penKnown && WRITES.includes(tool) ? (
+                <IconButton
+                  label="Only the pen writes"
+                  title="Only the pen writes, fingers move the board"
+                  aria-pressed={penWrites}
+                  onClick={() => {
+                    setPenWrites(!penWrites)
+                    keep(PEN_ONLY, !penWrites)
+                  }}
+                >
+                  <PenTool className="size-[17px]" />
+                </IconButton>
+              ) : null}
             </div>
           ) : null}
           <div className="brd-glass brd-dock" role="toolbar" aria-label="Whiteboard tools">

@@ -108,6 +108,14 @@ export async function importChdoc(db: Db, file: Blob, now = Date.now()): Promise
     }
   })
 
+  // A whiteboard is one page that knows it is a board, and no page of a notebook is.
+  const isBoard = manifest.document.kind === 'whiteboard'
+  if (isBoard && pages.length !== 1) throw new ChdocError('That whiteboard is damaged.')
+  for (const p of pages) {
+    if (isBoard) p.board = true
+    else delete p.board
+  }
+
   const declared = new Map(manifest.assets.map((a) => [a.hash, a]))
   for (const hash of new Set(pages.flatMap((p) => pageAssets(p)))) if (!declared.has(hash)) throw new ChdocError('A picture or PDF is missing from that file.')
 

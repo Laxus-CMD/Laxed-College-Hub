@@ -41,6 +41,7 @@ export default function Shelf() {
   const ink = useInk()
   const showToast = useUiStore((s) => s.showToast)
   const [key, setKey] = useState(folderInAddress)
+  const going = useRef(key)
   const [menu, setMenu] = useState<Open | null>(null)
   const [dialog, setDialog] = useState<'new' | 'folder' | { edit: Folder } | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -59,7 +60,9 @@ export default function Shelf() {
   /** Goes to the folder the address names, with the sheets moving out of it or back in. */
   const follow = useEffectEvent((still?: boolean) => {
     const next = folderInAddress()
-    if (!onShelf() || next === key) return
+    // Back is told twice, as a step in history and as a new address, before the first has been shown.
+    if (!onShelf() || next === going.current) return
+    going.current = next
     const to = folders.find((f) => f.key === next)
     const change = () => {
       flushSync(() => setKey(next))

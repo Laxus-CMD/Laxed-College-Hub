@@ -6,6 +6,13 @@ import { COLORS, ERASER, MARKER, PEN, sizeOr } from './penDefaults'
 /** A real pen has been used on this device. Notebooks and whiteboards both go by it. */
 export const PEN_SEEN = 'college-hub.board-pen-seen'
 
+/** Whether only a pen writes and fingers move the page. Until the student says, that is so once a pen has been used. */
+export const PEN_ONLY = 'college-hub.pen-only'
+export function penOnly(or = false): boolean {
+  const chosen = read<unknown>(PEN_ONLY, null)
+  return typeof chosen === 'boolean' ? chosen : or || read<unknown>(PEN_SEEN, false) === true
+}
+
 export interface Kit {
   pen: string
   highlighter: string

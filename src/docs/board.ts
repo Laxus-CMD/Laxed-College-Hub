@@ -148,7 +148,8 @@ export function sheetOf(page: Page): Page {
     const dx = (w - b.w) / 2 - b.x
     const dy = (h - b.h) / 2 - b.y
     const moved = { strokes: page.strokes.map((s) => transformStroke(s, [1, 0, 0, 1, dx, dy])), objects: (page.objects ?? []).map((o) => ({ ...o, x: o.x + dx, y: o.y + dy })) }
-    sheets.set(page, (sheet = { ...page, ...moved, size: { w, h } }))
+    // Without its dots: on a wide board there would be a hundred thousand of them to draw, too small to see.
+    sheets.set(page, (sheet = { ...page, ...moved, template: 'blank', size: { w, h } }))
   }
   return sheet
 }
@@ -221,11 +222,12 @@ function level(a: Pt, b: Pt): Pt {
   return dx < dy * 0.06 ? [a[0], b[1]] : b
 }
 
-/** The shape a rough stroke was meant to be, when the pen is held still at the end of it. Null when it is just writing. */
-export function recognise(raw: number[]): Snap | null {
+/** The shape a rough stroke was meant to be, when the pen is held still at the end of it. Null when it is just writing.
+ * How small is too small goes by the screen, so `zoom` matters. */
+export function recognise(raw: number[], zoom = 1): Snap | null {
   if (raw.length < 12) return null
   // A hand's small shaking would make any line look long.
-  const pts = simplify(raw, 1.5)
+  const pts = simplify(raw, 1.5 / zoom)
   const n = pts.length / 3
   const at = (i: number): Pt => [pts[i * 3]!, pts[i * 3 + 1]!]
   const [a, z] = [at(0), at(n - 1)]
@@ -237,9 +239,9 @@ export function recognise(raw: number[]): Snap | null {
     area += (p[0] * q[1] - q[0] * p[1]) / 2
     off = Math.max(off, Math.abs((p[0] - a[0]) * (z[1] - a[1]) - (p[1] - a[1]) * (z[0] - a[0])) / Math.max(gap, 1))
   }
-  if (gap > 20 && length < gap * 1.3 && off < Math.max(6, gap * 0.16)) return { shape: 'line', a, b: level(a, z) }
+  if (gap > 20 / zoom && length < gap * 1.3 && off < Math.max(6 / zoom, gap * 0.16)) return { shape: 'line', a, b: level(a, z) }
   const b = boundsOf([{ id: '', tool: 'pen', color: '', size: 0, pts }])!
-  if (gap > length * 0.2 || Math.min(b.w, b.h) < 24) return null
+  if (gap > length * 0.2 || Math.min(b.w, b.h) < 24 / zoom) return null
   const full = Math.abs(area) / (b.w * b.h)
   return full > 0.6 ? { shape: full > 0.87 ? 'rect' : 'ellipse', a: [b.x, b.y], b: [b.x + b.w, b.y + b.h] } : null
 }
@@ -271,6 +273,19 @@ export class BoardHistory {
     this.past.push(before)
     if (this.past.length > 200) this.past.shift()
     this.future = []
+  }
+  /** The scene the last step began from, to come back to with `forget`. */
+  get last(): Scene | null {
+    return this.past.at(-1) ?? null
+  }
+  /** Drops every step since that scene, with nothing to redo. False when it is too long ago to know. */
+  forget(since: Scene): boolean {
+    const at = this.past.lastIndexOf(since)
+    if (at < 0) return false
+    this.past.length = at
+    this.future = []
+    this.joining = null
+    return true
   }
   undo(now: Scene): Scene | null {
     return this.step(this.past, this.future, now)

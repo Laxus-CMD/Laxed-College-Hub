@@ -17,6 +17,9 @@ export function settling(since: number): number {
 export const HOLD_MS = 500
 export const shake = (type: string): number => (type === 'mouse' ? 4 : 7)
 
+/** For this long after a pen was on the glass, a touch is taken for the hand that holds it. */
+export const PALM_MS = 350
+
 /** Every place a round tip passes between two points, close enough together to miss nothing. */
 export function along(from: [number, number], to: [number, number], radius: number, at: (x: number, y: number) => void): void {
   const n = Math.max(1, Math.min(200, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / Math.max(0.5, radius))))
