@@ -243,7 +243,7 @@ export function CourseGradesTab({ picked, onPick }: { picked: string; onPick: (c
             }}
             className={cn(
               'motion-press flex h-11 shrink-0 cursor-pointer items-center gap-2.5 rounded-full border px-4 text-sm font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-200 active:scale-[0.97]',
-              c.id === course.id ? 'border-line bg-surface text-ink shadow-thumb' : 'border-transparent text-muted hover:bg-fill hover:text-ink',
+              c.id === course.id ? 'border-line bg-thumb text-ink shadow-thumb' : 'border-transparent text-muted hover:bg-fill hover:text-ink',
             )}
           >
             <Dot color={c.color} />

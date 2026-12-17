@@ -212,7 +212,7 @@ export function Sidebar({ route, hidden = false }: { route: Route | null; hidden
             aria-hidden="true"
             className={cn('pointer-events-none absolute transition-[transform,opacity] duration-[290ms] ease-(--ease-apple) max-lg:top-0 max-lg:left-0 max-lg:flex max-lg:h-0.5 max-lg:w-[calc(100%/var(--n))] max-lg:justify-center max-lg:translate-x-[calc(var(--b)*100%)] lg:inset-x-0 lg:top-0 lg:h-8 lg:translate-y-[calc(var(--i)*33px)]', !marker && 'opacity-0')}
           >
-            <i className="block max-lg:h-full max-lg:w-9 max-lg:rounded-full max-lg:bg-accent-fill lg:size-full lg:rounded-xl lg:bg-fill-strong" />
+            <i className="block max-lg:h-full max-lg:w-9 max-lg:rounded-full max-lg:bg-accent-fill lg:size-full lg:rounded-xl lg:bg-selected" />
           </span>
           ) : null}
           {menu.map(({ route: r, label, short, icon: Icon, more }) => {
@@ -273,7 +273,7 @@ export function Sidebar({ route, hidden = false }: { route: Route | null; hidden
                   onClick={() => setMoreOpen(false)}
                   className={cn(
                     'flex h-12 items-center gap-3 rounded-xl px-3 text-[15px] font-medium transition-colors active:bg-fill-strong',
-                    route === r ? 'bg-fill-strong text-ink' : 'text-ink/85 hover:bg-fill',
+                    route === r ? 'bg-selected text-ink' : 'text-ink/85 hover:bg-fill',
                   )}
                   title={label}
                 >
@@ -338,7 +338,7 @@ export function Sidebar({ route, hidden = false }: { route: Route | null; hidden
                         'group flex shrink-0 items-center transition-colors',
                         'max-lg:rounded-full max-lg:border max-lg:border-line max-lg:bg-surface',
                         'lg:rounded-xl lg:hover:bg-fill',
-                        active && 'bg-fill max-lg:border-line-strong',
+                        active && 'bg-selected max-lg:border-line-strong max-lg:bg-selected lg:hover:bg-selected',
                       )}
                     >
                       <button

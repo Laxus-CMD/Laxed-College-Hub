@@ -1,3 +1,4 @@
+import { nextCourseColor } from '@/lib/courseColors'
 import { useStorageHealth } from '@/lib/storage'
 import type { Draft, Syllabus } from '../../shared/workspace'
 import { useScheduleStore } from '@/store/useScheduleStore'
@@ -52,7 +53,7 @@ export function commitSetup(id: string, d: Syllabus) {
   useUiStore.getState().hideToast()
   // Stable row keys are saved first. A retry fills missing children even after a partial device write.
   if (course) sc.updateCourse(id, updates)
-  else useScheduleStore.setState({ courses: [...sc.courses, { id, ...updates, termId, units: 0, color: '#5776ce' }] })
+  else useScheduleStore.setState({ courses: [...sc.courses, { id, ...updates, termId, units: 0, color: nextCourseColor(sc.courses.filter((c) => (c.termId ?? 'first') === termId).map((c) => c.color)) }] })
   // Keep the original comparison baseline until both child stores have persisted.
   if (!useStorageHealth.getState().ok) return false
   const prior = (r: Row) => old?.rows.find((o) => o.key === r.key)

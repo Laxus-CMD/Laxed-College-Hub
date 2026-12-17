@@ -61,7 +61,7 @@ export function SegmentedTabs<T extends string>({
             )}
           >
             {o.label}
-            {o.count !== undefined ? <span className={cn('text-[11px]', active ? 'text-muted' : 'text-faint')}>{o.count}</span> : null}
+            {o.count !== undefined ? <span className={cn('text-[11px]', active ? 'text-ink/80' : 'text-faint')}>{o.count}</span> : null}
           </button>
         )
       })}
@@ -78,7 +78,7 @@ export function FilterChip({ pressed, onClick, children }: { pressed: boolean; o
       onClick={onClick}
       className={cn(
         'inline-flex h-8 cursor-pointer items-center gap-2 rounded-full border px-3 text-[13px] font-medium transition-colors duration-150',
-        pressed ? 'border-transparent bg-ink text-canvas' : 'border-line text-muted hover:bg-fill hover:text-ink',
+        pressed ? 'border-accent/40 bg-selected text-ink' : 'border-line text-muted hover:bg-fill hover:text-ink',
       )}
     >
       {children}

@@ -14,7 +14,7 @@
       var id = 'matcha-light'
       try {
         var saved = (JSON.parse(localStorage.getItem('college-hub.theme') || 'null') || {}).state || {}
-        var family = /^(matcha|monochrome|pink|coffee|navy)$/.test(saved.family) ? saved.family : 'matcha'
+        var family = /^(matcha|monochrome|pink|coffee|navy|lavender|lagoon|clay|honey)$/.test(saved.family) ? saved.family : 'matcha'
         var dark = saved.theme === 'dark' || (saved.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
         id = family + (dark ? '-dark' : '-light')
       } catch (e) {}

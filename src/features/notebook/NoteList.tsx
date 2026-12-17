@@ -187,7 +187,7 @@ export function NoteList({ searchRef, ...p }: Props) {
   }
 
   return (
-    <section aria-label="Notes" className="flex h-full min-w-0 flex-col">
+    <section aria-label="Notes" className="bg-pane flex h-full min-w-0 flex-col">
       <div className="px-4 pt-[max(14px,env(safe-area-inset-top))] lg:pt-4">
         <PlaceTabs at="notes" />
       </div>
@@ -308,7 +308,7 @@ export function NoteList({ searchRef, ...p }: Props) {
         >
         {p.groups.map((g) => (
           <div key={g.label || 'all'} role="group" aria-label={g.label || p.scopeName}>
-            {g.label ? <h2 className="sticky top-0 z-[1] bg-surface px-3 pt-3 pb-1 text-xs font-medium text-faint">{g.label}</h2> : null}
+            {g.label ? <h2 className="sticky top-0 z-[1] bg-pane px-3 pt-3 pb-1 text-xs font-medium text-faint">{g.label}</h2> : null}
             <ul>
               {g.entries.map((e) => {
                 if (renaming === e.id)
@@ -422,7 +422,7 @@ const NoteRow = memo(function NoteRow({ e, course, when, active, terms, db, opti
         id={rowId(e.id)}
         data-note-row
         aria-current={active ? 'true' : undefined}
-        className={cn('flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left select-none focus-visible:-outline-offset-2', options && 'pointer-coarse:pr-13', active ? 'bg-fill-strong' : 'hover:bg-fill')}
+        className={cn('flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left select-none focus-visible:-outline-offset-2', options && 'pointer-coarse:pr-13', active ? 'bg-selected' : 'hover:bg-fill')}
       >
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
@@ -457,7 +457,7 @@ const NoteRow = memo(function NoteRow({ e, course, when, active, terms, db, opti
           aria-haspopup="menu"
           data-do="options"
           tabIndex={-1}
-          className="absolute top-[31px] right-2 -translate-y-1/2 pointer-fine:bg-surface pointer-fine:opacity-0 pointer-fine:shadow-thumb pointer-fine:group-hover:opacity-100 pointer-fine:focus-visible:opacity-100 pointer-coarse:right-1 pointer-coarse:text-faint"
+          className="absolute top-[31px] right-2 -translate-y-1/2 pointer-fine:bg-raised pointer-fine:opacity-0 pointer-fine:shadow-thumb pointer-fine:group-hover:opacity-100 pointer-fine:focus-visible:opacity-100 pointer-coarse:right-1 pointer-coarse:text-faint"
         >
           <Ellipsis className="size-4" aria-hidden="true" />
         </IconButton>

@@ -2,9 +2,13 @@
 export const THEMES = [
   { id: 'matcha', name: 'Matcha', light: 'Ceremonial Matcha', dark: 'Roasted Hojicha' },
   { id: 'monochrome', name: 'Monochrome', light: 'Paper & Ink', dark: 'Noir' },
-  { id: 'pink', name: 'Pink', light: 'Soft Blush', dark: 'Velvet Rose' },
+  { id: 'pink', name: 'Pink', light: 'Dusty Rose', dark: 'Velvet Rose' },
   { id: 'coffee', name: 'Coffee', light: 'Oat Latte', dark: 'Dark Espresso' },
   { id: 'navy', name: 'Navy', light: 'Harbor Mist', dark: 'Deep Midnight' },
+  { id: 'lavender', name: 'Lavender', light: 'Wisteria', dark: 'Evening Plum' },
+  { id: 'lagoon', name: 'Lagoon', light: 'Sea Glass', dark: 'Still Water' },
+  { id: 'clay', name: 'Clay', light: 'Terracotta', dark: 'Ember' },
+  { id: 'honey', name: 'Honey', light: 'Butter', dark: 'Burnt Honey' },
 ] as const
 
 export type ThemeFamily = (typeof THEMES)[number]['id']

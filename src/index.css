@@ -14,12 +14,19 @@
     system-ui, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace;
 
-  /* Surfaces: canvas < surface (cards) < raised (popovers). Thumb is the selected part of a segmented control. */
+  /*
+   * Surfaces: canvas < surface (cards) < raised (popovers). Thumb is the selected part of a segmented control.
+   * Selected is the row you are on. Reading is under long text: in the dark it has the least color of all.
+   */
   --color-canvas: var(--bg-page);
   --color-surface: var(--bg-surface);
-  --color-raised: var(--bg-surface);
-  --color-thumb: var(--bg-surface);
-  --color-sidebar: color-mix(in srgb, var(--bg-surface) 72%, transparent);
+  --color-raised: var(--bg-raised);
+  --color-thumb: var(--bg-thumb);
+  --color-selected: var(--bg-selected);
+  --color-reading: var(--bg-reading);
+  --color-sidebar: color-mix(in srgb, var(--bg-sidebar) 88%, transparent);
+  /* A list beside what it opens: one sheet with it in the light, its own color in the dark. */
+  --color-pane: var(--bg-surface);
 
   /* Neutral fills for hovers, tracks and wells */
   --color-fill: var(--bg-subtle);
@@ -52,8 +59,7 @@
 }
 
 :root[data-theme$='-dark'] {
-  --color-raised: color-mix(in srgb, var(--bg-subtle) 60%, var(--bg-surface));
-  --color-thumb: color-mix(in srgb, var(--text-primary) 24%, var(--bg-subtle));
+  --color-pane: var(--bg-sidebar);
 
   --shadow-card: 0 0 0 0 transparent;
   --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.4), 0 24px 64px rgb(0 0 0 / 0.5);
@@ -791,22 +797,62 @@ html.theme-flow *::after {
 
 /* ---- Schedule ---------------------------------------------------------------------------- */
 /* A class, in its course's color. */
+/* Anything that wears a course's color with text on it. */
+.evt,
+.evt-chip,
+[data-wear] {
+  --block: var(--c);
+}
+.evt-chip {
+  background: color-mix(in srgb, var(--block) var(--deep, 22%), var(--color-surface));
+}
+/* The edge is the color itself; the block is deep enough to know the course by at a glance. */
 .evt {
-  --deep: 17%;
-  background: color-mix(in srgb, var(--c) var(--deep), var(--color-surface));
-  color: color-mix(in srgb, var(--c) 22%, var(--color-ink));
-  border: 1px solid transparent;
+  --deep: 32%;
+  box-shadow: inset 3px 0 0 var(--c);
+  background: color-mix(in srgb, var(--block) var(--deep), var(--color-surface));
+  color: color-mix(in srgb, var(--c) 10%, var(--color-ink));
+  border: 0;
   transition:
     background-color 180ms var(--ease-apple),
     transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+.evt[data-live] {
+  --deep: 46%;
+}
 .evt[data-past] {
-  --deep: 9%;
-  color: var(--color-muted);
+  --deep: 16%;
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--c) 55%, var(--color-surface));
+  color: color-mix(in srgb, var(--color-ink) 78%, var(--color-surface));
+}
+[data-theme$='-dark'] .evt {
+  --deep: 40%;
+}
+/*
+ * A very light color would wash out the light text on it in the dark, and a very dark one the dark text in the light,
+ * so the block stops short of both. Its edge is still the color itself.
+ */
+@supports (color: oklch(from red max(l, 0.45) c h)) {
+  .evt,
+  .evt-chip,
+  [data-wear='light'] {
+    --block: oklch(from var(--c) max(l, 0.45) c h);
+  }
+  [data-theme$='-dark'] :is(.evt, .evt-chip),
+  [data-wear='dark'] {
+    --block: oklch(from var(--c) min(l, 0.68) c h);
+  }
+}
+[data-theme$='-dark'] .evt[data-live] {
+  --deep: 46%;
+}
+[data-theme$='-dark'] .evt[data-past] {
+  --deep: 20%;
 }
 @media (hover: hover) {
-  .evt:hover {
-    background: color-mix(in srgb, var(--c) calc(var(--deep) + 9%), var(--color-surface));
+  /* The one that is on now is as deep as its text can take. */
+  .evt:not([data-live]):hover {
+    background: color-mix(in srgb, var(--block) calc(var(--deep) + 6%), var(--color-surface));
   }
 }
 .evt:active {
@@ -841,11 +887,11 @@ html.theme-flow *::after {
 }
 @media (forced-colors: active) {
   .evt {
-    border-color: CanvasText;
+    border: 1px solid CanvasText;
   }
 }
-.evt:not([data-past]) .evt-sub {
-  opacity: 0.82;
+.evt:not([data-past], [data-live]) .evt-sub {
+  opacity: 0.9;
 }
 
 /* ---- Overview ---------------------------------------------------------------------------- */
@@ -881,4 +927,65 @@ html.theme-flow *::after {
   .live-dot {
     animation: none;
   }
+}
+
+/* ---- Any color --------------------------------------------------------------------------- */
+.spc {
+  display: grid;
+  gap: 12px;
+}
+.spc-pad {
+  position: relative;
+  height: 148px;
+  border-radius: 12px;
+  background:
+    linear-gradient(to top, #000, transparent),
+    linear-gradient(to right, #fff, transparent),
+    hsl(var(--hue) 100% 50%);
+  cursor: crosshair;
+  /* A finger here picks a color and does not scroll the dialog. */
+  touch-action: none;
+}
+.spc-thumb {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  margin: -11px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: var(--now);
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.25), 0 2px 6px rgb(0 0 0 / 0.3);
+  transition: scale 180ms var(--ease-spring);
+  pointer-events: none;
+}
+.spc-pad:active .spc-thumb {
+  scale: 1.25;
+}
+.spc-hue {
+  appearance: none;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  border-radius: 999px;
+  background: linear-gradient(to right, #f00, #ff0 16.7%, #0f0 33.3%, #0ff 50%, #00f 66.7%, #f0f 83.3%, #f00) center / 100% 12px no-repeat;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+.spc-hue::-webkit-slider-thumb {
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: hsl(var(--hue) 100% 50%);
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.25), 0 2px 6px rgb(0 0 0 / 0.3);
+}
+.spc-hue::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: hsl(var(--hue) 100% 50%);
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.25), 0 2px 6px rgb(0 0 0 / 0.3);
 }

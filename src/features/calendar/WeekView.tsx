@@ -243,7 +243,7 @@ function DayColumn({
           >
             <TaskMarker task={t} color={course?.color} />
             <span className={cn('min-w-0 flex-1 truncate', t.done && 'line-through')}>{t.title}</span>
-            <span className="shrink-0 text-[11px] font-normal text-muted tabular-nums">{at}</span>
+            <span className={cn('shrink-0 text-[11px] font-normal tabular-nums', t.done ? 'text-muted' : 'text-ink/80')}>{at}</span>
           </DraggableTask>
         )
       })}
@@ -294,10 +294,11 @@ function ClassBlock({
       aria-label={`${course?.code ?? 'Class'}, ${longDay(day)}, ${range}${s.room ? `, ${s.room}` : ''}`}
       className={cn(
         'evt evt-in absolute z-[1] flex cursor-pointer overflow-hidden text-left',
-        compact ? 'items-center gap-1.5 rounded-lg px-2 leading-none' : 'flex-col gap-0.5 rounded-[10px] px-2.5 py-2 leading-snug',
+        compact ? 'items-center gap-1.5 rounded-lg pr-2 pl-2.5 leading-none' : 'flex-col gap-0.5 rounded-[10px] pr-2.5 pl-3 py-2 leading-snug',
       )}
       data-past={past || undefined}
-      style={{ ...box, ['--c' as string]: course?.color ?? 'var(--color-faint)', ...(live ? { ['--deep' as string]: '34%' } : {}) }}
+      data-live={live || undefined}
+      style={{ ...box, ['--c' as string]: course?.color ?? 'var(--color-faint)' }}
     >
       <span className={cn('truncate font-semibold tracking-[-0.005em]', compact ? 'shrink-0 text-[12px]' : 'text-[13px]')}>{course?.code ?? 'Class'}</span>
       {compact ? (
