@@ -10,7 +10,7 @@ import { PEN_ONLY, PEN_SEEN, keep, keepView, penOnly, read, readKit, readView, t
 import { BoardThings } from './BoardThings'
 import type { Db, DocMeta } from './db'
 import { downloadBlob, fileNameFor } from './download'
-import { scaleAbout, simplify, type Affine, type Box, type Page, type Stroke } from './ink'
+import { PRESSURE_STEP, scaleAbout, simplify, type Affine, type Box, type Page, type Stroke } from './ink'
 import { MAX_OBJECTS, MAX_TEXT, fitImage, type PageObject } from './objects'
 import { uid } from './pages'
 import { COLORS, ERASER, MARKER, PEN, toRange } from './penDefaults'
@@ -763,7 +763,7 @@ export default function Whiteboard({ db, owner, initialMeta, initialPage }: { db
         return coast(g.trail)
       case 'draw':
         window.clearTimeout(g.rest)
-        commit({ ...s, strokes: [...s.strokes, g.snap ? g.stroke : { ...g.stroke, pts: simplify(g.stroke.pts, 0.25 / cam.current.z) }] })
+        commit({ ...s, strokes: [...s.strokes, g.snap ? g.stroke : { ...g.stroke, pts: simplify(g.stroke.pts, 0.25 / cam.current.z, PRESSURE_STEP) }] })
         return draw(true)
       case 'erase':
         hidden.current = NONE
