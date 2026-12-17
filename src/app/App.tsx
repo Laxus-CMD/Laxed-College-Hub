@@ -9,6 +9,7 @@ import { NotebookSkeleton, PageSkeleton } from '@/app/PageSkeletons'
 import { SEARCH_INPUT_ID } from '@/app/SearchBox'
 import { Sidebar } from '@/app/Sidebar'
 import { ToastHost } from '@/app/ToastHost'
+import { cn } from '@/lib/cn'
 import { CLASSIC_NOTES } from '@/lib/flags'
 import { useCourseId, useDocId, useNotFound, useRoute, type Route } from '@/lib/route'
 import { useKeyboardOpen } from '@/lib/useKeyboardOpen'
@@ -144,7 +145,11 @@ export default function App() {
   return (
     <div
       data-notebook={notebook ? (noteOpen ? 'note' : 'list') : undefined}
-      className="grid min-h-svh grid-cols-[minmax(0,1fr)] lg:grid-cols-[var(--sidebar-w)_minmax(0,1fr)] lg:transition-[grid-template-columns] lg:duration-[400ms] lg:ease-[cubic-bezier(0.65,0,0.35,1)]"
+      className={cn(
+        'grid min-h-svh grid-cols-[minmax(0,1fr)] lg:grid-cols-[var(--sidebar-w)_minmax(0,1fr)] lg:transition-[grid-template-columns] lg:duration-[400ms] lg:ease-[cubic-bezier(0.65,0,0.35,1)]',
+        // Spare height goes below a short page, not into the bar above it.
+        !notebook && 'max-lg:grid-rows-[auto_1fr]',
+      )}
       style={{ '--sidebar-w': notebook && quiet && desktop ? '0px' : rail ? '88px' : '280px' } as React.CSSProperties}
     >
       <Sidebar route={notFound ? null : route === 'notes' && !CLASSIC_NOTES ? 'notebooks' : route} hidden={notebook && quiet && desktop} />

@@ -3,7 +3,10 @@ import { focus } from '@/terms/focus'
 import Planner from '@/terms/Planner'
 import { useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/Button'
-import { Choice, ChoiceGroup, Input, Label, Select } from '@/components/ui/Field'
+import { DateField } from '@/components/ui/DateField'
+import { Choice, ChoiceGroup, Input, Label, Named, PICKER_FIELD } from '@/components/ui/Field'
+import { Picker } from '@/components/ui/Menu'
+import { TimeField } from '@/components/ui/TimeField'
 import { Dialog } from '@/components/ui/Dialog'
 import { ESTIMATES, estimateLabel } from '@/features/assignments/estimate'
 import { fieldsOf, TASK_TYPES, typeOf, type TaskType } from '@/features/assignments/taskType'
@@ -102,39 +105,38 @@ export function TaskDialog({ id, courseId }: { id?: string; courseId?: string })
           ))}
         </ChoiceGroup>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Label label="Course">
-            <Select value={course} onChange={(e) => setCourse(e.target.value)}>
-              <option value="">No course</option>
-              {courses.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.code}: {c.name}
-                </option>
-              ))}
-            </Select>
-          </Label>
-          <Label label="Due date">
-            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-          </Label>
+          <Named label="Course">
+            <Picker
+              label="Course"
+              value={course}
+              options={[{ value: '', label: 'No course' }, ...courses.map((c) => ({ value: c.id, label: c.name ? `${c.code}: ${c.name}` : c.code, dot: c.color }))]}
+              onChange={setCourse}
+              className={PICKER_FIELD}
+            />
+          </Named>
+          <Named label="Due date">
+            <DateField label="Due date" value={date} onChange={setDate} className={PICKER_FIELD} />
+          </Named>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Label label="Due time (optional)">
-            <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} disabled={!date} />
-          </Label>
+          <Named label="Due time (optional)">
+            <TimeField label="Due time" value={time} onChange={setTime} disabled={!date} />
+          </Named>
           {canEstimate ? (
-            <Label label="Time needed (optional)">
-              <Select value={estimate} onChange={(e) => setEstimate(e.target.value)}>
-                <option value="">Not set</option>
-                {/* A value saved elsewhere that is not in the list still shows as itself. */}
-                {estimate && !ESTIMATES.some((m) => String(m) === estimate) ? (
-                  <option value={estimate}>{estimateLabel(Number(estimate))}</option>
-                ) : null}
-                {ESTIMATES.map((m) => (
-                  <option key={m} value={m}>
-                    {estimateLabel(m)}
-                  </option>
-                ))}
-              </Select>
-            </Label>
+            <Named label="Time needed (optional)">
+              <Picker
+                label="Time needed"
+                value={estimate}
+                options={[
+                  { value: '', label: 'Not set' },
+                  // A value saved elsewhere that is not in the list still shows as itself.
+                  ...(estimate && !ESTIMATES.some((m) => String(m) === estimate) ? [{ value: estimate, label: estimateLabel(Number(estimate)) }] : []),
+                  ...ESTIMATES.map((m) => ({ value: String(m), label: estimateLabel(m) })),
+                ]}
+                onChange={setEstimate}
+                className={PICKER_FIELD}
+              />
+            </Named>
           ) : null}
           {kind === 'assignment' ? (
             <Label label="Worth, percent of grade">

@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import {
   DndContext,
   DragOverlay,
@@ -15,9 +15,9 @@ import {
 import { Check, Play, RotateCcw, Undo2 } from 'lucide-react'
 import type { Course, Task } from '@/types'
 import { cn } from '@/lib/cn'
+import { morph } from '@/lib/morph'
 import { IconButton } from '@/components/ui/Button'
-import { typeLabel } from '@/features/assignments/taskType'
-import { compareTasks, DUE_TONE_CLASS, dueLabel } from '@/features/assignments/urgency'
+import { compareTasks, DUE_TONE_CLASS, dueLabel, dueShort } from '@/features/assignments/urgency'
 import { STAGES, stageLabel, stageOf, type Stage } from '@/lib/stage'
 import { TaskComposer } from '@/features/assignments/workspace/TaskComposer'
 import { useWorkspace } from '@/features/assignments/workspace/useWorkspace'
@@ -51,10 +51,15 @@ function bucket(tasks: Task[]): Record<Stage, Task[]> {
  * The card is a new element there, so focus follows it after the board has re-rendered.
  */
 function moveAndFollow(taskId: string, stage: Stage) {
+  const face = () => document.querySelector(`[data-task-id="${CSS.escape(taskId)}"] > [data-face]`)
+  // The card travels to its new column instead of vanishing from one and appearing in the other.
+  morph([['card', face()]], () => flushSync(() => move(taskId, stage)), () => [['card', face()]])
+}
+function move(taskId: string, stage: Stage) {
   moveTaskToStage(taskId, stage)
   // A task can land past a column's cap (Completed, Not started); showing it the way search does reveals it.
   if (stage !== 'in-progress') useUiStore.getState().flashTask(taskId)
-  requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-task-id="${taskId}"] [data-card-title]`)?.focus())
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-task-id="${CSS.escape(taskId)}"] [data-card-title]`)?.focus({ preventScroll: true }))
 }
 const titleOf = (id: unknown) => useTaskStore.getState().tasks.find((t) => t.id === id)?.title ?? 'Task'
 
@@ -103,7 +108,9 @@ export default function FlowMode() {
 
   return (
     <div>
-      <TaskComposer courseId={courseId} className="max-w-4xl" />
+      <div className="rounded-2xl border border-line bg-surface p-1.5 shadow-card">
+        <TaskComposer courseId={courseId} />
+      </div>
       <DndContext
         sensors={sensors}
         onDragStart={({ active }) => setDragging(String(active.id))}
@@ -112,7 +119,7 @@ export default function FlowMode() {
         accessibility={{ announcements }}
       >
         <p className="sr-only">Drag a task to another column, or use the Start, Complete and Reopen buttons on each task.</p>
-        <div className="mt-5 grid items-start gap-x-6 gap-y-8 md:grid-cols-3">
+        <div className="mt-5 grid items-start gap-4 md:grid-cols-3 md:items-stretch lg:gap-5">
           {STAGES.map(({ id, label }) => {
             const cap = LIMIT[id]
             const list = cap !== undefined && !expanded.includes(id) ? columns[id].slice(0, cap) : columns[id]
@@ -127,7 +134,7 @@ export default function FlowMode() {
                     <button
                       type="button"
                       onClick={() => expand(id)}
-                      className="cursor-pointer rounded-md px-1 py-1 text-[13px] text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+                      className="h-9 w-full cursor-pointer rounded-xl text-[13px] font-medium text-muted transition-colors hover:bg-fill hover:text-ink pointer-coarse:h-11"
                     >
                       Show {hidden} more
                     </button>
@@ -139,7 +146,7 @@ export default function FlowMode() {
         </div>
         {/* Portalled: an @container ancestor would otherwise become the containing block for the fixed overlay and offset it from the pointer. */}
         {createPortal(
-          <DragOverlay dropAnimation={null}>{draggingTask ? <CardBody task={draggingTask} now={now} course={courseOf(draggingTask)} lifted /> : null}</DragOverlay>,
+          <DragOverlay dropAnimation={window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? null : DROP}>{draggingTask ? <CardBody task={draggingTask} now={now} course={courseOf(draggingTask)} lifted /> : null}</DragOverlay>,
           document.body,
         )}
       </DndContext>
@@ -147,23 +154,26 @@ export default function FlowMode() {
   )
 }
 
+/** Let go, a card glides the rest of the way to its place. */
+const DROP = { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+
 const EMPTY: Record<Stage, string> = {
-  'not-started': 'Nothing waiting.',
-  'in-progress': 'Start a task to keep it here while you work on it.',
-  completed: 'Finished work shows up here.',
+  'not-started': 'Nothing waiting',
+  'in-progress': 'Drop what you are working on here',
+  completed: 'Nothing finished yet',
 }
 
 function Column({ stage, label, count, children }: { stage: Stage; label: string; count: number; children: React.ReactNode }) {
   const { setNodeRef, isOver } = useDroppable({ id: stage })
   return (
-    <section aria-label={label} className="min-w-0">
-      <h2 className="mb-2 flex items-baseline gap-1.5 text-[13px] font-semibold tracking-[-0.005em] text-muted">
+    <section aria-label={label} ref={setNodeRef} className={cn('min-w-0 rounded-2xl p-2 transition-[background-color,box-shadow] duration-200', isOver ? 'bg-accent/8 shadow-[inset_0_0_0_1.5px_var(--color-accent-fill)]' : 'bg-fill/60')}>
+      <h2 className="flex h-9 items-center gap-2 px-2 text-[13px] font-semibold tracking-[-0.005em]">
         {label}
-        <span className="font-normal text-faint tabular-nums">{count}</span>
+        <span className="font-normal text-muted tabular-nums">{count}</span>
       </h2>
-      <ul ref={setNodeRef} className={cn('-mx-1.5 flex min-h-24 flex-col gap-2 rounded-lg p-1.5 transition-colors duration-150', isOver && 'bg-fill')}>
+      <ul className="flex min-h-20 flex-col gap-2">
         {children}
-        {count === 0 ? <li className="px-1 py-2 text-[13px] text-faint">{EMPTY[stage]}</li> : null}
+        {count === 0 ? <li className="grid min-h-20 place-items-center px-4 text-center text-[13px] text-muted">{EMPTY[stage]}</li> : null}
       </ul>
     </section>
   )
@@ -173,7 +183,7 @@ const Card = memo(function Card({ task, now, course, dragging }: { task: Task; n
   const { setNodeRef, listeners } = useDraggable({ id: task.id })
   const flash = useUiStore((s) => s.flashTaskId === task.id)
   return (
-    <li ref={setNodeRef} {...listeners} data-task-id={task.id} className={cn('touch-manipulation', dragging && 'opacity-40', flash && 'animate-[flash_1.6s_ease-out]')}>
+    <li ref={setNodeRef} {...listeners} data-task-id={task.id} className={cn('touch-manipulation rounded-xl', dragging && 'opacity-35', flash && 'animate-[flash_1.6s_ease-out]')}>
       <CardBody task={task} now={now} course={course} />
     </li>
   )
@@ -184,12 +194,13 @@ function CardBody({ task, now, course, lifted = false }: { task: Task; now: Date
   const openDialog = useUiStore((s) => s.openDialog)
   const stage = stageOf(task)
   const due = dueLabel(task, now)
-  const meta = [typeLabel(task), task.weight ? `${task.weight}%` : null].filter(Boolean).join(' · ')
+  const meta = [task.category === 'exam' ? 'Exam' : null, task.weight ? `${task.weight}%` : null].filter(Boolean).join(' · ')
   return (
     <div
+      data-face=""
       className={cn(
-        'group cursor-grab rounded-lg border border-line bg-surface px-3 py-2.5 transition-colors duration-150 hover:border-line-strong active:cursor-grabbing',
-        lifted && 'cursor-grabbing border-line-strong shadow-pop',
+        'group relative cursor-grab rounded-xl border border-line bg-surface p-3.5 shadow-card transition-[border-color,box-shadow,transform] duration-200 ease-(--ease-apple) active:cursor-grabbing',
+        lifted ? 'flow-lifted cursor-grabbing shadow-pop' : 'hover:-translate-y-px hover:border-line-strong hover:shadow-thumb',
       )}
     >
       <button
@@ -197,22 +208,23 @@ function CardBody({ task, now, course, lifted = false }: { task: Task; now: Date
         data-card-title
         onClick={() => openDialog({ type: 'task', id: task.id })}
         className={cn(
-          'block w-full cursor-pointer rounded-sm text-left text-[14px] leading-snug font-medium text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none',
-          stage === 'completed' && 'font-normal text-faint line-through',
+          'block w-full cursor-pointer text-left text-[15px] leading-snug font-medium break-words text-ink outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-accent',
         )}
       >
-        {task.title}
+        <span className={cn('strike', stage === 'completed' && 'text-faint')} data-done={stage === 'completed' || undefined}>
+          {task.title}
+        </span>
       </button>
-      <div className="mt-1.5 flex items-center gap-x-3 gap-y-1 text-xs">
+      <div className="mt-2 flex min-h-8 items-center gap-x-3 text-[13px]">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5">
           {course ? (
-            <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-muted">
-              <i className="size-1.5 shrink-0 rounded-full" style={{ background: course.color }} aria-hidden="true" />
+            <span className="inline-flex items-center gap-2 whitespace-nowrap text-muted">
+              <i className="size-2 shrink-0 rounded-full" style={{ background: course.color }} aria-hidden="true" />
               {course.code}
             </span>
           ) : null}
-          {stage !== 'completed' ? <span className={cn('whitespace-nowrap tabular-nums', DUE_TONE_CLASS[due.tone])}>{due.text}</span> : null}
-          <span className="whitespace-nowrap text-faint">{meta}</span>
+          {stage !== 'completed' ? <span className={cn('whitespace-nowrap tabular-nums', DUE_TONE_CLASS[due.tone])}>{dueShort(due.text)}</span> : null}
+          {meta ? <span className="whitespace-nowrap text-muted">{meta}</span> : null}
         </div>
         {lifted ? null : <Actions task={task} stage={stage} />}
       </div>
@@ -224,28 +236,28 @@ function CardBody({ task, now, course, lifted = false }: { task: Task; now: Date
 function Actions({ task, stage }: { task: Task; stage: Stage }) {
   const move = (to: Stage) => moveAndFollow(task.id, to)
   // Quiet until hovered; always full strength where there is no hover (touch screens).
-  const quiet = 'size-7 opacity-60 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100'
+  const quiet = 'opacity-0 transition-[opacity,background-color,color,transform] group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100'
   return (
     // Pressing a button never starts a drag.
-    <span className="flex shrink-0 items-center gap-0.5" onMouseDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}>
+    <span className="relative z-1 -mr-1.5 flex shrink-0 items-center gap-0.5" onMouseDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}>
       {stage === 'not-started' ? (
         <IconButton label={`Start ${task.title}`} onClick={() => move('in-progress')} className={quiet}>
-          <Play className="size-3.5" aria-hidden="true" />
+          <Play className="size-4" aria-hidden="true" />
         </IconButton>
       ) : null}
       {stage === 'in-progress' ? (
         <>
           <IconButton label={`Move ${task.title} back to Not started`} onClick={() => move('not-started')} className={quiet}>
-            <Undo2 className="size-3.5" aria-hidden="true" />
+            <Undo2 className="size-4" aria-hidden="true" />
           </IconButton>
           <IconButton label={`Complete ${task.title}`} onClick={() => move('completed')} className={quiet}>
-            <Check className="size-3.5" aria-hidden="true" />
+            <Check className="size-4" aria-hidden="true" />
           </IconButton>
         </>
       ) : null}
       {stage === 'completed' ? (
         <IconButton label={`Reopen ${task.title}`} onClick={() => move(task.progress === 'started' ? 'in-progress' : 'not-started')} className={quiet}>
-          <RotateCcw className="size-3.5" aria-hidden="true" />
+          <RotateCcw className="size-4" aria-hidden="true" />
         </IconButton>
       ) : null}
     </span>

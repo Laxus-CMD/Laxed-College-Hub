@@ -2,7 +2,11 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { CalendarDays, Clock, MapPin, User } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { CheckButton } from '@/components/ui/CheckButton'
-import { Input, Label, Select } from '@/components/ui/Field'
+import { DateField } from '@/components/ui/DateField'
+import { Input, Named, PICKER_FIELD } from '@/components/ui/Field'
+import { Picker } from '@/components/ui/Menu'
+import { Thumb } from '@/components/ui/Thumb'
+import { TimeField } from '@/components/ui/TimeField'
 import { cn } from '@/lib/cn'
 import { dateKey, formatClock, formatRange, parseDateKey, toMinutes } from '@/lib/time'
 import { endTerm, deleteTask } from '@/store/actions'
@@ -69,38 +73,32 @@ export function TaskDetails({ id, onClose }: { id: string; onClose: () => void }
           }}
           className={cn(
             'field-sizing-content min-w-0 flex-1 resize-none rounded-lg bg-transparent px-1.5 py-1 text-[15px] leading-snug font-semibold outline-none focus:bg-fill',
+            'transition-[color,background-color]',
             task.done && 'text-muted line-through',
           )}
         />
       </div>
       <div className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-2.5">
-        <Label label="Due">
-          <Input type="date" value={due?.date ?? ''} onChange={(e) => setDue(e.target.value, due?.time)} />
-        </Label>
-        <Label label="Time">
-          <Input type="time" value={due?.time ?? ''} disabled={!due} onChange={(e) => setDue(due?.date ?? '', e.target.value || null)} />
-        </Label>
+        <Named label="Due">
+          <DateField label="Due" value={due?.date ?? ''} onChange={(date) => setDue(date, due?.time)} className={PICKER_FIELD} />
+        </Named>
+        <Named label="Time">
+          <TimeField label="Time" value={due?.time ?? ''} disabled={!due} onChange={(time) => setDue(due?.date ?? '', time || null)} />
+        </Named>
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] gap-2.5">
-        <Label label="Type">
-          <Select value={typeOf(task)} onChange={(e) => updateTask(id, fieldsOf(e.target.value as TaskType))}>
-            {TASK_TYPES.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.label}
-              </option>
-            ))}
-          </Select>
-        </Label>
-      <Label label="Course">
-        <Select value={task.courseId ?? ''} onChange={(e) => updateTask(id, { courseId: e.target.value || undefined })}>
-          <option value="">No course</option>
-          {courses.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.code}
-            </option>
-          ))}
-        </Select>
-      </Label>
+        <Named label="Type">
+          <Picker label="Type" value={typeOf(task)} options={TASK_TYPES.map((t) => ({ value: t.id, label: t.label }))} onChange={(type) => updateTask(id, fieldsOf(type))} className={PICKER_FIELD} />
+        </Named>
+        <Named label="Course">
+          <Picker
+            label="Course"
+            value={task.courseId ?? ''}
+            options={[{ value: '', label: 'No course' }, ...courses.map((c) => ({ value: c.id, label: c.code, dot: c.color }))]}
+            onChange={(courseId) => updateTask(id, { courseId: courseId || undefined })}
+            className={PICKER_FIELD}
+          />
+        </Named>
       </div>
       <div className="mt-0.5 flex items-center gap-2">
         <Button
@@ -146,11 +144,12 @@ export function NewTask({ date, time, onClose, onAddClass }: { date: string; tim
       <Input data-autofocus aria-label="Task name" placeholder="New task" maxLength={140} value={title} onChange={(e) => setTitle(e.target.value)} />
       <fieldset className="m-0 min-w-0 border-0 p-0">
         <legend className="sr-only">Type</legend>
-        <div className="grid grid-cols-3 gap-1 rounded-[9px] bg-fill p-[3px]">
+        <div className="relative grid grid-cols-3 gap-0.5 rounded-[10px] bg-fill-strong p-0.5">
+          <Thumb at={type} />
           {[TASK_TYPES[2]!, TASK_TYPES[0]!, TASK_TYPES[1]!].map((t) => (
-            <label key={t.id} className="relative">
+            <label key={t.id} data-on={type === t.id || undefined} className="relative">
               <input type="radio" name="new-task-type" value={t.id} checked={type === t.id} onChange={() => setType(t.id)} className="peer absolute inset-0 m-0 cursor-pointer opacity-0" />
-              <span className="flex h-7 items-center justify-center rounded-[6px] text-[12.5px] font-medium text-muted transition-colors peer-checked:bg-thumb peer-checked:text-ink peer-checked:shadow-thumb peer-focus-visible:outline-2 peer-focus-visible:outline-accent">
+              <span className="flex h-7 items-center justify-center rounded-[8px] text-[13px] font-medium text-muted transition-colors duration-200 peer-checked:text-ink peer-hover:text-ink pointer-coarse:h-10 peer-focus-visible:outline-2 peer-focus-visible:outline-accent">
                 {t.label}
               </span>
             </label>
@@ -248,9 +247,9 @@ export function EndTerm({ onClose, today }: { onClose: () => void; today: Date }
       <p className="text-[13px] text-muted">
         Only classes in this term change. Past meetings stay on the calendar.
       </p>
-      <Label label="Last class day">
-        <Input data-autofocus type="date" required value={day} onChange={(e) => setDay(e.target.value)} />
-      </Label>
+      <Named label="Last class day">
+        <DateField autoFocus required label="Last class day" value={day} onChange={setDay} className={PICKER_FIELD} />
+      </Named>
       <p className="text-[13px] text-muted" role="status">
         {running.length === 0 ? 'No classes are running on that day.' : `${running.length} ${running.length === 1 ? 'class ends' : 'classes end'} on ${shortDay(parseDateKey(day || dateKey(today)))}.`}
       </p>

@@ -1,13 +1,14 @@
 import {useTerm} from '@/store/terms'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { DndContext, DragOverlay, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent, type Over } from '@dnd-kit/core'
+import { DndContext, DragOverlay, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent, type DragMoveEvent, type Over } from '@dnd-kit/core'
 import { ChevronLeft, ChevronRight, Plus, SlidersHorizontal } from 'lucide-react'
 import { Button, IconButton } from '@/components/ui/Button'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Popover, type PopoverAnchor } from '@/components/ui/Popover'
+import { Thumb } from '@/components/ui/Thumb'
 import { cn } from '@/lib/cn'
 import { useMediaQuery } from '@/lib/useMediaQuery'
-import { dateKey, formatClock, fromMinutes, parseDateKey, plural, startOfWeek, toMinutes } from '@/lib/time'
+import { addDays, dateKey, formatClock, fromMinutes, parseDateKey, plural, startOfWeek, toMinutes } from '@/lib/time'
 import { useNow } from '@/lib/useNow'
 import { currentSessions, weeklyMinutes } from '@/features/schedule/scheduleUtils'
 import {
@@ -72,7 +73,20 @@ export default function SchedulePage() {
   // On a phone the week grid is replaced by a day picker and the day below it, opening on today.
   const compact = useMediaQuery('(max-width: 767px)')
   const [phoneDay, setPhoneDay] = useState(anchor)
+  /** Which way time last moved, so what comes in does so from that side. */
+  const [way, setWay] = useState(0)
+  const goTo = (next: Date) => {
+    setWay(Math.sign(next.getTime() - anchor.getTime()))
+    setAnchor(next)
+  }
+  const goToDay = (next: Date) => {
+    setWay(Math.sign(next.getTime() - phoneDay.getTime()))
+    setPhoneDay(next)
+  }
+  const swipe = useRef<{ x: number; y: number } | null>(null)
   const [dragging, setDragging] = useState<string | null>(null)
+  /** Where the task being dragged would land, in words. */
+  const [landing, setLanding] = useState<string | null>(null)
   const [hover, setHover] = useState<{ anchor: HTMLElement; content: ReactNode } | null>(null)
   const hoverTimer = useRef<number | undefined>(undefined)
   /** A drop ends with a click on whatever is under the pointer; that click is not a request. */
@@ -135,7 +149,7 @@ export default function SchedulePage() {
     return `${d.kind === 'grid' ? 'the hours of ' : ''}${shortDay(parseDateKey(d.date))}`
   }
   /** The new due value for a drop, or null when it would not change. */
-  const dropDue = (e: DragEndEvent): string | null => {
+  const dropDue = (e: DragMoveEvent): string | null => {
     const task = taskOf(e.active.id)
     const target = e.over?.data.current as { date: string; kind: 'due' | 'grid' | 'month' } | undefined
     if (!task || !target || !e.over) return null
@@ -143,15 +157,23 @@ export default function SchedulePage() {
     const top = e.active.rect.current.translated?.top ?? e.over.rect.top
     return dueAfterDrop(task, target, ((top - e.over.rect.top) / PX_PER_HOUR) * 60, hours.start)
   }
+  const sayDue = (due: string) => {
+    const parts = dueParts({ due })!
+    return `${shortDay(parseDateKey(parts.date))}${parts.time ? ` at ${formatClock(toMinutes(parts.time))}` : ''}`
+  }
+  const onDragMove = (e: DragMoveEvent) => {
+    const due = dropDue(e)
+    setLanding(due ? sayDue(due) : null)
+  }
   const onDragEnd = (e: DragEndEvent) => {
     setDragging(null)
+    setLanding(null)
     justDropped.current = true
     window.setTimeout(() => (justDropped.current = false), 0)
     const task = taskOf(e.active.id)
     const due = dropDue(e)
     if (!task || !due) return
-    const parts = dueParts({ due })!
-    rescheduleTask(task.id, due, `Moved to ${shortDay(parseDateKey(parts.date))}${parts.time ? ` at ${formatClock(toMinutes(parts.time))}` : ''}.`)
+    rescheduleTask(task.id, due, `Moved to ${sayDue(due)}.`)
   }
   const draggedTask = dragging ? tasks.find((t) => t.id === dragging) : undefined
 
@@ -177,8 +199,25 @@ export default function SchedulePage() {
 
       {compact ? (
         <>
-          <DayPicker day={phoneDay} now={now} sessions={shownSessions} byDate={byDate} onPick={setPhoneDay} />
-          <div key={dateKey(phoneDay)} className="view-in">
+          <DayPicker day={phoneDay} now={now} sessions={shownSessions} byDate={byDate} courses={courses} onPick={goToDay} />
+          {/* A swipe turns to the next day or the one before, like a page. */}
+          <div
+            key={dateKey(phoneDay)}
+            className="evt-in touch-pan-y touch-pinch-zoom"
+            style={{ ['--from' as string]: `${way * 28}px` }}
+            onTouchStart={(e) => {
+              const t = e.touches[0]
+              swipe.current = t && e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null
+            }}
+            onTouchEnd={(e) => {
+              const from = swipe.current
+              const to = e.changedTouches[0]
+              swipe.current = null
+              if (!from || !to || pop) return
+              const dx = to.clientX - from.x
+              if (Math.abs(dx) > 56 && Math.abs(dx) > 2 * Math.abs(to.clientY - from.y)) goToDay(addDays(phoneDay, dx < 0 ? 1 : -1))
+            }}
+          >
             <DayPanel
               embedded
               day={phoneDay}
@@ -195,44 +234,46 @@ export default function SchedulePage() {
       ) : (
         <>
       {/* One toolbar: where you are, and how you look at it. */}
-      <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2.5">
-        <div className="flex items-center rounded-lg border border-line bg-surface p-0.5">
-          <IconButton label={`Previous ${unit}`} className="size-7" onClick={() => setAnchor((a) => shift(view, a, -1))}>
-            <ChevronLeft className="size-4" aria-hidden="true" />
+      <div className="mb-4 flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2.5">
+        <div className="-ml-1.5 flex items-center">
+          <IconButton label={`Previous ${unit}`} onClick={() => goTo(shift(view, anchor, -1))}>
+            <ChevronLeft className="size-[18px]" aria-hidden="true" />
           </IconButton>
-          <button
-            type="button"
-            disabled={showingToday}
-            onClick={() => setAnchor(new Date())}
-            className="h-7 cursor-pointer rounded-[6px] px-2.5 text-[13px] font-medium text-ink transition-colors hover:bg-fill disabled:cursor-default disabled:text-faint disabled:hover:bg-transparent"
-          >
-            Today
-          </button>
-          <IconButton label={`Next ${unit}`} className="size-7" onClick={() => setAnchor((a) => shift(view, a, 1))}>
-            <ChevronRight className="size-4" aria-hidden="true" />
+          <IconButton label={`Next ${unit}`} onClick={() => goTo(shift(view, anchor, 1))}>
+            <ChevronRight className="size-[18px]" aria-hidden="true" />
           </IconButton>
         </div>
-        <h2 aria-live="polite" className="min-w-0 text-[17px] font-semibold tracking-[-0.015em]">
+        <h2 aria-live="polite" className="min-w-0 text-[19px] font-semibold tracking-[-0.02em] tabular-nums">
           {rangeTitle(view, anchor)}
         </h2>
+        {/* The way back, only once there is somewhere to come back from. */}
+        <Button size="sm" variant="tinted" disabled={showingToday} onClick={() => goTo(new Date())} className="transition-[opacity,background-color,transform] disabled:opacity-0!">
+          Today
+        </Button>
         <span className="flex-1" />
         {onWeekends > 0 ? (
-          <button type="button" onClick={() => setPrefs({ weekends: true })} className="cursor-pointer rounded-full px-2.5 py-1 text-[12px] font-medium text-muted hover:bg-fill hover:text-ink">
+          <button type="button" onClick={() => setPrefs({ weekends: true })} className="h-8 cursor-pointer rounded-full px-3 text-[13px] font-medium text-muted transition-colors hover:bg-fill hover:text-ink">
             {onWeekends} on weekends
           </button>
         ) : null}
         <fieldset className="m-0 min-w-0 border-0 p-0">
           <legend className="sr-only">View</legend>
-          <div className="relative grid grid-cols-2 rounded-lg bg-fill p-[3px]">
-            <span
-              aria-hidden="true"
-              className="absolute inset-y-[3px] left-[3px] w-[calc((100%-6px)/2)] rounded-[6px] bg-thumb shadow-thumb transition-transform duration-300 ease-(--ease-apple) motion-reduce:transition-none"
-              style={{ transform: `translateX(${view === 'month' ? 100 : 0}%)` }}
-            />
+          <div className="relative flex gap-0.5 rounded-[10px] bg-fill-strong p-0.5">
+            <Thumb at={view} />
             {VIEWS.map((v) => (
-              <label key={v.id} className="relative">
-                <input type="radio" name="calendar-view" value={v.id} checked={view === v.id} onChange={() => setPrefs({ view: v.id })} className="peer absolute inset-0 m-0 cursor-pointer opacity-0" />
-                <span className="flex h-7 min-w-16 items-center justify-center rounded-[6px] px-3 text-[13px] font-medium text-muted transition-colors peer-checked:text-ink peer-hover:text-ink peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent pointer-coarse:h-9">
+              <label key={v.id} data-on={view === v.id || undefined} className="relative">
+                <input
+                  type="radio"
+                  name="calendar-view"
+                  value={v.id}
+                  checked={view === v.id}
+                  onChange={() => {
+                    setWay(0)
+                    setPrefs({ view: v.id })
+                  }}
+                  className="peer absolute inset-0 m-0 cursor-pointer opacity-0"
+                />
+                <span className="flex h-7 items-center justify-center rounded-[8px] px-3.5 text-[13px] font-medium text-muted transition-colors duration-200 peer-checked:text-ink peer-hover:text-ink peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent pointer-coarse:h-9">
                   {v.label}
                 </span>
               </label>
@@ -252,7 +293,11 @@ export default function SchedulePage() {
           setPop(null)
           hoverApi.hide()
         }}
-        onDragCancel={() => setDragging(null)}
+        onDragMove={onDragMove}
+        onDragCancel={() => {
+          setDragging(null)
+          setLanding(null)
+        }}
         onDragEnd={onDragEnd}
         accessibility={{
           screenReaderInstructions: { draggable: 'To reschedule, drag the task to another day or time. You can also open it and change its date.' },
@@ -265,9 +310,9 @@ export default function SchedulePage() {
         }}
       >
         <div className={cn('grid items-start gap-5', selectedDay && 'xl:grid-cols-[minmax(0,1fr)_19rem]')}>
-          <div key={view} className="min-w-0 motion-safe:animate-[fade-in_.2s_var(--ease-apple)]">
+          <div key={view} className="min-w-0 motion-safe:animate-[fade-in_.24s_var(--ease-apple)]" style={{ ['--from' as string]: `${way * 18}px` }}>
             {view === 'week' ? (
-              <WeekView days={days} now={now} sessions={shownSessions} byDate={byDate} courses={courses} hours={hours} selected={selected} handlers={handlers} />
+              <WeekView days={days} now={now} sessions={shownSessions} byDate={byDate} courses={courses} hours={hours} selected={selected} adding={pop?.kind === 'new' && pop.time ? { date: pop.date, time: pop.time } : null} handlers={handlers} />
             ) : (
               <MonthView weeks={monthWeeks(anchor, weekends)} month={anchor.getMonth()} now={now} sessions={shownSessions} byDate={byDate} courses={courses} selected={selected} handlers={handlers} />
             )}
@@ -285,6 +330,7 @@ export default function SchedulePage() {
               onWeek={
                 view === 'month'
                   ? () => {
+                      setWay(0)
                       setAnchor(selectedDay)
                       setPrefs({ view: 'week' })
                     }
@@ -295,9 +341,12 @@ export default function SchedulePage() {
         </div>
         <DragOverlay dropAnimation={null}>
           {draggedTask ? (
-            <div className="flex max-w-56 items-center gap-1.5 rounded-[6px] border border-line bg-raised px-2 py-1 text-[12px] font-medium shadow-pop">
+            <div className="flow-lifted flex min-h-8 max-w-64 items-center gap-2 rounded-xl border border-line bg-raised px-2.5 py-1 text-[13px] font-medium shadow-pop">
               <TaskMarker task={draggedTask} color={draggedTask.courseId ? courses.get(draggedTask.courseId)?.color : undefined} />
-              <span className="truncate">{draggedTask.title}</span>
+              <span className="min-w-0">
+                <span className="block truncate">{draggedTask.title}</span>
+                {landing ? <span className="block text-[12px] font-normal text-accent tabular-nums">{landing}</span> : null}
+              </span>
             </div>
           ) : null}
         </DragOverlay>

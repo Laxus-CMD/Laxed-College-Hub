@@ -2,7 +2,8 @@ import type { MouseEvent } from 'react'
 import { ArrowRight, Play } from 'lucide-react'
 import type { NextClass } from '@/types'
 import { Button } from '@/components/ui/Button'
-import { Pill } from '@/components/ui/Chip'
+import { ClockFace } from '@/features/hero/ClockFace'
+import { cn } from '@/lib/cn'
 import { navigate } from '@/lib/route'
 import { dayDiff, describeDay, formatClock, formatDuration, formatShortDate, toMinutes, WEEKDAY_NAMES } from '@/lib/time'
 import { useFocusLauncher, type LaunchOptions } from '@/features/pomodoro/focusLauncher'
@@ -40,17 +41,18 @@ export function StudyLaunchpad({ now, next }: { now: Date; next: NextClass | nul
   return (
     <section
       aria-label="Right now"
-      className="@container relative flex min-h-[248px] flex-col rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-6"
+      className="@container relative flex min-h-[232px] flex-col overflow-hidden rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-7"
     >
-      <div className="grid flex-1 gap-5 @xl:grid-cols-[minmax(0,1.3fr)_minmax(15rem,1fr)] @xl:gap-0">
+      {/* With nothing to pick up, the same clock as between classes keeps the time here too. */}
+      {last ? null : <ClockFace now={now} className="pointer-events-none absolute -right-16 -bottom-[84px] size-[272px] text-ink max-sm:-right-24 max-sm:-bottom-[72px] max-sm:size-[190px]" />}
+      <div className={cn('relative grid flex-1 gap-5 @xl:gap-0', last && '@xl:grid-cols-[minmax(0,1.3fr)_minmax(15rem,1fr)]')}>
         {/* Start, or rest. */}
         <div key={rest ? 'rest' : 'study'} className="flex min-w-0 flex-col motion-safe:animate-[fade-in_.45s_var(--ease-apple)] @xl:pr-8">
-          <p className="text-[11.5px] font-semibold tracking-[0.14em] text-accent uppercase">Study mode</p>
+          <p className="text-[13px] font-medium text-accent">Study mode</p>
           {rest ? (
             <>
               <h2 className="mt-4 text-[clamp(26px,5.4cqi,34px)] leading-[1.1] font-semibold tracking-[-0.03em]">Great job! Get some rest.</h2>
-              <p className="mt-2 max-w-[34ch] text-[15px] text-muted">Every task on your list is done. A break now makes tomorrow easier.</p>
-              <div className="mt-5 flex flex-wrap gap-2.5">
+                            <div className="mt-5 flex flex-wrap gap-2.5">
                 <Button disabled={!launch} onClick={study({})}>
                   Study anyway
                 </Button>
@@ -59,8 +61,7 @@ export function StudyLaunchpad({ now, next }: { now: Date; next: NextClass | nul
           ) : (
             <>
               <h2 className="mt-4 text-[clamp(26px,5.4cqi,34px)] leading-[1.1] font-semibold tracking-[-0.03em]">A little time for yourself.</h2>
-              <p className="mt-2 max-w-[34ch] text-[15px] text-muted">Pick up where you left off or start something new.</p>
-              <div className="mt-5 flex flex-wrap gap-2.5">
+                            <div className="mt-5 flex flex-wrap gap-2.5">
                 <Button variant="primary" size="lg" className="px-5" disabled={!launch} onClick={study({})}>
                   <Play className="size-4" fill="currentColor" aria-hidden="true" />
                   Start studying
@@ -75,21 +76,23 @@ export function StudyLaunchpad({ now, next }: { now: Date; next: NextClass | nul
           <p className="mt-auto flex flex-wrap items-center gap-2.5 pt-6 text-[13px] text-muted">
             {next ? (
               <>
-                <Pill>{nextCourse?.code ?? 'Class'}</Pill>
+                <i className="size-2 rounded-full" style={{ background: nextCourse?.color ?? 'var(--color-faint)' }} aria-hidden="true" />
                 <span>
-                  Next class {describeDay(next.start, now).toLowerCase()} at {formatClock(toMinutes(next.session.start))}
+                  {nextCourse?.code ?? 'Class'} {describeDay(next.start, now).replace(/^To/, 'to')} at {formatClock(toMinutes(next.session.start))}
                 </span>
               </>
             ) : (
-              <span>No classes on the schedule this week.</span>
+              <span>No classes this week</span>
             )}
           </p>
         </div>
 
         {/* Continue, from real history only. */}
-        <div className="flex min-w-0 flex-col border-t border-line pt-5 @xl:border-t-0 @xl:border-l @xl:pt-0 @xl:pl-8">
-          {last ? <LastSession session={last} now={now} onContinue={study({ task: last.task })} canContinue={!!launch} /> : <FirstSession />}
-        </div>
+        {last ? (
+          <div className="flex min-w-0 flex-col border-t border-line pt-5 @xl:border-t-0 @xl:border-l @xl:pt-0 @xl:pl-8">
+            <LastSession session={last} now={now} onContinue={study({ task: last.task })} canContinue={!!launch} />
+          </div>
+        ) : null}
       </div>
     </section>
   )
@@ -99,8 +102,8 @@ function LastSession({ session, now, onContinue, canContinue }: { session: Study
   const minutes = Math.max(1, Math.round(session.focusMs / 60_000))
   return (
     <>
-      <h3 className="text-[11.5px] font-semibold tracking-[0.14em] text-muted uppercase">Continue where you left off</h3>
-      <p className="mt-4 line-clamp-2 text-[17px] leading-snug font-semibold tracking-[-0.01em] break-words">{session.task ?? 'Focus session'}</p>
+      <h3 className="text-[13px] font-medium text-muted">Where you left off</h3>
+      <p className="mt-3 line-clamp-2 text-[17px] leading-snug font-semibold tracking-[-0.01em] break-words">{session.task ?? 'Focus session'}</p>
       <p className="mt-1.5 text-[13px] text-muted">
         {formatDuration(minutes)} of focus · {whenEnded(new Date(session.endedAt), now)}
       </p>
@@ -110,18 +113,6 @@ function LastSession({ session, now, onContinue, canContinue }: { session: Study
           <ArrowRight className="size-4 transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:transition-none" aria-hidden="true" />
         </Button>
       </div>
-    </>
-  )
-}
-
-function FirstSession() {
-  return (
-    <>
-      <h3 className="text-[11.5px] font-semibold tracking-[0.14em] text-muted uppercase">Your study sessions</h3>
-      <p className="mt-4 text-[17px] leading-snug font-semibold tracking-[-0.01em]">Nothing to pick up yet</p>
-      <p className="mt-1.5 max-w-[30ch] text-[13px] text-muted">
-        Finish a focus session and it will wait here, so you can continue where you left off.
-      </p>
     </>
   )
 }

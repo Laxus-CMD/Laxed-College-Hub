@@ -689,3 +689,196 @@ html.theme-flow *::after {
     opacity: 0;
   }
 }
+
+/* ---- Small movements shared by every page ------------------------------------------------ */
+/* The raised part of a segmented control (see Thumb.tsx). It slides once it has been placed. */
+.seg-thumb[data-ready] {
+  transition:
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* A line drawn through finished words, across as many lines as they take. */
+.strike {
+  background: linear-gradient(currentColor, currentColor) 0 56% / 0% 1.25px no-repeat;
+  transition:
+    background-size 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 320ms var(--ease-apple);
+}
+.strike[data-done] {
+  background-size: 100% 1.25px;
+}
+/* A row of a list. Once its work is done it folds away, and a new one unfolds into its place. */
+.row {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 280ms var(--ease-apple),
+    opacity 200ms var(--ease-apple);
+}
+.row > * {
+  min-height: 0;
+}
+.row[data-leaving] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+.row[data-leaving] > * {
+  overflow: hidden;
+  /* With it, the row would stop short and jump the rest of the way. */
+  padding-block: 0;
+  transition: padding 280ms var(--ease-apple);
+}
+.row[data-fresh] {
+  animation: row-in 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes row-in {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+@media (forced-colors: active) {
+  .seg-thumb {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+/* Adding a task in place (TaskComposer.tsx). What a task can have comes up with the first word of it. */
+.composer {
+  border-radius: 1rem;
+  transition: background-color 200ms var(--ease-apple);
+}
+.composer:hover,
+.composer:focus-within,
+.composer[data-live] {
+  background: color-mix(in srgb, var(--color-fill) 60%, transparent);
+}
+.composer-extras {
+  transition:
+    opacity 200ms var(--ease-apple),
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.composer:not(:focus-within, [data-live], :has([aria-expanded='true'])) .composer-extras {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(6px);
+}
+@container (max-width: 34rem) {
+  .composer-extras {
+    width: 100%;
+    padding-bottom: 0.625rem;
+  }
+  .composer-extras > :last-child {
+    margin-left: auto;
+  }
+  /* No height, but still there: focus comes back to these when a picker of theirs closes. */
+  .composer:not(:focus-within, [data-live], :has([aria-expanded='true'])) .composer-extras {
+    height: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+}
+/* A card picked up off the Flow board. */
+.flow-lifted {
+  animation: flow-lift 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes flow-lift {
+  to {
+    transform: scale(1.03) rotate(1.2deg);
+  }
+}
+
+/* ---- Schedule ---------------------------------------------------------------------------- */
+/* A class, in its course's color. */
+.evt {
+  --deep: 17%;
+  background: color-mix(in srgb, var(--c) var(--deep), var(--color-surface));
+  color: color-mix(in srgb, var(--c) 22%, var(--color-ink));
+  border: 1px solid transparent;
+  transition:
+    background-color 180ms var(--ease-apple),
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.evt[data-past] {
+  --deep: 9%;
+  color: var(--color-muted);
+}
+@media (hover: hover) {
+  .evt:hover {
+    background: color-mix(in srgb, var(--c) calc(var(--deep) + 9%), var(--color-surface));
+  }
+}
+.evt:active {
+  transform: scale(0.985);
+}
+/* Moving through time, things come in from the side they are on. */
+.evt-in {
+  animation: evt-in 340ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@keyframes evt-in {
+  from {
+    opacity: 0;
+    translate: var(--from, 0) 0;
+  }
+}
+.panel-in {
+  animation: panel-in 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    translate: 16px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .evt-in,
+  .panel-in,
+  .row[data-fresh],
+  .flow-lifted {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .evt {
+    border-color: CanvasText;
+  }
+}
+.evt:not([data-past]) .evt-sub {
+  opacity: 0.82;
+}
+
+/* ---- Overview ---------------------------------------------------------------------------- */
+.hero-wash {
+  background-image: linear-gradient(105deg, color-mix(in oklab, var(--c) 15%, transparent), transparent 58%);
+}
+/* Something is on right now: one quiet ring every few seconds. */
+.live-dot {
+  animation: live-dot 3.2s ease-out infinite;
+}
+@keyframes live-dot {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent-fill) 45%, transparent);
+  }
+  45%,
+  to {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+/* The class being held, filled as far as it has gone. */
+.today-row[data-state='now'] {
+  background: color-mix(in srgb, var(--c) 12%, transparent);
+}
+.today-row[data-state='now']::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--done);
+  background: color-mix(in srgb, var(--c) 18%, transparent);
+  transition: width 1s linear;
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-dot {
+    animation: none;
+  }
+}

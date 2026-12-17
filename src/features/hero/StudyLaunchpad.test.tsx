@@ -37,11 +37,10 @@ describe('the study launchpad', () => {
     render(<App />)
     expect(within(hero()).getByText('Study mode')).toBeInTheDocument()
     expect(within(hero()).getByRole('heading', { name: 'A little time for yourself.' })).toBeInTheDocument()
-    expect(hero()).toHaveTextContent('Pick up where you left off or start something new.')
-    expect(hero()).toHaveTextContent('Next class monday at 9:15 AM')
+    expect(hero()).toHaveTextContent('FNDSTAT Monday at 9:15 AM')
     expect(within(hero()).queryByRole('list')).not.toBeInTheDocument()
     // Nothing studied yet: no invented history.
-    expect(hero()).toHaveTextContent('Nothing to pick up yet')
+    expect(hero()).not.toHaveTextContent('Where you left off')
     expect(within(hero()).queryByRole('button', { name: /^Continue/ })).not.toBeInTheDocument()
   })
 
@@ -93,7 +92,7 @@ describe('the study launchpad', () => {
     const expired = { phase: 'focus', durationMs: 25 * MIN, remainingMs: 25 * MIN, endsAt: NOW.getTime() - 3 * 60 * MIN }
     localStorage.setItem(POMODORO_KEY, JSON.stringify({ v: 2, preset: 'classic', custom: { focus: 25, break: 5 }, timer: expired }))
     render(<App />)
-    expect(hero()).toHaveTextContent('Continue where you left off')
+    expect(hero()).toHaveTextContent('Where you left off')
     expect(hero()).toHaveTextContent('Chapter 6 problems')
     expect(hero()).toHaveTextContent('25 minutes of focus · Today at 8:00 AM')
 

@@ -110,10 +110,11 @@ export function Menu({ anchor, label, entries, onClose, footer }: MenuProps) {
   const picks = entries.some((e) => typeof e === 'object' && 'checked' in e)
   return createPortal(
     <>
-      {sheet ? <div className="fixed inset-0 z-[80] bg-black/25 motion-safe:animate-[fade-in_160ms_ease-out] dark:bg-black/55" aria-hidden="true" /> : null}
+      {sheet ? <div data-layer="" className="fixed inset-0 z-[80] bg-black/25 motion-safe:animate-[fade-in_160ms_ease-out] dark:bg-black/55" aria-hidden="true" /> : null}
       <div
         ref={panel}
         role="menu"
+        data-layer=""
         aria-label={label}
         tabIndex={-1}
         onKeyDown={onKeyDown}
@@ -182,14 +183,16 @@ export function Menu({ anchor, label, entries, onClose, footer }: MenuProps) {
 interface PickerProps<T extends string | number> {
   label: string
   value: T
-  options: readonly { value: T; label: string }[]
+  options: readonly { value: T; label: string; /** A course color. */ dot?: string; /** A quieter second part, in the menu only. */ hint?: string }[]
   onChange: (value: T) => void
   disabled?: boolean
   className?: string
+  /** Where focus starts in a panel or dialog. */
+  autoFocus?: boolean
 }
 
 /** Picks one of a few things, with the app's own menu instead of the browser's list. */
-export function Picker<T extends string | number>({ label, value, options, onChange, disabled, className }: PickerProps<T>) {
+export function Picker<T extends string | number>({ label, value, options, onChange, disabled, className, autoFocus = false }: PickerProps<T>) {
   const button = useRef<HTMLButtonElement>(null)
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
   const current = options.find((o) => o.value === value)
@@ -198,6 +201,7 @@ export function Picker<T extends string | number>({ label, value, options, onCha
       <button
         ref={button}
         type="button"
+        data-autofocus={autoFocus || undefined}
         aria-haspopup="menu"
         aria-expanded={anchor !== null}
         aria-label={`${label}: ${current?.label ?? value}`}
@@ -205,10 +209,13 @@ export function Picker<T extends string | number>({ label, value, options, onCha
         onClick={() => setAnchor(button.current)}
         className={cn('inline-flex h-8 cursor-pointer items-center justify-between gap-2 rounded-xl bg-fill px-3 text-[13px] text-ink hover:bg-fill-strong disabled:cursor-default disabled:opacity-50 pointer-coarse:h-11', className)}
       >
-        <span className="truncate">{current?.label ?? value}</span>
+        <span className="flex min-w-0 items-center gap-2">
+          {current?.dot ? <i className="size-2 shrink-0 rounded-full" style={{ background: current.dot }} aria-hidden="true" /> : null}
+          <span className="truncate">{current?.label ?? value}</span>
+        </span>
         <ChevronDown className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
       </button>
-      {anchor ? <Menu anchor={anchor} label={label} entries={options.map((o) => ({ label: o.label, checked: o.value === value, onSelect: () => onChange(o.value) }))} onClose={() => setAnchor(null)} /> : null}
+      {anchor ? <Menu anchor={anchor} label={label} entries={options.map((o) => ({ label: o.label, hint: o.hint, dot: o.dot, checked: o.value === value, onSelect: () => onChange(o.value) }))} onClose={() => setAnchor(null)} /> : null}
     </>
   )
 }

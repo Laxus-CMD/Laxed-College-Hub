@@ -80,9 +80,9 @@ export default function OverviewPage() {
         }
       />
       {first && isDemo && !dismissed ? (
-        <div className="mb-6 flex flex-wrap items-center gap-3.5 rounded-2xl border border-line bg-surface py-3 pr-3 pl-5 shadow-card">
-          <p className="min-w-56 flex-1 text-[13.5px] text-muted">You are looking at sample data. Replace it with your own courses, classes and tasks.</p>
-          <Button size="sm" variant="primary" onClick={()=>clearAllData(true)}>
+        <div className="mb-6 flex flex-wrap items-center gap-3.5 rounded-2xl bg-fill/60 py-2 pr-2 pl-5">
+          <p className="min-w-56 flex-1 text-[13px] text-muted">You are looking at sample data.</p>
+          <Button size="sm" variant="tinted" onClick={()=>clearAllData(true)}>
             Clear sample data
           </Button>
           <IconButton label="Dismiss" onClick={dismiss}>

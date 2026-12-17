@@ -155,7 +155,7 @@ export function PomodoroCard() {
   const clockFace = (immersive: boolean) => (
     <>
       {/* The focal point: one ring, one countdown. */}
-      <div className={immersive ? "relative mx-auto aspect-square w-[min(78vw,52svh,460px)]" : "relative mx-auto aspect-square w-full max-w-[236px]"}>
+      <div className={immersive ? "relative mx-auto aspect-square w-[min(78vw,52svh,460px)]" : "relative mx-auto aspect-square w-full max-w-[212px]"}>
         <svg viewBox={`0 0 ${RING.size} ${RING.size}`} className="absolute inset-0 -rotate-90" aria-hidden="true">
           <circle cx={RING.size / 2} cy={RING.size / 2} r={RADIUS} fill="none" stroke="var(--color-fill-strong)" strokeWidth={RING.track} />
           <circle
@@ -175,13 +175,13 @@ export function PomodoroCard() {
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-[12px] font-semibold tracking-[0.14em] uppercase transition-colors duration-500" style={{ color: timer.phase === 'focus' ? 'var(--color-accent)' : 'var(--color-good)' }}>
+          <span className="text-[13px] font-semibold transition-colors duration-500" style={{ color: timer.phase === 'focus' ? 'var(--color-accent)' : 'var(--color-good)' }}>
             {phase.label}
           </span>
-          <span role="timer" className={cn("mt-0.5 leading-none font-light tracking-[-0.04em] tabular-nums", immersive ? "text-[clamp(2.5rem,min(14vw,10svh),6rem)]" : "text-[56px]")}>
+          <span role="timer" className={cn("mt-0.5 leading-none font-light tracking-[-0.04em] tabular-nums", immersive ? "text-[clamp(2.5rem,min(14vw,10svh),6rem)]" : "text-[52px]")}>
             {pad2(Math.floor(seconds / 60))}:{pad2(seconds % 60)}
           </span>
-          <span className="mt-2 text-xs text-muted tabular-nums">{caption}</span>
+          <span className="mt-2 text-[13px] text-muted tabular-nums">{caption}</span>
         </div>
       </div>
 
@@ -202,9 +202,9 @@ export function PomodoroCard() {
           title="Reset"
           onClick={reset}
           disabled={idle && timer.phase === 'focus'}
-          className="grid size-11 cursor-pointer place-items-center rounded-full bg-fill text-muted transition-[background-color,color,transform,opacity] duration-150 hover:bg-fill-strong hover:text-ink active:scale-90 disabled:pointer-events-none disabled:opacity-35"
+          className="group/reset grid size-11 cursor-pointer place-items-center rounded-full bg-fill text-muted transition-[background-color,color,transform,opacity] duration-150 hover:bg-fill-strong hover:text-ink active:scale-90 disabled:pointer-events-none disabled:opacity-35"
         >
-          <RotateCcw className="size-[18px]" aria-hidden="true" />
+          <RotateCcw className="size-[18px] transition-transform duration-300 ease-(--ease-spring) group-active/reset:-rotate-45" aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -268,7 +268,7 @@ export function PomodoroCard() {
           {/* Presets: a segmented control with a sliding thumb. Native radios, so arrow keys work. */}
           <fieldset className="m-0 min-w-0 border-0 p-0">
             <legend className="sr-only">Timer lengths</legend>
-            <div className="pomodoro-presets relative grid grid-cols-3 rounded-[11px] bg-fill p-[3px]">
+            <div className="pomodoro-presets relative grid grid-cols-3 rounded-[11px] bg-fill-strong p-[3px]">
               <span
                 aria-hidden="true"
                 className="absolute inset-y-[3px] left-[3px] w-[calc((100%-6px)/3)] rounded-[8px] bg-thumb shadow-thumb transition-transform duration-300 ease-(--ease-apple)"
@@ -340,9 +340,7 @@ export function PomodoroCard() {
         </div>
       </div>
 
-      <p className={cn('mt-3 min-h-5 text-center text-xs text-muted', !waiting && 'invisible')} aria-hidden={!waiting}>
-        {waiting ? 'New lengths start with the next interval.' : 'No changes waiting.'}
-      </p>
+      {waiting ? <p className="view-in mt-3 text-center text-[13px] text-muted">New lengths start with the next interval.</p> : null}
     </Card>
   )
 }

@@ -24,7 +24,7 @@ export function CheckButton({ checked, onChange, label }: { checked: boolean; on
       aria-label={label}
       onClick={onChange}
       className={cn(
-        'motion-press group/check relative grid size-[22px] shrink-0 cursor-pointer place-items-center rounded-full border-[1.5px] transition-[background-color,border-color,transform] duration-200 ease-(--ease-apple) active:scale-90 pointer-coarse:size-6',
+        'motion-press group/check relative grid size-[22px] shrink-0 cursor-pointer place-items-center rounded-full border-[1.5px] transition-[background-color,border-color,transform] duration-200 ease-(--ease-apple) active:scale-90 before:absolute before:-inset-2.5 before:rounded-full pointer-coarse:size-6',
         checked ? 'border-accent-fill bg-accent-fill text-on-accent' : 'border-line-strong text-accent hover:border-accent',
       )}
     >

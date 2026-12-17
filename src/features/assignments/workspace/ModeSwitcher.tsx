@@ -1,4 +1,5 @@
 import { useRef, type KeyboardEvent } from 'react'
+import { Thumb } from '@/components/ui/Thumb'
 import { cn } from '@/lib/cn'
 import type { TaskMode } from '@/types'
 import type { ModeDef } from './modes'
@@ -18,10 +19,10 @@ export function ModeSwitcher({ modes, value, onChange }: { modes: ModeDef[]; val
     refs.current[to]?.focus()
   }
   return (
-    <div role="radiogroup" aria-label="Workspace mode" className="flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-lg bg-fill p-0.5">
+    <div role="radiogroup" aria-label="Workspace mode" className="relative flex w-fit max-w-full gap-0.5 rounded-[10px] bg-fill-strong p-0.5">
+      <Thumb at={value} />
       {modes.map((m, i) => {
         const active = m.id === value
-        const Icon = m.icon
         return (
           <button
             key={m.id}
@@ -31,16 +32,16 @@ export function ModeSwitcher({ modes, value, onChange }: { modes: ModeDef[]; val
             type="button"
             role="radio"
             aria-checked={active}
+            data-on={active || undefined}
             tabIndex={active ? 0 : -1}
             title={m.purpose}
             onClick={() => onChange(m.id)}
             onKeyDown={(e) => onKeyDown(e, i)}
             className={cn(
-              'flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-[13px] font-medium whitespace-nowrap transition-[background-color,color,box-shadow] duration-150',
-              active ? 'bg-thumb text-ink shadow-thumb' : 'text-muted hover:text-ink',
+              'relative cursor-pointer rounded-[8px] px-3.5 py-1 text-[13px] font-medium whitespace-nowrap transition-colors duration-200 pointer-coarse:py-2',
+              active ? 'text-ink' : 'text-muted hover:text-ink',
             )}
           >
-            <Icon className="size-3.5" aria-hidden="true" />
             {m.label}
           </button>
         )

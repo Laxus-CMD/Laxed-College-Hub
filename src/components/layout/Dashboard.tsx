@@ -23,7 +23,7 @@ export const SPLIT =
   'grid grid-cols-[minmax(0,1fr)] items-start gap-(--dash-gap) @4xl:grid-cols-[minmax(0,1.7fr)_minmax(18rem,1fr)] @4xl:items-stretch'
 export const LANE = 'flex min-w-0 flex-col gap-(--dash-gap) @4xl:[&>*:last-child]:flex-1'
 export const TILES =
-  'grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] items-start gap-(--dash-gap) @min-[35.25rem]:@max-[53.5rem]:[&>*:last-child:nth-child(odd)]:col-span-full'
+  'grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-(--dash-gap) @min-[35.25rem]:@max-[53.5rem]:[&>*:last-child:nth-child(odd)]:col-span-full'
 
 export function Dashboard({ children }: { children: ReactNode }) {
   return (
@@ -53,7 +53,7 @@ export function DashboardSplit({ primary, secondary }: { primary: ReactNode; sec
 
 /**
  * Supporting widgets as equal tiles: one, two or three across, as the width allows.
- * Empty tracks collapse, so a short row still fills the width.
+ * Empty tracks collapse, so a short row still fills the width. A row of tiles shares one height.
  *
  * When the tiles are exactly two across (dashboard width from 2 × 17rem + gap up to
  * 3 × 17rem + 2 gaps), an odd last tile takes the whole row instead of leaving half of it empty.

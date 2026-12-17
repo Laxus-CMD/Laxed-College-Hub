@@ -273,7 +273,7 @@ function Work({ work, now, onAdd, onAll }: { work: ReturnType<typeof workOf>; no
   const [finished, setFinished] = useState(false)
   const rest = work.open.slice(SHOWN)
   const list = (tasks: Task[]) => (
-    <ul className="@container divide-y divide-line">
+    <ul className="@container">
       {tasks.map((t) => (
         <TaskRow key={t.id} task={t} now={now} full removable={false} />
       ))}
@@ -285,7 +285,7 @@ function Work({ work, now, onAdd, onAll }: { work: ReturnType<typeof workOf>; no
       {rest.length ? (
         <>
           <Reveal open={whole}>
-            <div className="border-t border-line">{list(rest)}</div>
+            {list(rest)}
           </Reveal>
           <More open={whole} label={whole ? 'Show fewer' : `${rest.length} more`} onToggle={() => setWhole(!whole)} />
         </>

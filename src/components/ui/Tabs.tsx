@@ -1,3 +1,4 @@
+import { Thumb } from '@/components/ui/Thumb'
 import { cn } from '@/lib/cn'
 
 interface Option<T extends string> {
@@ -40,8 +41,9 @@ export function SegmentedTabs<T extends string>({
         event.currentTarget.querySelectorAll<HTMLButtonElement>('[role=tab]')[i]?.focus()
         onChange(options[i].value)
       }}
-      className="flex w-fit max-w-full flex-wrap gap-0.5 rounded-[10px] bg-fill-strong p-0.5"
+      className="relative flex w-fit max-w-full flex-wrap gap-0.5 rounded-[10px] bg-fill-strong p-0.5"
     >
+      <Thumb at={value} />
       {options.map((o) => {
         const active = o.value === value
         return (
@@ -50,11 +52,12 @@ export function SegmentedTabs<T extends string>({
             type="button"
             role="tab"
             aria-selected={active}
+            data-on={active || undefined}
             tabIndex={active ? 0 : -1}
             onClick={() => onChange(o.value)}
             className={cn(
-              'flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-[8px] px-3.5 py-1 text-[13px] font-medium transition-[background-color,color,box-shadow] duration-200',
-              active ? 'bg-thumb text-ink shadow-thumb' : 'text-muted hover:text-ink',
+              'relative flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-[8px] px-3.5 py-1 text-[13px] font-medium transition-colors duration-200 pointer-coarse:py-2',
+              active ? 'text-ink' : 'text-muted hover:text-ink',
             )}
           >
             {o.label}

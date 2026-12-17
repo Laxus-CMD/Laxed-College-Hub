@@ -62,10 +62,10 @@ export function OverviewSkeleton() {
         <DashboardSplit
           primary={
             <>
-              {/* The next-class hero is at least 248px tall. */}
-              <div className={cn(CARD, 'flex min-h-[248px] flex-col')}>
+              {/* The hero is at least 232px tall. */}
+              <div className={cn(CARD, 'flex min-h-[232px] flex-col sm:p-7')}>
                 <SkeletonLine className="w-40" />
-                <Skeleton className="mt-8 h-[52px] w-2/3 max-w-sm rounded-lg max-sm:h-10" />
+                <Skeleton className="mt-7 h-[46px] w-2/3 max-w-sm rounded-lg max-sm:h-9" />
                 <SkeletonLine className="mt-3 h-[18px] w-1/3" />
                 <div className="mt-auto flex gap-3 pt-6">
                   <SkeletonLine className="w-28" />
@@ -74,7 +74,7 @@ export function OverviewSkeleton() {
               </div>
               <div className={CARD}>
                 <CardHead width="w-32" />
-                <Rows count={4} />
+                <Rows count={6} />
               </div>
             </>
           }
@@ -82,18 +82,18 @@ export function OverviewSkeleton() {
             <>
               <div className={CARD}>
                 <CardHead width="w-20" />
-                <Rows count={3} />
+                <Rows count={2} />
               </div>
-              <div className={cn(CARD, 'min-h-48')}>
+              <div className={cn(CARD, 'min-h-[500px]')}>
                 <CardHead width="w-24" />
-                <Skeleton className="mx-auto size-32 rounded-full" />
+                <Skeleton className="mx-auto size-[212px] rounded-full" />
               </div>
             </>
           }
         />
         <DashboardTiles>
           {[0, 1, 2].map((i) => (
-            <div key={i} className={cn(CARD, 'min-h-40')}>
+            <div key={i} className={cn(CARD, 'min-h-72')}>
               <CardHead />
               <div className="flex flex-col gap-2.5">
                 <SkeletonLine className="w-full" />
@@ -112,15 +112,14 @@ export function ScheduleSkeleton() {
   return (
     <>
       <HeaderSkeleton actions={2} />
-      {/* Toolbar: previous, today, next, the range title, the view switch. */}
+      {/* Toolbar: the range title, the view switch, display. */}
       <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2.5">
-        <Skeleton className="h-[34px] w-28 rounded-lg" />
-        <Skeleton className="h-[26px] w-44 rounded-md" />
+        <Skeleton className="h-[26px] w-48 rounded-md" />
         <span className="flex-1" />
-        <Skeleton className="h-[34px] w-36 rounded-lg" />
+        <Skeleton className="h-8 w-32 rounded-[10px]" />
         <Skeleton className="h-8 w-24 rounded-full" />
       </div>
-      <div className="overflow-hidden rounded-xl border border-line bg-surface">
+      <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
         <div className="grid grid-cols-5 gap-3 border-b border-line p-3 md:grid-cols-7">
           {Array.from({ length: 7 }, (_, i) => (
             <SkeletonLine key={i} className={cn('mx-auto h-4 w-10', i > 4 && 'max-md:hidden')} />
@@ -129,8 +128,8 @@ export function ScheduleSkeleton() {
         <div className="grid h-[420px] grid-cols-5 gap-3 p-3 md:grid-cols-7">
           {Array.from({ length: 7 }, (_, i) => (
             <div key={i} className={cn('flex flex-col gap-3', i > 4 && 'max-md:hidden')}>
-              <Skeleton className={cn('w-full', i % 2 ? 'h-24' : 'h-16')} />
-              <Skeleton className={cn('w-full', i % 3 ? 'h-20' : 'h-28')} />
+              <Skeleton className={cn('w-full rounded-xl', i % 2 ? 'h-24' : 'h-16')} />
+              <Skeleton className={cn('w-full rounded-xl', i % 3 ? 'h-20' : 'h-28')} />
             </div>
           ))}
         </div>

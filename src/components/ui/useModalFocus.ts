@@ -54,6 +54,8 @@ function restoreFocus(previous: HTMLElement | null, taskId: string | undefined) 
   if (!taskId) return
   // After this render settles: the task's new element is in the page by then.
   requestAnimationFrame(() => {
+    // The press that closed it may have gone straight to another field.
+    if (document.activeElement && document.activeElement !== document.body) return
     const now = document.querySelector<HTMLElement>(`[data-task-id="${CSS.escape(taskId)}"]`)
     const target = now?.matches(FOCUSABLE) ? now : now?.querySelector<HTMLElement>(FOCUSABLE)
     target?.focus()

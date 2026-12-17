@@ -2,9 +2,9 @@ import { createContext, use, type CSSProperties, type PointerEvent, type ReactNo
 import type { Task } from '@/types'
 
 /**
- * How things look on the calendar. Restrained on purpose: course color appears as a small
- * marker and a faint tint, never a block of saturated color. Each kind has its own shape:
- *   class       faint tint, a thin colored line, a hairline border
+ * How things look on the calendar. Restrained on purpose: course color appears as a tint
+ * or a small marker, never a block of saturated color. Each kind has its own shape:
+ *   class       a tint of the course color, with its name in a deeper one
  *   assignment  an open circle in the course color
  *   exam        a filled diamond in the course color, bolder, with a colored border
  *   to-do       neutral, an open circle in gray

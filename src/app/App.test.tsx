@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetStores } from '@/test/seed'
+import { pickOption, typeTime } from '@/test/fields'
 import { useAuthStore } from '@/store/useAuthStore'
 import { useNoteStore } from '@/store/useNoteStore'
 import { useTaskStore } from '@/store/useTaskStore'
@@ -82,7 +83,7 @@ describe('Overview', () => {
     expect(within(tasks).getByText('6 open')).toBeInTheDocument()
     const rows = within(tasks).getAllByRole('listitem')
     expect(rows[0]).toHaveTextContent('Fix edge case bug in Binary Search Tree assignment')
-    expect(rows[0]).toHaveTextContent('Due today')
+    expect(rows[0]).toHaveTextContent('Today')
   })
 
   it('marks a task done and updates the count', async () => {
@@ -272,11 +273,11 @@ describe('Schedule', () => {
     await u.click(screen.getByRole('link', { name: 'Schedule' }))
     await u.click(screen.getByRole('button', { name: 'Add class' }))
     const dialog = await screen.findByRole('dialog', { name: 'Add class' })
-    await u.selectOptions(within(dialog).getByLabelText('Course'), 'c-cs101')
+    pickOption(dialog, 'Course', /^CS 101/)
     // Mon is already a day; add Thursday at a time that overlaps FNDSTAT
     await u.click(within(dialog).getByRole('checkbox', { name: 'Thu' }))
-    fireEvent.change(within(dialog).getByLabelText('Starts'), { target: { value: '09:30' } })
-    fireEvent.change(within(dialog).getByLabelText('Ends'), { target: { value: '10:30' } })
+    typeTime(dialog, 'Starts', '9:30')
+    typeTime(dialog, 'Ends', '10:30')
     expect(await within(dialog).findByRole('status')).toHaveTextContent(/overlaps with FNDSTAT on Mon, FNDSTAT on Thu/)
     await u.click(within(dialog).getByRole('button', { name: 'Add class' }))
     expect(await screen.findAllByRole('button', { name: /^CS 101, \w+day, .*9:30 to 10:30 AM/ })).toHaveLength(2)
