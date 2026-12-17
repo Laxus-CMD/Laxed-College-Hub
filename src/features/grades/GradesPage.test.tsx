@@ -71,8 +71,11 @@ describe('Term GPA', () => {
     await userEvent.click(within(group).getByRole('button', { name: /^More/ }))
     expect(units('CS 101')).toBe(2)
     await userEvent.clear(box)
-    await userEvent.type(box, '-4x')
-    expect(units('CS 101')).toBe(4)
+    // The sign stays to be seen, so -4 is never taken for 4.
+    await userEvent.type(box, '-4')
+    expect(box).toHaveValue('-4')
+    expect(box).toHaveAccessibleDescription('Cannot be negative.')
+    expect(units('CS 101')).toBe(2)
   })
 
   it('takes .5 units, and explains too many', async () => {
@@ -93,6 +96,28 @@ describe('Term GPA', () => {
     await userEvent.type(box, '1.25')
     fireEvent.blur(box)
     expect(box).toHaveValue('1.25')
+  })
+
+  it('lets units already over the limit be typed again', async () => {
+    useScheduleStore.setState({ courses: [course('a', 'CS 101', 18)] })
+    render(<GradesPage />)
+    const box = screen.getByRole('textbox', { name: 'Units for CS 101' })
+    await userEvent.clear(box)
+    await userEvent.type(box, '15')
+    expect(units('CS 101')).toBe(15)
+  })
+
+  it('shows the menu before moving the keyboard into it', async () => {
+    render(<GradesPage />)
+    const seen: string[] = []
+    const look = (e: FocusEvent) => seen.push((e.target as HTMLElement).closest<HTMLElement>('[role=menu]')?.style.visibility ?? 'outside')
+    const opener = screen.getByRole('button', { name: /^Grade for CS 101/ })
+    opener.focus()
+    document.addEventListener('focusin', look)
+    await userEvent.keyboard('{Enter}')
+    document.removeEventListener('focusin', look)
+    // A browser gives no focus to what is hidden; this one would.
+    expect(seen).toEqual(['visible'])
   })
 
   it('keeps the saved CGPA through a mistyped one, and shows one that arrives from elsewhere', async () => {

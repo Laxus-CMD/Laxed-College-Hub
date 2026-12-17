@@ -100,6 +100,12 @@ describe('Course page', () => {
     expect(useTaskStore.getState().tasks.find((t) => t.title === 'Heaps')?.courseId).toBe('a')
   })
 
+  it('shows ended class times after the others, and says so', async () => {
+    useScheduleStore.setState((s) => ({ sessions: [{ id: 's0', courseId: 'a', days: [2], start: '07:00', end: '08:00', endsOn: '2026-10-01' }, ...s.sessions] }))
+    await open()
+    expect(within(part('Classes')).getAllByRole('listitem').map((li) => /ended/.test(li.textContent!))).toEqual([false, true])
+  })
+
   it('moves from one course to another, and stands empty without falling over', async () => {
     useTaskStore.setState({ tasks: [] })
     useNoteStore.setState({ notes: [] })
@@ -109,6 +115,7 @@ describe('Course page', () => {
     await userEvent.click(screen.getByTitle('Open MATH 201'))
     expect(await screen.findByRole('heading', { level: 1, name: 'MATH 201' })).toBeInTheDocument()
     expect(screen.getByText('No scores yet')).toBeInTheDocument()
+    expect(within(part('Tasks and exams')).getByRole('button', { name: 'Open tasks' })).toBeInTheDocument()
     expect(part('Classes')).toHaveTextContent('No class times yet.')
   })
 
@@ -162,11 +169,25 @@ describe('Course page', () => {
       expect(window.location.hash).toBe('#grades/n')
     })
 
-    it('puts the address right when it names no course', async () => {
+    it('shows no other scores for a course that is not here', async () => {
       window.location.hash = 'grades/gone'
       render(<App />)
+      expect(await screen.findByText('This course is not here any more.', {}, { timeout: 8000 })).toBeInTheDocument()
+      expect(screen.queryByRole('group', { name: 'Course' })).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'Show my other courses' }))
       await strip()
-      await waitFor(() => expect(window.location.hash).toBe('#grades/n'))
+      expect(window.location.hash).toBe('#grades/n')
+    })
+
+    it('comes back to the same scores after a search into another term', async () => {
+      window.location.hash = 'grades/a'
+      render(<App />)
+      await strip()
+      await userEvent.type(screen.getByRole('combobox', { name: /Search courses/ }), 'Fresh{Enter}')
+      await waitFor(() => expect(window.location.hash).toBe('#assignments'))
+      act(() => window.history.back())
+      expect(within(await strip()).getByRole('button', { name: /^CS 101/ })).toHaveAttribute('aria-pressed', 'true')
+      expect(window.location.hash).toBe('#grades/a')
     })
 
     it('lets a search leave for another term', async () => {

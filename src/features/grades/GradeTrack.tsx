@@ -13,11 +13,11 @@ export interface Goal {
 const inside = (n: number) => Math.min(100, Math.max(0, n))
 
 /** The cutoffs whose names fit. The one wanted is always named; any other gives way when it is too close to the last. */
-function withRoom(marks: Goal[], target: number): Goal[] {
+function withRoom(marks: Goal[], target: number, room: number): Goal[] {
   const out: Goal[] = []
   for (const g of marks) {
     const before = out.at(-1)
-    if (before && g.min - before.min < 3.2) {
+    if (before && g.min - before.min < room) {
       if (g.grade !== target) continue
       out.pop()
     }
@@ -32,7 +32,10 @@ function withRoom(marks: Goal[], target: number): Goal[] {
  */
 export function GradeTrack({ floor, ceiling, now, tryout, goals, target, label }: { floor: number; ceiling: number; now: number | null; tryout: number | null; goals: Goal[]; target: number; label: string }) {
   const marks = [...goals].sort((a, b) => a.min - b.min)
-  const named = withRoom(marks, target)
+  // About 17 px apart at least: on a wide track, and on a phone's, where only whole grades are named.
+  const wide = withRoom(marks, target, 3.6)
+  const narrow = withRoom(marks.filter((g) => g.grade % 1 === 0 || g.grade === target), target, 7.5)
+  const named = marks.filter((g) => wide.includes(g) || narrow.includes(g))
   const wanted = goals.find((g) => g.grade === target)
   const marker = tryout ?? now
   return (
@@ -55,7 +58,8 @@ export function GradeTrack({ floor, ceiling, now, tryout, goals, target, label }
           className={cn(
             'glide absolute bottom-0 -translate-x-1/2 text-[11px] leading-none tabular-nums',
             g.grade === target ? 'font-semibold text-ink' : 'text-muted',
-            g.grade !== target && g.grade % 1 !== 0 && 'max-sm:hidden',
+            !narrow.includes(g) && 'max-sm:hidden',
+            !wide.includes(g) && 'sm:hidden',
           )}
           style={{ left: `${inside(g.min)}%` }}
         >

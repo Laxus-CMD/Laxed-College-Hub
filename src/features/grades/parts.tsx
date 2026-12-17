@@ -66,7 +66,7 @@ function numberProblem(text: string, max?: number): string | null {
  * (3.42, then 3, then 34), the value from before it comes back, so half a number is never what stays. A value that
  * changes from elsewhere, such as another device or a reset, replaces what was typed.
  */
-function useNumberDraft(value: number | null, onValue: (n: number | null) => void, max: number | undefined, blank: 'clear' | 'keep') {
+function useNumberDraft(value: number | null, onValue: (n: number | null) => void, max: number | undefined, blank: 'clear' | 'keep', /** A saved value already over the limit may stay, or be typed again. */ keepsOver = false) {
   const [draft, setDraft] = useState<string | null>(null)
   const [seen, setSeen] = useState(value)
   /** The value before this round of typing, while there is one. */
@@ -76,6 +76,7 @@ function useNumberDraft(value: number | null, onValue: (n: number | null) => voi
     setDraft(null)
     setBefore(null)
   }
+  const limit = max !== undefined && keepsOver ? Math.max(max, (before ? before.value : value) ?? 0) : max
   const save = (n: number | null) => {
     if (n === value) return
     setSeen(n)
@@ -83,13 +84,13 @@ function useNumberDraft(value: number | null, onValue: (n: number | null) => voi
   }
   return {
     text: draft ?? (value === null ? '' : String(value)),
-    error: draft === null ? null : numberProblem(draft, max),
+    error: draft === null ? null : numberProblem(draft, limit),
     type: (text: string) => {
       const from = before ?? { value }
       setBefore(from)
       setDraft(text)
       const t = text.trim()
-      if (numberProblem(text, max)) save(from.value)
+      if (numberProblem(text, limit)) save(from.value)
       else if (t === '') {
         if (blank === 'clear') save(null)
       } else if (t !== '.') save(Number(t))
@@ -97,7 +98,7 @@ function useNumberDraft(value: number | null, onValue: (n: number | null) => voi
     /** Leaving the box. A mistake stays to be fixed, unless told to let it go. */
     leave: (always = false) => {
       setBefore(null)
-      if (always || draft === null || !numberProblem(draft, max)) setDraft(null)
+      if (always || draft === null || !numberProblem(draft, limit)) setDraft(null)
     },
   }
 }
@@ -156,7 +157,7 @@ export function NumberBox({
           onBlur={() => box.leave()}
         />
         {suffix ? (
-          <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-sm text-faint" aria-hidden="true">
+          <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-sm text-muted" aria-hidden="true">
             {suffix}
           </span>
         ) : null}
@@ -174,7 +175,7 @@ export function NumberBox({
 export function Stepper({ label, value, onValue, max = 12 }: { label: string; value: number; onValue: (n: number) => void; max?: number }) {
   const id = useId()
   const limit = Math.max(max, value)
-  const box = useNumberDraft(value, (n) => onValue(n ?? 0), limit, 'keep')
+  const box = useNumberDraft(value, (n) => onValue(n ?? 0), max, 'keep', true)
   const set = (n: number) => {
     box.leave(true)
     onValue(Math.min(Math.max(n, 0), limit))
@@ -204,10 +205,7 @@ export function Stepper({ label, value, onValue, max = 12 }: { label: string; va
           if (e.key === 'ArrowUp') up()
           else down()
         }}
-        onChange={(e) => {
-          // Only digits and a point get into the box.
-          if (/^\d*\.?\d*$/.test(e.target.value)) box.type(e.target.value)
-        }}
+        onChange={(e) => box.type(e.target.value)}
         onBlur={() => box.leave(true)}
       />
       <button type="button" className={button} aria-label={`More ${said}`} disabled={value >= max} onClick={up}>

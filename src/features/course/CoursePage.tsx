@@ -157,7 +157,7 @@ function Portfolio({ course }: { course: Course }) {
           <Written course={course} now={now} session={live.length === 1 ? live[0] : undefined} past={past} onNote={newNote} onBook={newBook} />
         </div>
         <div className="flex min-w-0 flex-col gap-5">
-          <Classes sessions={live.length ? live : sessions} onAdd={newClass} />
+          <Classes sessions={[...live, ...sessions.filter((s) => !live.includes(s))]} live={live.length} onAdd={newClass} />
           <Scores course={course} standing={standing} />
           <Plan course={course} rows={plan.rows} current={plan.current} />
         </div>
@@ -280,7 +280,7 @@ function Work({ work, now, onAdd, onAll }: { work: ReturnType<typeof workOf>; no
     </ul>
   )
   return (
-    <Part title="Tasks and exams" count={work.open.length} all={work.open.length + work.done.length ? 'Open tasks' : undefined} onAll={onAll} add="Add a task" onAdd={onAdd}>
+    <Part title="Tasks and exams" count={work.open.length} all="Open tasks" onAll={onAll} add="Add a task" onAdd={onAdd}>
       {work.open.length ? list(work.open.slice(0, SHOWN)) : <Empty>{work.done.length ? 'All done.' : 'Nothing yet.'}</Empty>}
       {rest.length ? (
         <>
@@ -371,13 +371,13 @@ function Written({ course, now, session, past, onNote, onBook }: { course: Cours
   )
 }
 
-function Classes({ sessions, onAdd }: { sessions: ClassSession[]; onAdd: () => void }) {
+function Classes({ sessions, live, onAdd }: { sessions: ClassSession[]; /** How many of them, from the first, have not ended. */ live: number; onAdd: () => void }) {
   const openDrawer = useUiStore((s) => s.openDrawer)
   return (
     <Part title="Classes" add="Add a class time" onAdd={onAdd}>
       {sessions.length ? (
         <ul className="-mx-3 flex flex-col gap-1">
-          {sessions.map((s) => {
+          {sessions.map((s, i) => {
             const days = WEEK_ORDER.filter((d) => s.days.includes(d))
             return (
               <li key={s.id}>
@@ -390,7 +390,9 @@ function Classes({ sessions, onAdd }: { sessions: ClassSession[]; onAdd: () => v
                     ))}
                   </span>
                   <span className="sr-only">{days.map((d) => WEEKDAY_SHORT[d]).join(', ')}, </span>
-                  <span className="mt-2.5 block text-[14px] font-medium tabular-nums">{formatRange(s.start, s.end)}</span>
+                  <span className="mt-2.5 block text-[14px] font-medium tabular-nums">{formatRange(s.start, s.end)}
+                    {i >= live ? <span className="font-normal text-muted">, ended</span> : null}
+                  </span>
                   {s.room || s.building ? <span className="block truncate text-[13px] text-muted">{[s.room, s.building].filter(Boolean).join(', ')}</span> : null}
                 </button>
               </li>

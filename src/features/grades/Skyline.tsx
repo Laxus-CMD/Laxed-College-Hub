@@ -52,7 +52,7 @@ export function Skyline({
         <div className="mt-2 flex gap-0.5">
           {counted.map((r) => (
             <div key={r.course.id} className="@container min-w-0 text-center" style={{ flex: `${r.course.units * 100} 1 0` }}>
-              <div className={cn('hidden text-[13px] font-semibold tabular-nums @min-[20px]:block', r.grade === null && 'text-faint')}>{r.grade === null ? '–' : r.grade.toFixed(1)}</div>
+              <div className={cn('hidden text-[13px] font-semibold tabular-nums @min-[20px]:block', r.grade === null && 'text-muted')}>{r.grade === null ? '–' : r.grade.toFixed(1)}</div>
               <div className="hidden truncate text-[11px] text-muted @min-[44px]:block" title={`${r.course.code}, ${trim(r.course.units)} units`}>
                 {r.course.code}
               </div>

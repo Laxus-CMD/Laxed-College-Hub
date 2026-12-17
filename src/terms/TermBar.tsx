@@ -9,7 +9,8 @@ import { useSettingsStore } from '@/store/useSettingsStore'
 import { useTaskStore } from '@/store/useTaskStore'
 import { useGradeStore } from '@/store/scoped'
 
-import { browse, initial, useTerm } from '@/store/terms'
+import { switchTerm } from '@/store/courseTerm'
+import { initial, useTerm } from '@/store/terms'
 import { readPrefs } from '@/features/calendar/useCalendarPrefs'
 import { DEFAULT_SCALE } from '@/features/grades/gradeMath'
 import { useCanStore } from '@/sync/useSyncStore'
@@ -56,7 +57,7 @@ export function TermBar() {
           aria-label="Browse term"
           className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
           value={term.id}
-          onChange={(e) => browse(e.target.value)}
+          onChange={(e) => switchTerm(e.target.value)}
         >
           {w.terms.map((t) => (
             <option key={t.id} value={t.id}>
@@ -142,7 +143,7 @@ export function TermBar() {
                           terms: [...w.terms, { id, name: name.trim(), start, past: false, scale: [...scale], calendar }],
                         },
                       })
-                      browse(id)
+                      switchTerm(id)
                       close()
                     }}
                   >

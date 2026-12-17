@@ -20,7 +20,9 @@ export default function GradesPage() {
   const courses = useScheduleStore((s) => s.courses)
   const hasCourses = courses.length > 0
   const where = useCourseTerm(tab === 'course' && course ? course : null)
-  /** The course on screen: the one asked for, or the first when there is no such course. */
+  /** An address for a course that is not here. Showing another one's scores in its place would invite a wrong edit. */
+  const gone = tab === 'course' && course !== '' && where === 'missing'
+  /** The course on screen, the first until one is chosen. */
   const shown = courses.find((c) => c.id === course)?.id ?? courses[0]?.id
   /** Goes up when an address opens a course, so nothing half done for the last one is carried over. */
   const [visit, setVisit] = useState(0)
@@ -28,11 +30,11 @@ export default function GradesPage() {
 
   // The address follows, so a refresh or Back from another page returns to the same view.
   useEffect(() => {
-    if (where === 'elsewhere') return
+    if (where === 'elsewhere' || gone) return
     const here = window.location.hash
     const next = tab === 'course' && shown ? `#grades/${shown}` : '#grades'
     if (here !== next && /^#\/?grades(\/|$)/.test(here)) window.history.replaceState(window.history.state, '', next)
-  }, [tab, shown, where])
+  }, [tab, shown, where, gone])
   useEffect(() => {
     const onAddress = () => {
       if (!/^#\/?grades(\/|$)/.test(window.location.hash)) return
@@ -64,7 +66,10 @@ export default function GradesPage() {
             <SegmentedTabs
               label="Calculator"
               value={tab}
-              onChange={setTab}
+              onChange={(next) => {
+                if (!courses.some((c) => c.id === course)) setCourse('')
+                setTab(next)
+              }}
               options={[
                 { value: 'term', label: 'Term GPA' },
                 { value: 'course', label: 'Course grades' },
@@ -92,6 +97,13 @@ export default function GradesPage() {
                 setTab('course')
               }}
             />
+          ) : gone ? (
+            <Card className="flex flex-col items-center gap-4 py-14 text-center">
+              <p className="text-[15px] text-muted">This course is not here any more.</p>
+              <Button variant="primary" onClick={() => setCourse('')}>
+                Show my other courses
+              </Button>
+            </Card>
           ) : (
             <CourseGradesTab key={visit} picked={course} onPick={setCourse} />
           )}

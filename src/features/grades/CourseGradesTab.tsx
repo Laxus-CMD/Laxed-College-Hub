@@ -382,7 +382,7 @@ export function CourseGradesTab({ picked, onPick }: { picked: string; onPick: (c
                         <ScoreRing percent={percent} />
                       )}
                       <span className="min-w-0">
-                        <span className={cn('block truncate text-[15px] font-medium', !c.name.trim() && 'text-faint')}>{title}</span>
+                        <span className={cn('block truncate text-[15px] font-medium', !c.name.trim() && 'text-muted')}>{title}</span>
                         <span className="block text-[13px] text-muted tabular-nums">{trim(c.weight)}% of grade</span>
                       </span>
                       <span className="flex items-center text-right">

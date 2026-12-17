@@ -131,7 +131,7 @@ function GradePicker({ row }: { row: CourseGrade }) {
         onClick={() => setAnchor(button.current)}
         className="motion-press flex h-11 w-[108px] shrink-0 cursor-pointer items-center justify-between gap-2 rounded-xl border border-line pr-2.5 pl-3 transition-[border-color,background-color,transform] duration-150 hover:border-line-strong hover:bg-fill/60 active:scale-[0.98] aria-expanded:border-accent max-sm:ml-auto"
       >
-        <span className={cn('text-[17px] font-semibold tabular-nums', grade === null && 'text-faint')}>{grade === null ? '–' : grade.toFixed(1)}</span>
+        <span className={cn('text-[17px] font-semibold tabular-nums', grade === null && 'text-muted')}>{grade === null ? '–' : grade.toFixed(1)}</span>
         <span className="flex items-center gap-1 text-xs text-muted">
           {override === null ? 'Auto' : 'Picked'}
           <ChevronDown className="size-3.5 text-faint" aria-hidden="true" />

@@ -42,6 +42,16 @@ export function Menu({ anchor, label, entries, onClose, footer }: MenuProps) {
   const sheet = useMediaQuery('(max-width: 639px)')
   const close = useEffectEvent(onClose)
 
+  // First, because it also shows the panel, and what is hidden cannot take focus.
+  useLayoutEffect(() => {
+    const el = panel.current
+    if (!el || sheet) return
+    const place = () => placeNear(el, anchor)
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [anchor, sheet])
+
   // Layout effects, so on closing focus is back before anything that opens in the same moment takes it.
   useLayoutEffect(() => {
     const previous = document.activeElement as HTMLElement | null
@@ -52,15 +62,6 @@ export function Menu({ anchor, label, entries, onClose, footer }: MenuProps) {
       if (previous?.isConnected) previous.focus({ preventScroll: true })
     }
   }, [])
-
-  useLayoutEffect(() => {
-    const el = panel.current
-    if (!el || sheet) return
-    const place = () => placeNear(el, anchor)
-    place()
-    window.addEventListener('resize', place)
-    return () => window.removeEventListener('resize', place)
-  }, [anchor, sheet])
 
   useEffect(() => {
     const outside = (e: PointerEvent) => {

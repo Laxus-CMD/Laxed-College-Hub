@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { putAsset } from '@/docs/assets'
-import type { Db, DocKind } from '@/docs/db'
+import { ownerKey, type Db, type DocKind } from '@/docs/db'
 import { createDoc } from '@/docs/registry'
 import { tidy } from '@/docs/tidy'
 import { currentOwner, useDocsStore } from '@/docs/useDocsStore'
@@ -47,8 +47,11 @@ export function useInk() {
     const who = currentOwner()
     if (who) void open(who).then(refresh)
   }
-  return { ...state, retry }
+  // After a change of person the last one's notebooks are still in memory until the effect above has run.
+  const here = account ? ownerKey({ kind: 'account', id: account }) : guest ? 'guest' : null
+  return { ...state, ...(owner !== null && owner !== here ? NOBODYS : undefined), retry }
 }
+const NOBODYS = { status: 'opening' as const, db: null, docs: [], archived: [], trash: [], folders: [] }
 
 /** Notebooks whose typed text or PDF text has every word, with the place it was found. Handwriting itself cannot be searched. */
 export function useInkMatches(db: Db | null, query: string): Map<string, string> {
