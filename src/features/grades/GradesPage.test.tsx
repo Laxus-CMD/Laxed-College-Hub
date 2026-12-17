@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import GradesPage from '@/features/grades/GradesPage'
 import { DEFAULT_SCALE } from '@/features/grades/gradeMath'
 import { useGradeStore } from '@/store/useGradeStore'
@@ -96,6 +96,16 @@ describe('Term GPA', () => {
     await userEvent.type(box, '1.25')
     fireEvent.blur(box)
     expect(box).toHaveValue('1.25')
+  })
+
+  it('takes only plain numbers', async () => {
+    render(<GradesPage />)
+    const box = screen.getByRole('textbox', { name: 'Units for CS 101' })
+    for (const text of ['0xA', '1e1', '0b11']) {
+      fireEvent.change(box, { target: { value: text } })
+      expect(box).toHaveAccessibleDescription('Enter a number.')
+      expect(units('CS 101')).toBe(3)
+    }
   })
 
   it('lets units already over the limit be typed again', async () => {
@@ -230,6 +240,28 @@ describe('Course grades', () => {
     expect(screen.queryByRole('textbox', { name: 'Component name' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Quiz,/ })).toHaveFocus()
     await waitFor(() => expect(document.getElementById('edit-a1')).toBeNull())
+  })
+
+  it('never puts another course in place of the one on screen when that one goes', async () => {
+    await open()
+    act(() => useScheduleStore.setState({ courses: [course('b', 'MATH 201', 4)] }))
+    expect(screen.getByText('This course is not here any more.')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Current grade' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Show my other courses' }))
+    expect(within(screen.getByRole('group', { name: 'Course' })).getByRole('button', { name: /^MATH 201/ })).toHaveFocus()
+    act(() => useScheduleStore.setState({ courses: [] }))
+    expect(screen.getByText('This course is not here any more.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add course' })).toBeInTheDocument()
+  })
+
+  it('names only the cutoffs that fit the track as it is drawn', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(230)
+    const names = (card: HTMLElement) => [...card.querySelectorAll<HTMLElement>('[role=img] > span')].map((el) => [el.textContent, (parseFloat(el.style.left) / 100) * 230] as const)
+    useGradeStore.setState({ scale: DEFAULT_SCALE.map((r) => (r.grade === 2 ? { ...r, min: 74 } : { ...r })) })
+    const shown = names(await open())
+    width.mockRestore()
+    expect(shown.map(([t]) => t)).toContain('3.0')
+    for (let i = 1; i < shown.length; i++) expect(shown[i]![1] - shown[i - 1]![1]).toBeGreaterThanOrEqual(21)
   })
 
   it('shows a course with nothing in it', async () => {

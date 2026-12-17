@@ -49,7 +49,8 @@ export function useInk() {
   }
   // After a change of person the last one's notebooks are still in memory until the effect above has run.
   const here = account ? ownerKey({ kind: 'account', id: account }) : guest ? 'guest' : null
-  return { ...state, ...(owner !== null && owner !== here ? NOBODYS : undefined), retry }
+  // `owner` is who is here now, so a note's undo history is never looked up under the last person's name.
+  return { ...state, ...(owner !== null && owner !== here ? NOBODYS : undefined), owner: here, retry }
 }
 const NOBODYS = { status: 'opening' as const, db: null, docs: [], archived: [], trash: [], folders: [] }
 

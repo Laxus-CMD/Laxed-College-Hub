@@ -1,5 +1,5 @@
 import { Check } from 'lucide-react'
-import { useId } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/cn'
 import './grades.css'
 
@@ -11,6 +11,9 @@ export interface Goal {
 }
 
 const inside = (n: number) => Math.min(100, Math.max(0, n))
+
+/** Room for one name under the track, in px: about 17 for the widest and a gap. */
+const LABEL = 21
 
 /** The cutoffs whose names fit. The one wanted is always named; any other gives way when it is too close to the last. */
 function withRoom(marks: Goal[], target: number, room: number): Goal[] {
@@ -32,14 +35,23 @@ function withRoom(marks: Goal[], target: number, room: number): Goal[] {
  */
 export function GradeTrack({ floor, ceiling, now, tryout, goals, target, label }: { floor: number; ceiling: number; now: number | null; tryout: number | null; goals: Goal[]; target: number; label: string }) {
   const marks = [...goals].sort((a, b) => a.min - b.min)
-  // About 17 px apart at least: on a wide track, and on a phone's, where only whole grades are named.
-  const wide = withRoom(marks, target, 3.6)
-  const narrow = withRoom(marks.filter((g) => g.grade % 1 === 0 || g.grade === target), target, 7.5)
-  const named = marks.filter((g) => wide.includes(g) || narrow.includes(g))
+  const track = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(640)
+  useLayoutEffect(() => {
+    const el = track.current
+    if (!el) return
+    const measure = () => setWidth(el.clientWidth || 640)
+    measure()
+    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    watch?.observe(el)
+    return () => watch?.disconnect()
+  }, [])
+  // A short track, as on a phone, names only whole grades and the one wanted.
+  const named = withRoom(width < 480 ? marks.filter((g) => g.grade % 1 === 0 || g.grade === target) : marks, target, (LABEL / width) * 100)
   const wanted = goals.find((g) => g.grade === target)
   const marker = tryout ?? now
   return (
-    <div role="img" aria-label={label} className="relative pt-2 pb-6">
+    <div ref={track} role="img" aria-label={label} className="relative pt-2 pb-6">
       <div className="relative h-3 overflow-hidden rounded-full bg-fill-strong">
         <i className="open-work glide absolute inset-y-0 left-0" style={{ width: `${inside(ceiling)}%` }} />
         <i className="glide absolute inset-y-0 left-0 bg-accent-fill" style={{ width: `${inside(floor)}%` }} />
@@ -58,8 +70,6 @@ export function GradeTrack({ floor, ceiling, now, tryout, goals, target, label }
           className={cn(
             'glide absolute bottom-0 -translate-x-1/2 text-[11px] leading-none tabular-nums',
             g.grade === target ? 'font-semibold text-ink' : 'text-muted',
-            !narrow.includes(g) && 'max-sm:hidden',
-            !wide.includes(g) && 'sm:hidden',
           )}
           style={{ left: `${inside(g.min)}%` }}
         >

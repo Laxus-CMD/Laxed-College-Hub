@@ -105,14 +105,35 @@ export function pickAt(s: Scene, x: number, y: number, r: number): string | null
 export const pickIn = (s: Scene, b: Box): Set<string> =>
   new Set([...s.strokes.map((k) => [k.id, strokeBox(k)] as const), ...s.objects.map((o) => [o.id, boxOf(o)] as const)].filter(([, k]) => k.x >= b.x && k.y >= b.y && k.x + k.w <= b.x + b.w && k.y + k.h <= b.y + b.h).map(([id]) => id))
 
-/** Strokes that are mostly in the box, so a word is caught without going round every tail. */
+/** How much of the straight piece from a to b is in the box, from 0 to 1. */
+function partInside(b: Box, ax: number, ay: number, bx: number, by: number): number {
+  let [from, to] = [0, 1]
+  for (const [start, step, low, high] of [[ax, bx - ax, b.x, b.x + b.w], [ay, by - ay, b.y, b.y + b.h]] as const) {
+    if (step === 0) {
+      if (start < low || start > high) return 0
+      continue
+    }
+    const [p, q] = [(low - start) / step, (high - start) / step]
+    from = Math.max(from, Math.min(p, q))
+    to = Math.min(to, Math.max(p, q))
+  }
+  return Math.max(0, to - from)
+}
+
+/** Strokes with at least half their length in the box, so a word is caught without going round every tail. */
 export function pickMost(strokes: Stroke[], b: Box): Set<string> {
   const found = new Set<string>()
   for (const s of strokes) {
     if (!touches(strokeBox(s), b)) continue
-    let within = 0
-    for (let i = 0; i < s.pts.length; i += 3) if (inside(b, s.pts[i]!, s.pts[i + 1]!)) within++
-    if (within * 6 >= s.pts.length) found.add(s.id)
+    // By length, not by points: those lie closer together where the pen turned or pressed harder.
+    let [within, length] = [0, 0]
+    for (let i = 3; i < s.pts.length; i += 3) {
+      const [ax, ay, bx, by] = [s.pts[i - 3]!, s.pts[i - 2]!, s.pts[i]!, s.pts[i + 1]!]
+      const d = Math.hypot(bx - ax, by - ay)
+      length += d
+      within += d * partInside(b, ax, ay, bx, by)
+    }
+    if (length ? within * 2 >= length : inside(b, s.pts[0]!, s.pts[1]!)) found.add(s.id)
   }
   return found
 }

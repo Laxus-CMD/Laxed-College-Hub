@@ -1,6 +1,7 @@
 import { Minus, Plus } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Input } from '@/components/ui/Field'
+import { decimal } from '@/features/grades/format'
 import { cn } from '@/lib/cn'
 import './grades.css'
 
@@ -55,8 +56,8 @@ export function Reveal({ open, id, children }: { open: boolean; id?: string; chi
 function numberProblem(text: string, max?: number): string | null {
   const t = text.trim()
   if (t === '' || t === '.') return null
-  const n = Number(t)
-  if (!Number.isFinite(n)) return 'Enter a number.'
+  const n = decimal(t)
+  if (Number.isNaN(n)) return 'Enter a number.'
   if (n < 0) return 'Cannot be negative.'
   return max !== undefined && n > max ? `Up to ${max}.` : null
 }
@@ -93,7 +94,7 @@ function useNumberDraft(value: number | null, onValue: (n: number | null) => voi
       if (numberProblem(text, limit)) save(from.value)
       else if (t === '') {
         if (blank === 'clear') save(null)
-      } else if (t !== '.') save(Number(t))
+      } else if (t !== '.') save(decimal(t))
     },
     /** Leaving the box. A mistake stays to be fixed, unless told to let it go. */
     leave: (always = false) => {

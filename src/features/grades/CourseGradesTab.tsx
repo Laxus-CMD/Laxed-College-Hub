@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { Button } from '@/components/ui/Button'
 import { Dot } from '@/components/ui/Chip'
 import { Input } from '@/components/ui/Field'
-import { signed, trim } from '@/features/grades/format'
+import { decimal, signed, trim } from '@/features/grades/format'
 import { GoalPicker, GradeTrack, type Goal } from '@/features/grades/GradeTrack'
 import { DEFAULT_TOTAL, GRADE_POINTS, minPercentFor, neededAverage, percentToGrade, projectFinal, scorePercent, summarize, totalProblem } from '@/features/grades/gradeMath'
 import { Reveal, Rolling, ScoreRing } from '@/features/grades/parts'
@@ -22,9 +22,7 @@ type Field = 'weight' | 'score' | 'total'
 /** Blank is null. Anything that is not a number is NaN, so it can be explained instead of dropped. */
 function read(text: string): number | null {
   const t = text.trim()
-  if (t === '') return null
-  const n = Number(t)
-  return Number.isFinite(n) ? n : NaN
+  return t === '' ? null : decimal(t)
 }
 
 /** What is wrong with what the student typed, if anything. */

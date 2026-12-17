@@ -103,6 +103,12 @@ describe('shapes', () => {
     const word = ink('w', rough((t) => [t * 100, 0]))
     expect([...pickMost([word], { x: -5, y: -5, w: 70, h: 10 })]).toEqual(['w'])
     expect(pickMost([word], { x: -5, y: -5, w: 30, h: 10 }).size).toBe(0)
+    // Most of the points, but little of the line.
+    const pressed = ink('p', [0, 0, 0.5, 2, 0, 0.9, 4, 0, 0.2, 6, 0, 0.9, 8, 0, 0.5, 100, 0, 0.5])
+    expect(pickMost([pressed], { x: -5, y: -5, w: 18, h: 10 }).size).toBe(0)
+    // Both ends are outside, and nearly all of it is in.
+    expect(pickMost([ink('l', [0, 0, 0.5, 100, 0, 0.5])], { x: 5, y: -5, w: 90, h: 10 }).size).toBe(1)
+    expect(pickMost([ink('dot', [5, 5, 0.5])], { x: 0, y: 0, w: 10, h: 10 }).size).toBe(1)
   })
 })
 

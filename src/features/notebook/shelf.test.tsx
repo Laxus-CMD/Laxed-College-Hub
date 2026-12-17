@@ -133,12 +133,12 @@ describe('whose notebooks they are', () => {
     useDocsStore.setState({ status: 'ready', owner: 'u-someone', db: { close() {} } as never, docs: [doc('theirs')], archived: [doc('a')], trash: [doc('t')], folders: [] })
     const first: unknown[] = []
     const Probe = () => {
-      const { docs, archived, trash, db } = useInk()
-      first.push([docs.length, archived.length, trash.length, db])
+      const { docs, archived, trash, db, owner } = useInk()
+      first.push([docs.length, archived.length, trash.length, db, owner])
       return null
     }
     render(<Probe />)
-    expect(first[0]).toEqual([0, 0, 0, null])
+    expect(first[0]).toEqual([0, 0, 0, null, 'guest'])
     useDocsStore.setState({ status: 'idle', owner: null, db: null, docs: [], archived: [], trash: [], folders: [] })
   })
 })

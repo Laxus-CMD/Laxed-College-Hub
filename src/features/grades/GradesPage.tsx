@@ -19,11 +19,11 @@ export default function GradesPage() {
   const [goal, setGoal] = useState<number | null>(null)
   const courses = useScheduleStore((s) => s.courses)
   const hasCourses = courses.length > 0
+  // The first course is remembered like a chosen one. If it goes, the next must not slip in under the student's hands.
+  if (tab === 'course' && course === '' && courses[0]) setCourse(courses[0].id)
   const where = useCourseTerm(tab === 'course' && course ? course : null)
   /** An address for a course that is not here. Showing another one's scores in its place would invite a wrong edit. */
   const gone = tab === 'course' && course !== '' && where === 'missing'
-  /** The course on screen, the first until one is chosen. */
-  const shown = courses.find((c) => c.id === course)?.id ?? courses[0]?.id
   /** Goes up when an address opens a course, so nothing half done for the last one is carried over. */
   const [visit, setVisit] = useState(0)
   const openDialog = useUiStore((s) => s.openDialog)
@@ -32,9 +32,9 @@ export default function GradesPage() {
   useEffect(() => {
     if (where === 'elsewhere' || gone) return
     const here = window.location.hash
-    const next = tab === 'course' && shown ? `#grades/${shown}` : '#grades'
+    const next = tab === 'course' && course ? `#grades/${course}` : '#grades'
     if (here !== next && /^#\/?grades(\/|$)/.test(here)) window.history.replaceState(window.history.state, '', next)
-  }, [tab, shown, where, gone])
+  }, [tab, course, where, gone])
   useEffect(() => {
     const onAddress = () => {
       if (!/^#\/?grades(\/|$)/.test(window.location.hash)) return
@@ -48,7 +48,7 @@ export default function GradesPage() {
     return () => window.removeEventListener('hashchange', onAddress)
   }, [])
 
-  // The pressed course is gone with its tab, so the keyboard goes on from the same course in the next one.
+  // What was pressed is gone with its view, so the keyboard goes on from the course in the next one.
   const follow = useRef(false)
   useEffect(() => {
     if (!follow.current) return
@@ -80,7 +80,7 @@ export default function GradesPage() {
       />
       {!hasCourses ? (
         <Card className="flex flex-col items-center gap-4 py-14 text-center">
-          <p className="text-[15px] text-muted">Add a course to start tracking grades.</p>
+          <p className="text-[15px] text-muted">{gone ? 'This course is not here any more.' : 'Add a course to start tracking grades.'}</p>
           <Button variant="primary" size="lg" onClick={() => openDialog({ type: 'course' })}>
             Add course
           </Button>
@@ -100,7 +100,13 @@ export default function GradesPage() {
           ) : gone ? (
             <Card className="flex flex-col items-center gap-4 py-14 text-center">
               <p className="text-[15px] text-muted">This course is not here any more.</p>
-              <Button variant="primary" onClick={() => setCourse('')}>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  follow.current = true
+                  setCourse('')
+                }}
+              >
                 Show my other courses
               </Button>
             </Card>

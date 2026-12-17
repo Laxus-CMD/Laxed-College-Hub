@@ -331,6 +331,7 @@ export function strokesHit(strokes: Stroke[], x: number, y: number, radius: numb
 /**
  * Ramer-Douglas-Peucker on the x, y of a stroke. Returns a new flat list. With `pressure`, a point also stays when
  * leaving it out would change the pressure there by more than that, so a line keeps the thickness it was drawn with.
+ * Where the pen rested, only its hardest press is kept: that covers the rest, however long it took.
  */
 export function simplify(pts: number[], tolerance: number, pressure = Infinity): number[] {
   const n = pts.length / 3
@@ -353,10 +354,22 @@ export function simplify(pts: number[], tolerance: number, pressure = Infinity):
       const [ax, ay, ap] = [pts[a * 3]!, pts[a * 3 + 1]!, pts[a * 3 + 2]!]
       const [dx, dy, dp] = [pts[b * 3]! - ax, pts[b * 3 + 1]! - ay, pts[b * 3 + 2]! - ap]
       const length = dx * dx + dy * dy
+      // Every point here is this close to the piece, so a piece this short is a pen at rest.
+      if (length <= tolerance * tolerance) {
+        let hardest = Math.max(ap, ap + dp) + pressure
+        for (let i = a + 1; i < b; i++) {
+          if (pts[i * 3 + 2]! > hardest) {
+            hardest = pts[i * 3 + 2]!
+            far = i
+          }
+        }
+        if (far > 0) keep[far] = 1
+        continue
+      }
       let most = pressure
       for (let i = a + 1; i < b; i++) {
         // Where the point is along the straight piece that would replace it, and the pressure there.
-        const t = length ? Math.min(1, Math.max(0, ((pts[i * 3]! - ax) * dx + (pts[i * 3 + 1]! - ay) * dy) / length)) : 0
+        const t = Math.min(1, Math.max(0, ((pts[i * 3]! - ax) * dx + (pts[i * 3 + 1]! - ay) * dy) / length))
         const d = Math.abs(pts[i * 3 + 2]! - (ap + dp * t))
         if (d > most) {
           most = d
