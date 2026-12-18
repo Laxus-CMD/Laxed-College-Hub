@@ -15,7 +15,8 @@ export function teachingDate(start: string, week: string, breaks: string) {
     if (!skipped.has(i)) left--
     if (left) d.setUTCDate(d.getUTCDate() + 7)
   }
-  return d.toISOString().slice(0, 10)
+  // term.start is synced and only checked as a string, so it may not be a real date, or may run past the last one.
+  return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10)
 }
 export function prepare(d: Draft, file: string, old?: Syllabus): Syllabus {
   const used = new Set<string>()

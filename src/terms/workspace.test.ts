@@ -63,6 +63,26 @@ it('retries a partial setup, accepts revised fields and keeps scores, manual tit
   expect(doc.tasks.find((t) => t.id === quiz.id)).toMatchObject({ title: 'Edited', done: true, due: '2027-03-05' })
   expect(mergeImport(doc, parseBackup(backupText(doc))!).doc.tasks).toHaveLength(doc.tasks.length)
 })
+it('keeps local extraction within the draft limits instead of discarding it', () => {
+  const quiz = 'Quiz 1 30% ' + 'x'.repeat(2500)
+  expect(lines(['MATH101 Calculus\n' + quiz]).rows[0]).toMatchObject({
+    weight: '30',
+    name: ('Quiz 1  ' + 'x'.repeat(2500)).slice(0, 2000),
+    excerpt: quiz.slice(0, 2000),
+  })
+  // 18 whole rules of 108 characters fit in 2000; the 19th would not.
+  const rule = 'Passing requirement ' + 'y'.repeat(80)
+  expect(lines([Array(40).fill(rule).join('\n')]).rules).toBe((rule + ' (p. 1)\n').repeat(18))
+  expect(lines(['Drop policy ' + 'w'.repeat(2500) + '\nPassing grade is 50%']).rules).toBe('Passing grade is 50% (p. 1)\n')
+  expect(lines([Array.from({ length: 350 }, (_, i) => `Week ${i + 1} Reading`).join('\n')]).rows).toHaveLength(300)
+  expect(lines(['Section ' + 'z'.repeat(2500)]).section.length).toBeLessThanOrEqual(2000)
+  // The cut falls inside a surrogate pair, so the whole character is dropped rather than half of it.
+  expect(lines(['Section ' + 'z'.repeat(1991) + '\u{1D44E}']).section).toBe('Section ' + 'z'.repeat(1991))
+})
+it('returns no teaching date when the synced start is not a usable date', () => {
+  expect(teachingDate('not-a-date', '2', '')).toBe('')
+  expect(teachingDate('+275760-09-01', '3', '')).toBe('')
+})
 it('skips breaks, accounts for study time, and shares the budget by deadline and readiness', () => {
   expect(teachingDate('2027-01-04', '5', '3')).toBe('2027-02-08')
   const t = {
