@@ -109,7 +109,7 @@ it('keeps a long syllabus within the draft limits instead of discarding it', () 
   expect(lines(['Drop ' + 'w'.repeat(1988)]).rules).toBe('')
   // A skipped rule never becomes a row, even when it looks like one.
   expect(lines(['Drop the lowest quiz ' + 'y'.repeat(2100) + ' 10%'])).toMatchObject({ rules: '', rows: [] })
-  // Digit runs are unbounded and main's schema caps weight and week at 2000 too; a cut number would be wrong, so it is left out.
+  // Digit runs are unbounded and the schema in shared/workspace.ts caps weight and week at 2000 too; a cut number would be wrong, so it is left out.
   const digits = lines(['Quiz ' + '9'.repeat(2500) + '% week ' + '8'.repeat(2500)]).rows[0]
   expect(digits).toMatchObject({ kind: 'Assessments', weight: '', week: '' })
   expect(lines(['Quiz ' + '9'.repeat(2000) + '%']).rows[0].weight).toBe('9'.repeat(2000))

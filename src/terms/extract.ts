@@ -10,7 +10,7 @@ function clip(s: string) {
   const c = s.charCodeAt(limit - 1)
   return s.slice(0, c >= 0xd800 && c <= 0xdbff ? limit - 1 : limit)
 }
-// A `\d+` run is unbounded too (main's schema caps weight and week at 2000). A cut number would be wrong, so leave it unknown.
+// A `\d+` run is unbounded too (the schema in shared/workspace.ts caps weight and week at 2000). A cut number would be wrong, so leave it unknown.
 const digits = (s = '') => (s.length > limit ? '' : s)
 export function lines(pages: string[]) {
   const d = blank()
