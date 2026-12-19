@@ -71,6 +71,57 @@ it('retries a partial setup, accepts revised fields and keeps scores, manual tit
   expect(doc.tasks.find((t) => t.id === quiz.id)).toMatchObject({ title: 'Edited', done: true, due: '2027-03-05' })
   expect(mergeImport(doc, parseBackup(backupText(doc))!).doc.tasks).toHaveLength(doc.tasks.length)
 })
+it('keeps a long syllabus within the draft limits instead of discarding it', () => {
+  const long = 'x'.repeat(2500)
+  const text = [
+    'MATH101 ' + long,
+    'Section ' + long,
+    'Term ' + long,
+    'Passing grade is 60',
+    'Requirement ' + 'y'.repeat(2100),
+    'Drop the lowest quiz',
+    ...Array.from({ length: 40 }, (_, i) => 'Scale ' + i + ' ' + 'z'.repeat(60)),
+    'Quiz ' + long + ' 10% covers ' + long,
+    'Assignment ' + 'a'.repeat(1988) + '\u{1F600}tail',
+    ...Array.from({ length: 350 }, (_, i) => 'Lab ' + i + ' 1%'),
+  ].join('\n')
+  const d = lines([text])
+  expect(d.code).toBe('MATH101')
+  expect([d.name.length, d.section.length, d.term.length]).toEqual([2000, 2000, 2000])
+  expect(d.rules.length).toBeLessThanOrEqual(2000)
+  // Each kept rule is whole and still carries its page; the oversized one is skipped, later ones that fit are kept.
+  for (const rule of d.rules.split('\n').filter(Boolean)) expect(rule).toMatch(/\(p\. 1\)$/)
+  expect(d.rules).toContain('Drop the lowest quiz (p. 1)')
+  expect(d.rules).not.toContain('yyy')
+  expect(d.rows).toHaveLength(300)
+  expect(d.rows[0]).toMatchObject({ kind: 'Assessments', weight: '10' })
+  expect([d.rows[0].name.length, d.rows[0].coverage.length, d.rows[0].excerpt.length]).toEqual([2000, 2000, 2000])
+  // The cut falls inside the emoji's surrogate pair, so the whole character goes rather than half of it.
+  expect(d.rows[1].excerpt).toBe('Assignment ' + 'a'.repeat(1988))
+  expect(d.rows[1].name).toBe('Assignment ' + 'a'.repeat(1988))
+  expect(d.rows.at(-1)!.name).toBe('Lab 297')
+  // Lines after the row cap still fill in the term and rules.
+  const capped = lines([Array(301).fill('Lab 1%').join('\n') + '\nTerm Spring\nDrop one lab'])
+  expect(capped).toMatchObject({ term: 'Term Spring', rules: 'Drop one lab (p. 1)\n' })
+  expect(capped.rows).toHaveLength(300)
+  // A rule that lands exactly on the limit is kept; one character more and it is skipped.
+  expect(lines(['Drop ' + 'w'.repeat(1987)]).rules).toHaveLength(2000)
+  expect(lines(['Drop ' + 'w'.repeat(1988)]).rules).toBe('')
+  // A skipped rule never becomes a row, even when it looks like one.
+  expect(lines(['Drop the lowest quiz ' + 'y'.repeat(2100) + ' 10%'])).toMatchObject({ rules: '', rows: [] })
+  // Digit runs are unbounded and main's schema caps weight and week at 2000 too; a cut number would be wrong, so it is left out.
+  const digits = lines(['Quiz ' + '9'.repeat(2500) + '% week ' + '8'.repeat(2500)]).rows[0]
+  expect(digits).toMatchObject({ kind: 'Assessments', weight: '', week: '' })
+  expect(lines(['Quiz ' + '9'.repeat(2000) + '%']).rows[0].weight).toBe('9'.repeat(2000))
+})
+it('gives no estimated date for a start that is not a real, representable day', () => {
+  for (const start of ['not-a-date', '+275760-09-01', '2027-02-30', '2027-13-01']) expect(teachingDate(start, '1', '')).toBe('')
+  expect(teachingDate('9999-12-31', '2', '')).toBe('')
+  expect(teachingDate('9999-12-24', '2', '')).toBe('9999-12-31')
+  // Breaks can push week 1 past 9999 as well.
+  expect(teachingDate('9999-06-01', '1', Array.from({ length: 40 }, (_, i) => i + 1).join(','))).toBe('')
+  expect(teachingDate('2027-01-04', '1', '')).toBe('2027-01-04')
+})
 it('skips breaks, accounts for study time, and shares the budget by deadline and readiness', () => {
   expect(teachingDate('2027-01-04', '5', '3')).toBe('2027-02-08')
   const t = {

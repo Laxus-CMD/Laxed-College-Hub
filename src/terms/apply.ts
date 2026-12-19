@@ -8,16 +8,21 @@ import { useUiStore } from '@/store/useUiStore'
 import { uid } from '@/lib/cn'
 import { owner } from '@/store/terms'
 
+const day = /^\d{4}-\d\d-\d\d$/
 export function teachingDate(start: string, week: string, breaks: string) {
-  if (!start || !Number.isInteger(+week) || +week < 1 || +week > 100) return ''
+  if (!day.test(start) || !Number.isInteger(+week) || +week < 1 || +week > 100) return ''
   const d = new Date(start + 'T00:00Z')
+  // term.start is synced and only checked as a string. Reject days the engine normalizes (2027-02-30) or cannot represent.
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== start) return ''
   const skipped = new Set(breaks.split(',').map(Number))
   let left = +week
   for (let i = 1; left; i++) {
     if (!skipped.has(i)) left--
     if (left) d.setUTCDate(d.getUTCDate() + 7)
   }
-  return d.toISOString().slice(0, 10)
+  if (Number.isNaN(d.getTime())) return ''
+  const out = d.toISOString().slice(0, 10)
+  return day.test(out) ? out : '' // years past 9999 use the extended '+010000-' form
 }
 export function prepare(d: Draft, file: string, old?: Syllabus): Syllabus {
   const used = new Set<string>()
